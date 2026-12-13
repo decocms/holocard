@@ -65,3 +65,9 @@ test("a Pix is being paid while its window is open or its code is still valid", 
   expect(isPaying({ card: card("a"), open: false, deadline: Date.now() - 1 })).toBe(false);
   expect(isPaying({ card: card("a", { paid: true }), open: false, deadline: later })).toBe(false);
 });
+
+test("a caixinha never comes back to the paid Pix", () => {
+  const pix = { key: "123e4567-e89b-42d3-a456-426614174000", name: "Cida" };
+  keepPixVisit({ card: card("a", { manifest: { ...MANIFEST, pix } }), open: true });
+  expect(pixVisit()).toBeNull();
+});

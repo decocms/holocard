@@ -80,7 +80,8 @@ export function isPaying({ card, open, deadline = 0 }: PixVisit): boolean {
 export function pixVisit(): PixVisit | null {
   const visit = read("sessionStorage", PIX_KEY) as PixVisit | null;
   const card = validCard(visit?.card);
-  if (!visit || !card) return null;
+  // A caixinha has nothing to buy.
+  if (!visit || !card || card.manifest.pix) return null;
   // The copy kept with the Pix only matters when the browser refused to save the card.
   return { ...visit, card: savedCards().find(({ id }) => id === card.id) ?? card };
 }

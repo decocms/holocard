@@ -11,9 +11,20 @@ import {
   INVALID_KEY,
   type PublicCard,
 } from "@/core/types";
+import { formatPixKey, PIX_KEY_LABELS, storedPixKey } from "@/core/brcode";
+import { CAIXINHA_PAGE, caixinhaShareText } from "@/core/caixinha";
 import { whatsappUrl } from "@/core/card";
 import { type Prefill, readPrefill } from "@/core/prefill";
 import { CARD_THEMES, type CardTheme, themedManifest } from "@/core/themes";
+import {
+  CaixinhaFields,
+  caixinhaFields,
+  caixinhaPreview,
+  NEW_CAIXINHA,
+  NEW_PIX,
+  PixFields,
+  readPixDraft,
+} from "./Caixinha";
 import { HoloCard } from "./HoloCard";
 import { type CreatedCard, isPaying, keepPixVisit, pixVisit, savedCards, storeCards } from "./saved";
 
@@ -28,12 +39,17 @@ interface PixCharge {
   deadline: number;
 }
 
+/** /caixinha is this same screen with other fields. */
+const CAIXINHA = location.pathname.startsWith("/caixinha");
+
 // "cartao": the visitor came from the link under a card someone sent them.
 const SOURCE = new URLSearchParams(location.search).get("de") === "cartao"
   ? "cartao"
   : location.pathname.startsWith("/natal")
     ? "natal"
-    : "home";
+    : CAIXINHA
+      ? "caixinha"
+      : "home";
 
 function sendEvent(name: ClientEvent, from = SOURCE) {
   navigator.sendBeacon?.("/e", JSON.stringify({ name, path: location.pathname, from }));
@@ -41,9 +57,13 @@ function sendEvent(name: ClientEvent, from = SOURCE) {
 
 // What the person pastes into Claude, Codex or any agent that opens links.
 const AGENT_PROMPT = `Leia ${location.origin}/llms.txt e me ajude a fazer um cartão holográfico para alguém especial. Me pergunte para quem é, qual é a ocasião e o que eu quero dizer. Depois me mande o link da prévia, para eu pôr a foto e publicar. Se não conseguir abrir esse endereço, me avise.`;
+/** The card written in the link, if any. /caixinha is filled in by hand: the link has no fields for it. */
+const linkedCard = (): Prefill | null => (CAIXINHA ? null : readPrefill(location.hash));
 const LINK_COPIED = "Link copiado";
 const KEEP_ACCESS =
   "Sem senha, só este navegador edita ou apaga o cartão, e ele pode perder esse acesso sozinho. No iPhone, depois de 7 dias sem visitar o site.";
+const KEEP_CAIXINHA =
+  "para poder trocar a chave Pix depois. Sem ela, só este navegador muda ou apaga a caixinha, e ele pode perder esse acesso sozinho. No iPhone, depois de 7 dias sem visitar o site.";
 const TEMPLATE_LABELS: Record<CardManifest["template"], string> = {
   aurora: "Aurora",
   confetti: "Confete",
@@ -101,13 +121,13 @@ export default function App() {
     const visit = pixVisit();
     // A new link wins over a Pix nobody is paying, if the card can still be found in "Meus cartões".
     const leave =
-      visit && readPrefill(location.hash) && !isPaying(visit) && savedCards().some(({ id }) => id === visit.card.id);
+      visit && linkedCard() && !isPaying(visit) && savedCards().some(({ id }) => id === visit.card.id);
     return leave ? null : visit;
   });
   const draftManifestRef = useRef<CardManifest | null>(returning?.card.manifest ?? null);
   const sealGoneRef = useRef("");
   // A card that came written in the link, usually by an agent, waiting for the photo.
-  const [arrived] = useState(() => readPrefill(location.hash));
+  const [arrived] = useState(() => linkedCard());
   const [link, setLink] = useState(arrived);
   // Opened while something was being saved: applied right after.
   const [nextLink, setNextLink] = useState<{ link: Prefill; duringCreation: boolean } | null>(null);
@@ -118,6 +138,9 @@ export default function App() {
   const [message, setMessage] = useState(arrived?.message ?? "");
   const [title, setTitle] = useState(arrived?.title ?? "");
   const [signature, setSignature] = useState(arrived?.signature ?? "");
+  const [caixinha, setCaixinha] = useState(NEW_CAIXINHA);
+  const [newPix, setNewPix] = useState(NEW_PIX);
+  const [pixChanged, setPixChanged] = useState(false);
   const [consent, setConsent] = useState(false);
   const [existingUrl, setExistingUrl] = useState("");
   const [existingPassword, setExistingPassword] = useState("");
@@ -149,13 +172,18 @@ export default function App() {
   const [pixDeadline, setPixDeadline] = useState(returning?.deadline);
   const cardId = card?.id;
 
-  const preview = themedManifest(theme, {
-    message: message.trim() || CARD_THEMES[theme].example,
-    title,
-    signature,
-  });
+  const preview = CAIXINHA
+    ? caixinhaPreview(caixinha)
+    : themedManifest(theme, {
+        message: message.trim() || CARD_THEMES[theme].example,
+        title,
+        signature,
+      });
   const accent = (card?.manifest ?? preview).accent;
-  const page = (THEMES.find(([, look]) => look.accent === accent)?.[1] ?? CARD_THEMES[theme]).page;
+  const page = (card ? card.manifest.pix : CAIXINHA)
+    ? CAIXINHA_PAGE
+    : (THEMES.find(([, look]) => look.accent === accent)?.[1] ?? CARD_THEMES[theme]).page;
+  const cardPix = card?.manifest.pix && storedPixKey(card.manifest.pix.key);
 
   // The page color follows the card, up to the bars around the page on a phone.
   useLayoutEffect(() => {
@@ -198,6 +226,18 @@ export default function App() {
       if (pixDeadline || !card.noPassword) requestPix();
     } else if (pixDeadline && pixDeadline > Date.now() + 90_000) requestPix();
   }, [price]);
+
+  // Back on this tab, the key may have been changed on another device.
+  const isCaixinha = Boolean(cardPix);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: one listener per card.
+  useEffect(() => {
+    if (!isCaixinha || !cardId) return;
+    const check = () => {
+      if (!document.hidden) refreshPaid(cardId).catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, [isCaixinha, cardId]);
 
   // Waits for the bank: every 5 seconds while the page is visible, until paid or expired.
   // biome-ignore lint/correctness/useExhaustiveDependencies: one timer per charge.
@@ -249,7 +289,7 @@ export default function App() {
   // Another link opened in this same tab only changes the fragment: the page does not load again.
   useEffect(() => {
     const open = () => {
-      const next = readPrefill(location.hash);
+      const next = linkedCard();
       if (next) setNextLink({ link: next, duringCreation: busy === "create" });
     };
     window.addEventListener("hashchange", open);
@@ -287,6 +327,8 @@ export default function App() {
     setIsEditingSlug(false);
     setRevisionPrompt("");
     setEditorPassword("");
+    setNewPix(NEW_PIX);
+    setPixChanged(false);
     setCharge(null);
     setPixError("");
     setPixStarted(false);
@@ -294,6 +336,31 @@ export default function App() {
     setPixDeadline(undefined);
     setError("");
     setAnnouncement("");
+  }
+
+  /** The copy in this browser may be old, and an old Pix key on screen misleads: ask the server first. */
+  async function openSaved(item: CreatedCard) {
+    if (item.id === card?.id) return openDialogRef.current?.close();
+    if (!canLeaveCard()) return;
+    setBusy("open");
+    setOpenError("");
+    try {
+      const response = await fetch(`/api/cards/${item.id}`);
+      if (response.status === 404) {
+        forget(item.id);
+        throw new Error("Esse cartão já foi apagado.");
+      }
+      if (!response.ok) throw new Error("Não deu para abrir agora. Tente de novo.");
+      const opened = { ...item, ...((await readJson(response)).card as PublicCard) };
+      remember(opened);
+      showCard(opened);
+      openDialogRef.current?.close();
+    } catch (cause) {
+      const offline = cause instanceof TypeError;
+      setOpenError(cause instanceof Error && !offline ? cause.message : "Sem internet. Tente de novo.");
+    } finally {
+      setBusy(null);
+    }
   }
 
   function canLeaveCard() {
@@ -337,7 +404,12 @@ export default function App() {
     event.preventDefault();
     setError("");
     if (!photo) return setError("Escolha uma foto primeiro.");
-    if (!message.trim()) return setError("Escreva a sua frase.");
+    const fields = CAIXINHA
+      ? caixinhaFields(caixinha)
+      : message.trim()
+        ? { theme, message: preview.message, title: preview.title, signature: preview.signature }
+        : "Escreva a sua frase.";
+    if (typeof fields === "string") return setError(fields);
     if (!consent) return setError("Confirme que você é maior de 18 e pode publicar esta foto.");
 
     setBusy("create");
@@ -345,10 +417,7 @@ export default function App() {
     try {
       const data = new FormData();
       data.set("photo", photo, "photo.jpg");
-      data.set("theme", theme);
-      data.set("message", preview.message);
-      data.set("title", preview.title);
-      data.set("signature", preview.signature);
+      for (const [name, value] of Object.entries(fields)) data.set(name, value);
       data.set("consent", "yes");
       data.set("from", link ? "agente" : SOURCE);
       const response = await fetch("/api/cards", { method: "POST", body: data });
@@ -363,6 +432,7 @@ export default function App() {
       setPhotoPreview("");
       setMessage("");
       setTitle("");
+      setCaixinha(NEW_CAIXINHA);
       setConsent(false);
       // Until here the fragment stays, so that a reload does not lose the words.
       if (link && location.hash === fragment) history.replaceState(null, "", location.pathname + location.search);
@@ -408,7 +478,10 @@ export default function App() {
       remember(opened);
       if (renewing && opened.id === card.id) {
         // Same card, new key: what was being edited stays on screen.
-        setCard((current) => current && { ...opened, manifest: isDirty ? current.manifest : opened.manifest });
+        setCard((current) => current && {
+          ...opened,
+          manifest: isDirty ? { ...current.manifest, pix: opened.manifest.pix } : opened.manifest,
+        });
         if (!isDirty) draftManifestRef.current = opened.manifest;
         setError("");
         setPixError("");
@@ -483,8 +556,18 @@ export default function App() {
     setIsDirty(true);
   }
 
-  async function saveCard() {
-    if (!card || !isDirty) return;
+  /** The only place that sends a Pix key. Every other save leaves the key of the server alone. */
+  function changePix(event: React.FormEvent) {
+    event.preventDefault();
+    if (!card) return;
+    const pix = readPixDraft(newPix);
+    if (typeof pix === "string") return setError(pix);
+    if (!newPix.name.trim()) return setError("Escreva o nome de quem recebe, como está no banco.");
+    void saveCard({ key: pix.key, name: newPix.name.trim() });
+  }
+
+  async function saveCard(pix?: CardManifest["pix"]) {
+    if (!card || (!isDirty && !pix)) return;
     const sent = draftManifestRef.current ?? card.manifest;
     draftManifestRef.current = sent;
     setBusy("save");
@@ -493,11 +576,15 @@ export default function App() {
       const response = await fetch(`/api/cards/${card.id}`, {
         method: "PUT",
         headers: { "content-type": "application/json", "x-edit-token": card.editToken },
-        body: JSON.stringify({ manifest: sent }),
+        body: JSON.stringify({ manifest: { ...sent, pix } }),
       });
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível salvar as mudanças.");
       const updated: CreatedCard = { ...card, ...(payload.card as PublicCard) };
+      if (pix) {
+        setNewPix(NEW_PIX);
+        setPixChanged(true);
+      }
       if (draftManifestRef.current === sent) {
         draftManifestRef.current = updated.manifest;
         setCard(updated);
@@ -505,7 +592,10 @@ export default function App() {
         setAnnouncement("Mudanças salvas.");
       } else {
         // Edited while saving: keep what is on screen, still waiting to be saved.
-        setCard((current) => current && { ...updated, manifest: current.manifest });
+        setCard(
+          (current) =>
+            current && { ...updated, manifest: { ...current.manifest, pix: updated.manifest.pix } },
+        );
         setAnnouncement("Mudanças salvas. Falta salvar o que você escreveu depois.");
       }
       remember(updated);
@@ -540,7 +630,15 @@ export default function App() {
     }
     setCard((current) =>
       current?.id === id
-        ? { ...current, paid, manifest: paid ? current.manifest : { ...current.manifest, finishes: undefined } }
+        ? {
+            ...current,
+            paid,
+            manifest: {
+              ...current.manifest,
+              pix: published.manifest.pix,
+              ...(!paid && { finishes: undefined }),
+            },
+          }
         : current,
     );
     // Without a signature the link preview shows the seal in its place.
@@ -557,7 +655,7 @@ export default function App() {
   }
 
   function openPix() {
-    if (!card) return;
+    if (!card || card.manifest.pix) return;
     setPixStarted(true);
     setPixOpen(true);
     setPixError("");
@@ -657,7 +755,9 @@ export default function App() {
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível mudar a URL.");
       const updated: CreatedCard = { ...card, ...(payload.card as PublicCard) };
-      setCard((current) => current && { ...updated, manifest: current.manifest });
+      setCard(
+        (current) => current && { ...updated, manifest: { ...current.manifest, pix: updated.manifest.pix } },
+      );
       remember(updated);
       setSlugDraft(updated.slug);
       setIsEditingSlug(false);
@@ -771,10 +871,7 @@ export default function App() {
                     <button
                       type="button"
                       disabled={busy !== null}
-                      onClick={() => {
-                        openDialogRef.current?.close();
-                        if (item.id !== card?.id && canLeaveCard()) showCard(item);
-                      }}
+                      onClick={() => openSaved(item)}
                     >
                       <img src={item.photoUrl} alt="" loading="lazy" />
                       <span>
@@ -942,7 +1039,9 @@ export default function App() {
             aria-labelledby="result-title"
           >
             <div className="screen-copy">
-              <h1 id="result-title">Seu cartão está pronto.</h1>
+              <h1 id="result-title">
+                {card.manifest.pix ? "Sua caixinha está pronta." : "Seu cartão está pronto."}
+              </h1>
             </div>
 
             <div className={`screen-card${adjusting ? " is-adjusting" : ""}`} ref={cardRef}>
@@ -969,14 +1068,16 @@ export default function App() {
                     {busy === "revise" ? "Ajustando o texto…" : "Preparando o link…"}
                   </span>
                 ) : isDirty && !error ? (
-                  <button className="whatsapp-button" type="button" onClick={saveCard}>
+                  <button className="whatsapp-button" type="button" onClick={() => saveCard()}>
                     Salvar para mandar no WhatsApp
                   </button>
                 ) : (
                   <a
                     className="whatsapp-button"
                     href={whatsappUrl(
-                      `Fiz um cartão para você ✨ Abre no celular e mexe o aparelho que ele brilha: ${card.url}`,
+                      card.manifest.pix
+                        ? caixinhaShareText(card.manifest.title, card.url)
+                        : `Fiz um cartão para você ✨ Abre no celular e mexe o aparelho que ele brilha: ${card.url}`,
                     )}
                     target="_blank"
                     rel="noopener"
@@ -1001,7 +1102,7 @@ export default function App() {
                 >
                   Fazer outro
                 </button>
-                {price && !card.paid ? (
+                {price && !card.paid && !cardPix ? (
                   <button className="seal-link" type="button" onClick={openPix} disabled={busy !== null}>
                     {charge ? "Ver o Pix que está esperando" : `Tirar o selo “holocard ✦” por ${price}`}
                   </button>
@@ -1019,7 +1120,7 @@ export default function App() {
                     <>
                       {" "}
                       O que você mudou ainda não está no cartão.{" "}
-                      <button type="button" onClick={saveCard} disabled={busy !== null}>
+                      <button type="button" onClick={() => saveCard()} disabled={busy !== null}>
                         Salvar de novo
                       </button>
                     </>
@@ -1027,8 +1128,32 @@ export default function App() {
                 </p>
               ) : null}
 
-              {/* A lost key is certain here, so the form is already open. */}
-              <details className="drawer" open={(card.noPassword && keysUnsaved) || undefined}>
+              {cardPix ? (
+                <>
+                  <p className="screen-note">
+                    Pix do cartão, {PIX_KEY_LABELS[cardPix.kind]}: <strong>{formatPixKey(cardPix)}</strong>. Quem
+                    recebe: <strong>{card.manifest.pix?.name}</strong>. Abra “Ver o cartão” e teste o Pix antes de
+                    mandar.
+                  </p>
+                  <p className="pix-read" role="status">
+                    {pixChanged
+                      ? "Chave trocada. Quem abrir o link ainda pode ver a antiga por até 5 minutos. Espere um pouco antes de mandar."
+                      : null}
+                  </p>
+                  <details className="drawer">
+                    <summary>Trocar a chave Pix</summary>
+                    <form className="drawer-panel" onSubmit={changePix}>
+                      <PixFields draft={newPix} onChange={setNewPix} />
+                      <button className="primary-button wide" type="submit" disabled={busy !== null}>
+                        {busy === "save" ? "Salvando…" : "Salvar a chave nova"}
+                      </button>
+                    </form>
+                  </details>
+                </>
+              ) : null}
+
+              {/* Already open when the access is sure to be lost, or when losing it leaves a wrong Pix key up. */}
+              <details className="drawer" open={(card.noPassword && (keysUnsaved || isCaixinha)) || undefined}>
                 <summary>{card.noPassword ? "Criar uma senha" : "Trocar a senha"}</summary>
                 <div className="drawer-panel">{passwordForm("Salvar senha")}</div>
               </details>
@@ -1037,7 +1162,9 @@ export default function App() {
                   ? "Com o link e a senha, você edita este cartão em qualquer aparelho."
                   : keysUnsaved
                     ? "Este navegador não deixou guardar o cartão. Crie uma senha antes de sair desta página, ou você não vai mais conseguir editar nem apagar."
-                    : KEEP_ACCESS}
+                    : isCaixinha
+                      ? <><strong>Crie uma senha</strong> {KEEP_CAIXINHA}</>
+                      : KEEP_ACCESS}
               </p>
 
               <details
@@ -1072,7 +1199,7 @@ export default function App() {
                   <button
                     className="primary-button"
                     type="button"
-                    onClick={saveCard}
+                    onClick={() => saveCard()}
                     disabled={!isDirty || busy !== null}
                   >
                     {busy === "save" ? "Salvando…" : "Salvar mudanças"}
@@ -1224,7 +1351,7 @@ export default function App() {
                       })}
                     </div>
                   </div>
-                ) : price ? (
+                ) : price && !cardPix ? (
                   <div className="control-group pix-offer">
                     <span className="control-title">Extras deste cartão</span>
                     <p>
@@ -1274,7 +1401,11 @@ export default function App() {
                           Cancelar
                         </button>
                       </div>
-                      <small>Um endereço curto é mais fácil de adivinhar por quem não recebeu o link.</small>
+                      <small>
+                        {cardPix
+                          ? "O site põe letras e números sorteados no fim, para ninguém conseguir usar o endereço da sua caixinha."
+                          : "Um endereço curto é mais fácil de adivinhar por quem não recebeu o link."}
+                      </small>
                     </form>
                   ) : (
                     <div className="published-url-row">
@@ -1286,7 +1417,7 @@ export default function App() {
                         type="button"
                         aria-label="Editar URL"
                         onClick={() => {
-                          setSlugDraft(card.slug);
+                          setSlugDraft(cardPix ? card.slug.replace(/-[0-9a-f]{8}$/, "") : card.slug);
                           setIsEditingSlug(true);
                         }}
                       >
@@ -1333,26 +1464,38 @@ export default function App() {
         ) : (
           <form className="screen" onSubmit={createCard} noValidate inert={busy === "create"}>
             <div className="screen-copy">
-              <h1>
-                Faça um cartão <br />
-                de {theme === "natal" ? "Natal" : CARD_THEMES[theme].label.toLowerCase()} que brilha.
-              </h1>
-              {link?.messageTooLong && !message ? (
-                <p className="error-message" role="alert">
-                  A frase que veio no link passa de 320 caracteres. Escreva uma mais curta.
-                </p>
-              ) : null}
-              <p>
-                {link?.title || link?.message || link?.signature
-                  ? "O texto já veio no link. Confira e ponha a sua foto."
-                  : "Sua foto, sua frase, direto no zap. É grátis."}
-              </p>
+              {CAIXINHA ? (
+                <>
+                  <h1>Sua caixinha de fim de ano, com o seu Pix.</h1>
+                  <p>
+                    Um cartão com a sua foto e o seu recado, para mandar no WhatsApp. É grátis, e o Pix cai direto na
+                    sua conta.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h1>
+                    Faça um cartão <br />
+                    de {theme === "natal" ? "Natal" : CARD_THEMES[theme].label.toLowerCase()} que brilha.
+                  </h1>
+                  {link?.messageTooLong && !message ? (
+                    <p className="error-message" role="alert">
+                      A frase que veio no link passa de 320 caracteres. Escreva uma mais curta.
+                    </p>
+                  ) : null}
+                  <p>
+                    {link?.title || link?.message || link?.signature
+                      ? "O texto já veio no link. Confira e ponha a sua foto."
+                      : "Sua foto, sua frase, direto no zap. É grátis."}
+                  </p>
+                </>
+              )}
             </div>
 
             <div className="screen-card">
               <HoloCard
                 manifest={preview}
-                photoUrl={photoPreview || SAMPLE_PHOTO}
+                photoUrl={photoPreview || (CAIXINHA ? "/caixinha.svg" : SAMPLE_PHOTO)}
                 photoInputId={photo ? undefined : "photo"}
               />
               {photo ? null : (
@@ -1362,6 +1505,7 @@ export default function App() {
                   Ponha a sua.
                 </span>
               )}
+              {CAIXINHA ? <p>Embaixo do cartão vão o botão “Copiar Pix” e o QR code.</p> : null}
             </div>
 
             <div className="screen-controls">
@@ -1384,6 +1528,16 @@ export default function App() {
                 </small>
               </label>
 
+              {CAIXINHA ? (
+                <CaixinhaFields
+                  draft={caixinha}
+                  onChange={(draft) => {
+                    markStarted();
+                    setCaixinha(draft);
+                  }}
+                />
+              ) : (
+                <>
               <label className="field">
                 <span>Sua frase</span>
                 <textarea
@@ -1439,6 +1593,8 @@ export default function App() {
                   </label>
                 </div>
               </details>
+                </>
+              )}
 
               <label className="consent">
                 <input
@@ -1446,7 +1602,7 @@ export default function App() {
                   checked={consent}
                   onChange={(event) => setConsent(event.target.checked)}
                 />
-                <span>Sou maior de 18 e posso publicar esta foto.</span>
+                <span>Sou maior de 18 e posso publicar esta foto{CAIXINHA ? " e esta chave Pix" : ""}.</span>
               </label>
               {error ? (
                 <p className="error-message" role="alert">
@@ -1454,12 +1610,13 @@ export default function App() {
                 </p>
               ) : null}
               <button className="primary-button wide" type="submit" disabled={busy !== null}>
-                {busy === "create" ? "Criando o cartão…" : "Criar meu cartão"}
+                {busy === "create" ? "Criando o cartão…" : CAIXINHA ? "Criar minha caixinha" : "Criar meu cartão"}
               </button>
               <p className="screen-note">
-                A foto fica pública para quem tiver o link. Antes, uma IA confere a foto e o texto.
+                {CAIXINHA ? "A foto e o Pix ficam públicos" : "A foto fica pública"} para quem tiver o link. Antes,
+                uma IA confere a foto e o texto.
               </p>
-              {agentPrompt === "blocked" ? (
+              {CAIXINHA ? null : agentPrompt === "blocked" ? (
                 <label className="field">
                   <span>Copie e cole no seu agente</span>
                   <textarea readOnly autoFocus rows={5} value={AGENT_PROMPT} onFocus={(event) => event.target.select()} />
@@ -1487,6 +1644,9 @@ export default function App() {
           rel="noopener"
         >
           construído com carinho pelo time <b>decocms.com</b> <i aria-hidden="true">→</i>
+        </a>
+        <a href={CAIXINHA ? "/" : "/caixinha"} onClick={() => keepPixVisit(null)}>
+          {CAIXINHA ? "Fazer um cartão de Natal ou de outra data" : "Caixinha de fim de ano com o seu Pix"}
         </a>
         {price ? (
           <nav className="legal-links" aria-label="Informações legais">

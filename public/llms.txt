@@ -115,6 +115,7 @@ Errors come as `{"error": "..."}`, with a message in Portuguese for your human. 
 ## Do not
 
 - Do not buy anything. There is an optional paid extra, by Pix, on the page after the card is made. Only your human decides and pays.
+- The year-end tip page is https://holocard.page/caixinha. Your human fills it in by hand: never ask for, or publish, anyone's Pix key for them.
 - Do not create cards in bulk, or more than one card per request of your human.
 - Do not publish photos of people who did not agree, or that your human is not allowed to use.
 - Do not put passwords, documents, addresses or other sensitive data in the words of a card.

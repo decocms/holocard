@@ -54,6 +54,9 @@ export async function startPix(
   if (!pixEnabled(env)) throw new HttpError(404, "O Pix não está disponível.");
   const card = await requireEditableCard(env, input.id, input.editToken);
   if (card.paid) return { paid: true };
+  if ((JSON.parse(card.manifest_json) as { pix?: unknown }).pix) {
+    throw new HttpError(409, "A caixinha é grátis. Não tem nada para pagar aqui.");
+  }
 
   await env.DB.prepare(
     "UPDATE orders SET status = 'expired' WHERE card_id = ? AND status = 'pending' AND expires_at <= ?",
