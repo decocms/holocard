@@ -79,6 +79,7 @@ const tools: ToolDefinition[] = [
         photo: image.bytes,
         contentType: image.contentType,
         origin: resolveOrigin(request, env),
+        from: "mcp",
       });
     },
   },

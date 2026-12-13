@@ -555,6 +555,39 @@ select:focus-visible {
   margin: 12px 0 0;
 }
 
+.share-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 24px;
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto 32px;
+}
+
+.whatsapp-button {
+  display: inline-grid;
+  place-items: center;
+  min-height: 52px;
+  padding: 0 24px;
+  border-radius: 14px;
+  background: oklch(0.8 0.19 150);
+  color: oklch(0.2 0.05 155);
+  font-size: 1.05rem;
+  font-weight: 750;
+  text-decoration: none;
+  transition: background 180ms ease;
+}
+
+.whatsapp-button:hover {
+  background: oklch(0.75 0.19 150);
+}
+
+.whatsapp-button[aria-disabled="true"] {
+  background: var(--surface);
+  color: var(--muted);
+}
+
 .editor-workspace {
   display: grid;
   grid-template-columns: minmax(440px, 520px) minmax(480px, 1fr);
@@ -1452,7 +1485,8 @@ footer a {
     grid-template-columns: 1fr;
   }
 
-  .editor-savebar .primary-button {
+  .editor-savebar .primary-button,
+  .whatsapp-button {
     width: 100%;
   }
 

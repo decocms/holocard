@@ -83,6 +83,19 @@ describe("renderer", () => {
     expect(html).toContain("finishRevealSwipe");
     expect(html).not.toContain('addEventListener("click", openPublishedCard');
     expect(html).toContain('class="holo-published-card" inert');
-    expect(html).not.toContain('class="actions"');
+    // A card exported by the CLI has no site around it.
+    expect(html).not.toContain('<nav class="card-actions"');
+  });
+
+  test("hosted cards offer WhatsApp, a new card and the report link, all escaped", () => {
+    const html = renderCardDocument(manifest, {
+      photoUrl: "https://example.com/photo.jpg",
+      canonicalUrl: "https://example.com/feliz",
+      actions: { createUrl: 'https://example.com/?de=cartao"><b>', reportUrl: "https://example.com/denunciar/1" },
+    });
+    expect(html).toContain("https://wa.me/?text=Olha%20este");
+    expect(html).toContain(encodeURIComponent("https://example.com/feliz"));
+    expect(html).toContain('href="https://example.com/denunciar/1"');
+    expect(html).not.toContain('"><b>');
   });
 });

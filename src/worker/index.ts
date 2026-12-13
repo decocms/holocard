@@ -68,6 +68,7 @@ app.post("/api/cards", async (context) => {
     photo: bytes,
     contentType,
     origin: resolveOrigin(context.req.raw, context.env),
+    from: eventSource(form.get("from")),
   });
   return noStoreJson({ card }, 201);
 });
@@ -247,6 +248,7 @@ app.post("/e", async (context) => {
           ...(body.dims && typeof body.dims === "object"
             ? (body.dims as Record<string, string | number | boolean>)
             : {}),
+          from: eventSource(body.from) ?? "unknown",
           ...requestDims(request),
         },
         visitor: await visitorHash(context.env, request),
@@ -377,6 +379,11 @@ function noStoreJson(
   });
 }
 
+/** Where in the product an event started. Anything else is dropped. */
+function eventSource(value: unknown): string | undefined {
+  return ["home", "natal", "cartao", "editor"].find((source) => source === value);
+}
+
 function reportHtml(html: string, status = 200): Response {
   return new Response(html, {
     status,
@@ -419,7 +426,7 @@ function cardContentSecurityPolicy(): string {
     "manifest-src 'self'",
     "style-src 'unsafe-inline'",
     "script-src 'unsafe-inline'",
-    "connect-src 'none'",
+    "connect-src 'self'",
     "base-uri 'none'",
     "form-action 'none'",
     "frame-ancestors 'self'",

@@ -8,6 +8,7 @@ import {
   CARD_TEMPLATES,
   type PublicCard,
 } from "@/core/types";
+import { whatsappUrl } from "@/core/card";
 import { HoloCard } from "./HoloCard";
 
 const SAMPLE_PHOTO =
@@ -32,6 +33,13 @@ const SAMPLE_MANIFEST: CardManifest = {
 
 interface CreatedCard extends PublicCard {
   editToken: string;
+}
+
+// "cartao": the visitor came from the link under a card someone sent them.
+const SOURCE = new URLSearchParams(location.search).get("de") === "cartao" ? "cartao" : "home";
+
+function sendEvent(name: string, from = SOURCE) {
+  navigator.sendBeacon?.("/e", JSON.stringify({ name, path: location.pathname, from }));
 }
 
 const STORAGE_KEY = "holocard:last-card";
@@ -75,6 +83,7 @@ const SOCIAL_THEME_COLORS: Record<CardManifest["accent"], [string, string]> = {
 
 export default function App() {
   const creatorRef = useRef<HTMLElement>(null);
+  const startedRef = useRef(false);
   const editorRef = useRef<HTMLElement>(null);
   const openDialogRef = useRef<HTMLDialogElement>(null);
   const slugInputRef = useRef<HTMLInputElement>(null);
@@ -126,9 +135,16 @@ export default function App() {
     creatorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  function markStarted() {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    sendEvent("creator_start");
+  }
+
   async function choosePhoto(file: File | undefined) {
     setError("");
     if (!file) return;
+    markStarted();
     try {
       const optimized = await optimizePhoto(file);
       if (photoPreview) URL.revokeObjectURL(photoPreview);
@@ -156,6 +172,7 @@ export default function App() {
       data.set("signature", signature.trim());
       data.set("password", password);
       data.set("consent", "yes");
+      data.set("from", SOURCE);
       const response = await fetch("/api/cards", { method: "POST", body: data });
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível criar o cartão.");
@@ -545,7 +562,10 @@ export default function App() {
                 maxLength={800}
                 rows={10}
                 placeholder="Ex.: A Tally faz aniversário. Somos amigas desde a escola. Quero desejar um ano leve."
-                onChange={(event) => setPrompt(event.target.value)}
+                onChange={(event) => {
+                  markStarted();
+                  setPrompt(event.target.value);
+                }}
               />
               <small>{prompt.length}/800</small>
             </label>
@@ -599,6 +619,31 @@ export default function App() {
             <h2 id="editor-title">Deixe o cartão do seu jeito.</h2>
             <p>Clique no texto para escrever. Os controles mudam a foto e a cor na hora.</p>
           </div>
+
+          {card ? (
+            <div className="share-bar">
+              {busy === "create" || busy === "save" || busy === "revise" ? (
+                <span className="whatsapp-button" aria-disabled="true">
+                  Preparando o link…
+                </span>
+              ) : (
+                <a
+                  className="whatsapp-button"
+                  href={whatsappUrl(
+                    `Fiz um cartão para você ✨ Abre no celular e mexe o aparelho que ele brilha: ${card.url}`,
+                  )}
+                  target="_blank"
+                  rel="noopener"
+                  onClick={() => sendEvent("share_whatsapp", "editor")}
+                >
+                  Mandar no WhatsApp
+                </a>
+              )}
+              <a className="text-link" href={card.url} target="_blank" rel="noreferrer">
+                Ver o cartão
+              </a>
+            </div>
+          ) : null}
 
           {card ? (
             <div className="editor-workspace">

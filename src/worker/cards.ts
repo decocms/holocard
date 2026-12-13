@@ -104,6 +104,8 @@ export async function createCard(
     photo: ArrayBuffer;
     contentType: "image/jpeg" | "image/png" | "image/webp";
     origin: string;
+    /** Where the creation started, for the funnel. */
+    from?: string;
   },
 ): Promise<PublicCard & { editToken: string }> {
   if (!input.consent) {
@@ -157,7 +159,7 @@ export async function createCard(
     const row = await getCardRowById(env, id);
     if (!row) throw new Error("Card insert did not persist");
     await writeCardHtml(env, row, input.origin);
-    await track(env, "card_created");
+    await track(env, "card_created", { dims: { from: input.from ?? "unknown" } });
     return { ...toPublicCard(row, input.origin), editToken };
   } catch (error) {
     await env.CARDS.delete(photoKey);
@@ -487,7 +489,10 @@ async function writeCardHtml(env: Env, row: CardRow, origin: string): Promise<vo
     socialImageUrl: card.socialImageUrl,
     canonicalUrl: card.url,
     productUrl: origin,
-    reportUrl: `${origin}/denunciar/${row.id}`,
+    actions: {
+      createUrl: `${origin}/?de=cartao`,
+      reportUrl: `${origin}/denunciar/${row.id}`,
+    },
   });
   await env.CARDS.put(`cards/${row.id}/index.html`, html, {
     httpMetadata: {

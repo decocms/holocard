@@ -18,6 +18,8 @@ export default defineConfig({
       "/api": "http://localhost:8789",
       "/mcp": "http://localhost:8789",
       "/media": "http://localhost:8789",
+      "/denunciar": "http://localhost:8789",
+      "^/e$": "http://localhost:8789",
     },
   },
   build: {

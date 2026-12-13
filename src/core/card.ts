@@ -114,9 +114,18 @@ const INTERACTION_SCRIPT = String.raw`
     }
   };
 
+  const actions = document.querySelector(".card-actions");
+  const sendEvent = (name) => {
+    if (!actions) return;
+    navigator.sendBeacon?.("/e", JSON.stringify({ name, path: location.pathname, from: "cartao" }));
+  };
+  actions?.addEventListener("click", (event) => {
+    const name = event.target.closest("[data-event]")?.dataset.event;
+    if (name) sendEvent(name);
+  });
+
   const setViewport = () => {
     const height = window.innerHeight;
-    const actions = document.querySelector(".card-actions");
     const beside = matchMedia("(orientation: landscape) and (max-height: 520px)").matches;
     const reserved = actions && !beside ? actions.offsetHeight + 12 : 0;
     document.documentElement.style.setProperty("--app-height", height + "px");
@@ -312,6 +321,7 @@ const INTERACTION_SCRIPT = String.raw`
   const openPublishedCard = () => {
     if (revealGesture.opened) return;
     revealGesture.opened = true;
+    sendEvent("card_open");
     revealGesture.dragging = false;
     void requestOrientation().then((granted) => {
       if (!granted) showMotionButton();
@@ -381,6 +391,11 @@ export function escapeHtml(value: string): string {
   });
 }
 
+/** Opens WhatsApp on the contact list with the message ready to send. */
+export function whatsappUrl(message: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(message)}`;
+}
+
 export function parseManifest(value: unknown): CardManifest {
   return CardManifestSchema.parse(value);
 }
@@ -433,8 +448,8 @@ interface RenderDocumentOptions {
   canonicalUrl?: string;
   socialImageUrl?: string;
   productUrl?: string;
-  /** Hosted cards only: shows the report link under the card. */
-  reportUrl?: string;
+  /** Hosted cards only: the links under the card. */
+  actions?: { createUrl: string; reportUrl: string };
 }
 
 export function renderCardDocument(
@@ -497,6 +512,7 @@ export function renderCardDocument(
   .holo-published-card[data-revealed="true"] ~ .card-actions{visibility:visible}
   .card-actions a{display:inline-flex;align-items:center;min-height:44px;color:white;font-size:.95rem;font-weight:700;text-underline-offset:4px}
   .card-actions a:focus-visible{outline:3px solid white;outline-offset:3px}
+  .card-actions .card-action-whatsapp{flex:1 0 100%;justify-content:center;min-height:50px;border-radius:14px;color:oklch(.2 .05 155);background:oklch(.8 .19 150);font-size:1.05rem;text-decoration:none}
   .card-actions .card-action-quiet{color:oklch(1 0 0/.82);font-size:.85rem;font-weight:400}
   @media (orientation:landscape) and (max-height:520px){.page:has(.card-actions){grid-template:minmax(0,1fr)/auto minmax(0,220px);justify-content:center;gap:24px}}
   .holo-published-card,.holo-reveal{grid-area:1/1}
@@ -556,10 +572,12 @@ export function renderCardDocument(
         </span>
       </button>
     </div>${
-      options.reportUrl
+      options.actions
         ? `
     <nav class="card-actions" aria-label="Opções do cartão">
-      <a class="card-action-quiet" href="${escapeHtml(options.reportUrl)}">Denunciar</a>
+      <a class="card-action-whatsapp" data-event="share_whatsapp" href="${escapeHtml(whatsappUrl(`Olha este cartão: mexe o celular que ele brilha ✨ ${canonicalUrl}`))}" target="_blank" rel="noopener">Mandar no WhatsApp</a>
+      <a data-event="card_cta_click" href="${escapeHtml(options.actions.createUrl)}">Fazer um para a minha família</a>
+      <a class="card-action-quiet" data-event="report_click" href="${escapeHtml(options.actions.reportUrl)}">Denunciar</a>
     </nav>`
         : ""
     }
