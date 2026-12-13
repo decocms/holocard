@@ -9,7 +9,8 @@ interface __BaseEnv_Env {
 	PUBLIC_ORIGIN: "https://holocard.page";
 	CREATE_MODEL: "@cf/openai/gpt-oss-120b";
 	REVISION_MODEL: "@cf/openai/gpt-oss-120b";
-	DAILY_CREATE_LIMIT: "5";
+	DAILY_CREATE_LIMIT: "20";
+	DAILY_AI_LIMIT: "3000";
 	MCP_AUTH_TOKEN: string;
 	RATE_LIMIT_SALT: string;
 }
@@ -24,7 +25,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "PUBLIC_ORIGIN" | "CREATE_MODEL" | "REVISION_MODEL" | "DAILY_CREATE_LIMIT" | "MCP_AUTH_TOKEN" | "RATE_LIMIT_SALT">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "PUBLIC_ORIGIN" | "CREATE_MODEL" | "REVISION_MODEL" | "DAILY_CREATE_LIMIT" | "DAILY_AI_LIMIT" | "MCP_AUTH_TOKEN" | "RATE_LIMIT_SALT">> {}
 }
 
 // Begin runtime types

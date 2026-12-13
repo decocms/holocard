@@ -8,7 +8,8 @@
     "PUBLIC_ORIGIN": "https://holocard.page",
     "CREATE_MODEL": "@cf/openai/gpt-oss-120b",
     "REVISION_MODEL": "@cf/openai/gpt-oss-120b",
-    "DAILY_CREATE_LIMIT": "5"
+    "DAILY_CREATE_LIMIT": "20",
+    "DAILY_AI_LIMIT": "3000"
   },
   "assets": {
     "directory": "./dist",

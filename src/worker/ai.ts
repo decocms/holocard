@@ -1,4 +1,5 @@
 import { cardManifestJsonSchema, CardManifestSchema, type CardManifest } from "@/core/types";
+import { consumeLimit } from "./limits";
 import { track } from "./track";
 
 const SYSTEM_PROMPT = `Você edita mensagens para cartões pessoais.
@@ -84,6 +85,10 @@ async function runManifestModel(
   model: string,
   messages: Array<{ role: "system" | "user"; content: string }>,
 ): Promise<CardManifest> {
+  if (!(await consumeLimit(env, "global:ai", Number(env.DAILY_AI_LIMIT)))) {
+    await track(env, "limit_hit", { dims: { limit: "ai" } });
+    throw new Error("daily AI limit reached");
+  }
   const output = await env.AI.run(model, {
     messages,
     // The model reasons before answering and that counts here: too low cuts the JSON.

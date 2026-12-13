@@ -48,6 +48,7 @@ export function createEnv(respond: (call: AiCall) => unknown = () => ({ response
     CREATE_MODEL: "text-model",
     REVISION_MODEL: "text-model",
     DAILY_CREATE_LIMIT: "20",
+    DAILY_AI_LIMIT: "3000",
     MCP_AUTH_TOKEN: "test-token",
     DB: {
       prepare: (sql: string) => statement(sql),

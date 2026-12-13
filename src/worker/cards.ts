@@ -3,6 +3,7 @@ import { renderCardDocument, slugify } from "@/core/card";
 import { CardManifestSchema, type PublicCard, type StoredCard } from "@/core/types";
 import { createManifest, reviseManifest } from "./ai";
 import { hashPassword, passwordMatches, randomToken, sha256, tokenMatches } from "./auth";
+import { clientAddress, consumeLimit } from "./limits";
 
 interface CardRow {
   id: string;
@@ -28,40 +29,18 @@ export class HttpError extends Error {
 }
 
 export async function consumeCreateLimit(env: Env, request: Request): Promise<void> {
-  const ip = request.headers.get("cf-connecting-ip") ?? "local";
-  const identityHash = await sha256(`${env.RATE_LIMIT_SALT ?? "holocard-local"}:${ip}`);
-  const windowStart = new Date().toISOString().slice(0, 10);
-  const result = await env.DB.prepare(
-    `INSERT INTO usage_limits (identity_hash, window_start, count)
-     VALUES (?, ?, 1)
-     ON CONFLICT(identity_hash, window_start)
-     DO UPDATE SET count = count + 1
-     RETURNING count`,
-  )
-    .bind(identityHash, windowStart)
-    .first<{ count: number }>();
-  const limit = Number.parseInt(env.DAILY_CREATE_LIMIT, 10) || 5;
-  if ((result?.count ?? limit + 1) > limit) {
-    throw new HttpError(429, `Limite diário de ${limit} cartões atingido. Tente amanhã.`);
-  }
+  const limit = Number.parseInt(env.DAILY_CREATE_LIMIT, 10) || 20;
+  const key = await sha256(`${env.RATE_LIMIT_SALT ?? "holocard-local"}:${clientAddress(request)}`);
+  if (await consumeLimit(env, key, limit)) return;
+  await track(env, "limit_hit", { dims: { limit: "create" } });
+  throw new HttpError(429, `Limite diário de ${limit} cartões atingido. Tente amanhã.`);
 }
 
 export async function consumeUnlockLimit(env: Env, request: Request, slug: string): Promise<void> {
-  const ip = request.headers.get("cf-connecting-ip") ?? "local";
-  const identityHash = await sha256(
-    `${env.RATE_LIMIT_SALT ?? "holocard-local"}:unlock:${slug}:${ip}`,
+  const key = await sha256(
+    `${env.RATE_LIMIT_SALT ?? "holocard-local"}:unlock:${slug}:${clientAddress(request)}`,
   );
-  const windowStart = new Date().toISOString().slice(0, 13);
-  const result = await env.DB.prepare(
-    `INSERT INTO usage_limits (identity_hash, window_start, count)
-     VALUES (?, ?, 1)
-     ON CONFLICT(identity_hash, window_start)
-     DO UPDATE SET count = count + 1
-     RETURNING count`,
-  )
-    .bind(identityHash, windowStart)
-    .first<{ count: number }>();
-  if ((result?.count ?? 13) > 12) {
+  if (!(await consumeLimit(env, key, 12, "hour"))) {
     throw new HttpError(429, "Muitas tentativas. Aguarde uma hora e tente novamente.");
   }
 }
