@@ -101,14 +101,20 @@ export const CARD_STYLES = String.raw`
 @media (prefers-reduced-motion:reduce){.holo-snow::before,.holo-snow::after{animation:none}.holo-card{transform:none!important;will-change:auto}.holo-flipper{transition:none}.holo-photo-foil,.holo-sparkle,.holo-back-foil{animation:none}.holo-glare,.holo-lines,.holo-back-glare{display:none}}
 `;
 
-const INTERACTION_SCRIPT = String.raw`
+/** Cards from before azulejo get, to the byte, the script they always had. */
+const interactionScript = (azulejo: boolean) => {
+  const only = (code: string) => (azulejo ? `\n${code}` : "");
+  return String.raw`
 (() => {
   const stage = document.querySelector(".holo-stage");
   const card = document.querySelector(".holo-card");
   const reveal = document.querySelector(".holo-reveal");
   const revealButton = document.querySelector(".holo-reveal-button");
   const publishedCard = document.querySelector(".holo-published-card");
-  const copy = card?.querySelector(".holo-copy");
+  const copy = card?.querySelector(".holo-copy");${
+    // Closed by the script that opens it: without scripts the card is open, and its words scroll.
+    only('  publishedCard?.setAttribute("inert", "");\n  publishedCard?.setAttribute("aria-hidden", "true");')
+  }
   if (!stage || !card) return;
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const finePointer = matchMedia("(hover: hover) and (pointer: fine)").matches;
@@ -294,11 +300,17 @@ const INTERACTION_SCRIPT = String.raw`
     typeof window.DeviceOrientationEvent?.requestPermission === "function";
 
   const showMotionButton = () => {
-    if (reduceMotion || !needsOrientationPermission() || state.orientationGranted || motionButton) return;
+    if (reduceMotion || !needsOrientationPermission() || state.orientationGranted || motionButton) return;${
+      // Only for who can still say yes: a computer does not tilt, and a refusal is an answer.
+      only("    if (finePointer || state.motionRefused) return;")
+    }
     motionButton = document.createElement("button");
     motionButton.type = "button";
     motionButton.className = "holo-motion-button";
-    motionButton.textContent = "Ativar movimento";
+    motionButton.textContent = "Ativar movimento";${
+      // Its own tap: the stage would hand the pointer to the card, and the card would turn.
+      only('    motionButton.addEventListener("pointerdown", (event) => event.stopPropagation());')
+    }
     motionButton.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -323,13 +335,13 @@ const INTERACTION_SCRIPT = String.raw`
         if (orientationPermission === "granted") {
           enableOrientation();
           return true;
-        }
+        }${only("        state.motionRefused = true;\n        motionButton?.remove();")}
         showMotionButton();
         return false;
       }
       enableOrientation();
       return true;
-    } catch {
+    } catch {${only("      motionButton?.remove();")}
       showMotionButton();
       return false;
     } finally {
@@ -395,6 +407,7 @@ const INTERACTION_SCRIPT = String.raw`
   });
 })();
 `;
+};
 
 // Only on the page of a caixinha, which scrolls: the card, then the Pix, then the links.
 // On a wide screen the card stays on the left. The width of the card leaves room for the
@@ -626,7 +639,7 @@ const AZULEJO_PAGE_STYLES = `
   .card-actions .card-action-whatsapp{border-radius:0;min-height:56px;background:oklch(.8 .19 150);font-weight:850;font-stretch:112%;letter-spacing:-.02em}
   .card-actions .card-action-whatsapp:hover{background:oklch(.86 .17 150)}
   .card-actions .card-action-quiet{color:white}
-  .holo-motion-button{border:0;border-radius:0;background:var(--pop);color:var(--dark);box-shadow:none;backdrop-filter:none;font-weight:800;min-height:44px}
+  .holo-motion-button{top:3%;right:3%;bottom:auto;left:auto;transform:none;border:0;border-radius:0;background:var(--pop);color:var(--dark);box-shadow:none;backdrop-filter:none;font-weight:800;min-height:44px}
   .holo-motion-button:focus-visible{outline-color:white}
 `;
 
@@ -788,7 +801,7 @@ export function renderCardDocument(
 </head>
 <body${azulejo ? ' data-template="azulejo"' : ""} data-accent="${manifest.accent}" style="--custom-color:${manifest.customColor}">
   <main class="page">
-    <div class="holo-published-card" inert aria-hidden="true">
+    <div class="holo-published-card"${azulejo ? "" : ' inert aria-hidden="true"'}>
       ${renderCardMarkup(manifest, options.photoUrl, productUrl, options.paid)}
     </div>
     <div class="holo-reveal">
@@ -815,8 +828,8 @@ export function renderCardDocument(
         : ""
     }
   </main>
-  <noscript><style>.holo-reveal{display:none}.holo-published-card{opacity:1;filter:none;transform:none}.card-actions{visibility:visible}${pix ? ".pix-box{visibility:visible}.pix-code[hidden]{display:block}.pix-copy{display:none}html{overflow:visible!important}" : ""}</style></noscript>
-  <script>${azulejo ? AZULEJO_SCRIPT : ""}${INTERACTION_SCRIPT}${pix ? CAIXINHA_SCRIPT : ""}</script>
+  <noscript><style>.holo-reveal{display:none}.holo-published-card{opacity:1;filter:none;transform:none}.card-actions{visibility:visible}${azulejo ? ".holo-stage--standalone{touch-action:auto}.azu-copy{overflow-y:auto}" : ""}${pix ? ".pix-box{visibility:visible}.pix-code[hidden]{display:block}.pix-copy{display:none}html{overflow:visible!important}" : ""}</style></noscript>
+  <script>${azulejo ? AZULEJO_SCRIPT : ""}${interactionScript(azulejo)}${pix ? CAIXINHA_SCRIPT : ""}</script>
 </body>
 </html>`;
 }

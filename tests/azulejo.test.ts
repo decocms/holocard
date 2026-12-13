@@ -54,6 +54,57 @@ describe("the published page", () => {
     expect(paid).toContain('data-finishes="snow frame"');
   });
 
+  test("without scripts the card is open and long words scroll", () => {
+    const html = renderCardDocument(card, hosted);
+    expect(html).toMatch(/<noscript><style>.*\.azu-copy\{overflow-y:auto\}.*<\/style><\/noscript>/);
+    expect(html).toContain('<div class="holo-published-card">'); // inert content does not scroll
+    expect(html).toContain('publishedCard?.setAttribute("inert", "")');
+  });
+
+  test("the motion button stays off the words and goes away after a no", async () => {
+    const html = renderCardDocument(card, hosted);
+    expect(html).toContain(".holo-motion-button{top:3%;right:3%;bottom:auto;");
+    const script = html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</script>"));
+    const start = script.indexOf("  const enableOrientation = ");
+    const body = script.slice(start, script.indexOf('  card.addEventListener("click"', start));
+    const run = async (finePointer: boolean, answers: string[]) => {
+      const shown = new Set<object>();
+      const make = () => {
+        const button = { addEventListener() {}, remove: () => shown.delete(button) };
+        return button;
+      };
+      const ask = new Function(
+        "finePointer, window, document, stage, reduceMotion",
+        `const state = {}; let motionButton = null; const onOrientation = () => {}; const addEventListener = () => {};
+        ${body}; return requestOrientation;`,
+      )(
+        finePointer,
+        {
+          DeviceOrientationEvent: {
+            requestPermission: async () => {
+              const answer = answers.shift();
+              if (answer === "no gesture") throw new Error(answer);
+              return answer;
+            },
+          },
+        },
+        { createElement: make },
+        { appendChild: (button: object) => shown.add(button) },
+        false,
+      );
+      const seen: number[] = [];
+      while (answers.length) {
+        await ask();
+        seen.push(shown.size);
+      }
+      return seen;
+    };
+    expect(await run(false, ["denied"])).toEqual([0]);
+    expect(await run(false, ["no gesture", "denied"])).toEqual([1, 0]);
+    expect(await run(false, ["no gesture", "no gesture"])).toEqual([1, 0]);
+    expect(await run(true, ["no gesture"])).toEqual([0]);
+  });
+
   test("brings its own font and asks nothing of other sites", () => {
     const html = renderCardDocument(card, hosted);
     expect(html).toContain('<link rel="preload" href="https://holocard.test/fonts/anybody-latin.woff2" as="font"');
