@@ -57,6 +57,8 @@ function sendEvent(name: ClientEvent, from = SOURCE) {
 const LINK_COPIED = "Link copiado";
 const KEEP_ACCESS =
   "Sem senha, só este navegador edita ou apaga o cartão, e ele pode perder esse acesso sozinho. No iPhone, depois de 7 dias sem visitar o site.";
+const KEEP_CAIXINHA =
+  "para poder trocar a chave Pix depois. Sem ela, só este navegador muda ou apaga a caixinha, e ele pode perder esse acesso sozinho. No iPhone, depois de 7 dias sem visitar o site.";
 const TEMPLATE_LABELS: Record<CardManifest["template"], string> = {
   aurora: "Aurora",
   confetti: "Confete",
@@ -423,7 +425,10 @@ export default function App() {
       remember(opened);
       if (renewing && opened.id === card.id) {
         // Same card, new key: what was being edited stays on screen.
-        setCard((current) => current && { ...opened, manifest: isDirty ? current.manifest : opened.manifest });
+        setCard((current) => current && {
+          ...opened,
+          manifest: isDirty ? { ...current.manifest, pix: opened.manifest.pix } : opened.manifest,
+        });
         if (!isDirty) draftManifestRef.current = opened.manifest;
         setError("");
         setPixError("");
@@ -597,7 +602,7 @@ export default function App() {
   }
 
   function openPix() {
-    if (!card) return;
+    if (!card || card.manifest.pix) return;
     setPixStarted(true);
     setPixOpen(true);
     setPixError("");
@@ -1080,8 +1085,8 @@ export default function App() {
                 </>
               ) : null}
 
-              {/* A lost key is certain here, so the form is already open. */}
-              <details className="drawer" open={(card.noPassword && keysUnsaved) || undefined}>
+              {/* Already open when the access is sure to be lost, or when losing it leaves a wrong Pix key up. */}
+              <details className="drawer" open={(card.noPassword && (keysUnsaved || isCaixinha)) || undefined}>
                 <summary>{card.noPassword ? "Criar uma senha" : "Trocar a senha"}</summary>
                 <div className="drawer-panel">{passwordForm("Salvar senha")}</div>
               </details>
@@ -1090,7 +1095,9 @@ export default function App() {
                   ? "Com o link e a senha, você edita este cartão em qualquer aparelho."
                   : keysUnsaved
                     ? "Este navegador não deixou guardar o cartão. Crie uma senha antes de sair desta página, ou você não vai mais conseguir editar nem apagar."
-                    : KEEP_ACCESS}
+                    : isCaixinha
+                      ? <><strong>Crie uma senha</strong> {KEEP_CAIXINHA}</>
+                      : KEEP_ACCESS}
               </p>
 
               <details
@@ -1550,7 +1557,7 @@ export default function App() {
         >
           construído com carinho pelo time <b>decocms.com</b> <i aria-hidden="true">→</i>
         </a>
-        <a href={CAIXINHA ? "/" : "/caixinha"}>
+        <a href={CAIXINHA ? "/" : "/caixinha"} onClick={() => keepPixVisit(null)}>
           {CAIXINHA ? "Fazer um cartão de Natal ou de outra data" : "Caixinha de fim de ano com o seu Pix"}
         </a>
         {price ? (
