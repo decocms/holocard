@@ -356,6 +356,10 @@ main {
   line-height: 1.4;
 }
 
+.agent-link {
+  justify-self: start;
+}
+
 .photo-input {
   position: relative;
   display: grid;

@@ -438,7 +438,8 @@ function modelRequest(form: FormData): { prompt: string } {
 
 /** Where in the product an event started. Anything else is dropped. */
 function eventSource(value: unknown): string | undefined {
-  return ["home", "natal", "cartao", "editor"].find((source) => source === value);
+  // "agente": a link an agent filled in. "api": an agent that published by itself (llms.txt).
+  return ["home", "natal", "cartao", "editor", "agente", "api"].find((source) => source === value);
 }
 
 function plainHtml(html: string, status = 200): Response {

@@ -91,6 +91,7 @@ export const INVALID_KEY = "Seu acesso a este cartão venceu. Abra de novo com o
 /** The only events a browser may record through POST /e. The rest is server-side. */
 export const CLIENT_EVENTS = [
   "creator_start",
+  "agent_prompt_copy",
   "share_whatsapp",
   "card_open",
   "card_cta_click",

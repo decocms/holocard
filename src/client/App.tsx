@@ -12,6 +12,7 @@ import {
   type PublicCard,
 } from "@/core/types";
 import { whatsappUrl } from "@/core/card";
+import { type Prefill, readPrefill } from "@/core/prefill";
 import { CARD_THEMES, type CardTheme, themedManifest } from "@/core/themes";
 import { HoloCard } from "./HoloCard";
 import { type CreatedCard, keepPixVisit, pixVisit, savedCards, storeCards } from "./saved";
@@ -38,6 +39,9 @@ function sendEvent(name: ClientEvent, from = SOURCE) {
   navigator.sendBeacon?.("/e", JSON.stringify({ name, path: location.pathname, from }));
 }
 
+// What the person pastes into Claude, Codex or any agent that opens links.
+const AGENT_PROMPT = `Leia ${location.origin}/llms.txt e me ajude a fazer um cartão holográfico para alguém especial. Me pergunte para quem é, qual é a ocasião e o que eu quero dizer. Depois me mande o link da prévia, para eu pôr a foto e publicar. Se não conseguir abrir esse endereço, me avise.`;
+const PHRASE_TOO_LONG = "A frase que veio no link passa de 320 caracteres. Escreva uma mais curta.";
 const LINK_COPIED = "Link copiado";
 const KEEP_ACCESS =
   "Sem senha, só este navegador edita ou apaga o cartão, e ele pode perder esse acesso sozinho. No iPhone, depois de 7 dias sem visitar o site.";
@@ -97,12 +101,16 @@ export default function App() {
   const [returning] = useState(pixVisit);
   const draftManifestRef = useRef<CardManifest | null>(returning?.card.manifest ?? null);
   const sealGoneRef = useRef("");
+  // A card written by an agent, waiting for the photo. A Pix in progress comes first.
+  const [arrived] = useState(() => readPrefill(location.hash));
+  const [prefilled, setPrefilled] = useState(arrived !== null);
+  const [agentPrompt, setAgentPrompt] = useState<"copied" | "blocked" | null>(null);
   const [photo, setPhoto] = useState<Blob | null>(null);
   const [photoPreview, setPhotoPreview] = useState("");
-  const [theme, setTheme] = useState<CardTheme>("natal");
-  const [message, setMessage] = useState("");
-  const [title, setTitle] = useState("");
-  const [signature, setSignature] = useState("");
+  const [theme, setTheme] = useState<CardTheme>(arrived?.theme ?? "natal");
+  const [message, setMessage] = useState(arrived?.message ?? "");
+  const [title, setTitle] = useState(arrived?.title ?? "");
+  const [signature, setSignature] = useState(arrived?.signature ?? "");
   const [consent, setConsent] = useState(false);
   const [existingUrl, setExistingUrl] = useState("");
   const [existingPassword, setExistingPassword] = useState("");
@@ -122,7 +130,7 @@ export default function App() {
     "create" | "open" | "save" | "slug" | "password" | "revise" | "delete" | "pix" | null
   >(null);
   const [isDirty, setIsDirty] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(arrived?.messageTooLong && !returning ? PHRASE_TOO_LONG : "");
   const [announcement, setAnnouncement] = useState("");
   /** Formatted price, or empty while Pix is off. */
   const [price, setPrice] = useState("");
@@ -231,6 +239,23 @@ export default function App() {
     return () => cancelAnimationFrame(frame);
   }, [isEditingSlug]);
 
+  // Another link opened in this same tab only changes the fragment: the page does not load again.
+  useEffect(() => {
+    const open = () => {
+      const next: Prefill | null = readPrefill(location.hash);
+      if (!next) return;
+      if (card && !pixStarted && canLeaveCard()) showCard(null);
+      setPrefilled(true);
+      setTheme(next.theme ?? "natal");
+      setMessage(next.message ?? "");
+      setTitle(next.title ?? "");
+      setSignature(next.signature ?? "");
+      if (!pixStarted) setError(next.messageTooLong ? PHRASE_TOO_LONG : "");
+    };
+    window.addEventListener("hashchange", open);
+    return () => window.removeEventListener("hashchange", open);
+  });
+
   /** Puts a card on screen. Null goes back to making a new one. */
   function showCard(next: CreatedCard | null) {
     draftManifestRef.current = next?.manifest ?? null;
@@ -268,7 +293,7 @@ export default function App() {
   function markStarted() {
     if (startedRef.current) return;
     startedRef.current = true;
-    sendEvent("creator_start");
+    sendEvent("creator_start", prefilled ? "agente" : SOURCE);
   }
 
   async function choosePhoto(file: File | undefined) {
@@ -302,7 +327,7 @@ export default function App() {
       data.set("title", preview.title);
       data.set("signature", preview.signature);
       data.set("consent", "yes");
-      data.set("from", SOURCE);
+      data.set("from", prefilled ? "agente" : SOURCE);
       const response = await fetch("/api/cards", { method: "POST", body: data });
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível criar o cartão.");
@@ -316,6 +341,9 @@ export default function App() {
       setMessage("");
       setTitle("");
       setConsent(false);
+      // Until here the fragment stays, so that a reload does not lose the words.
+      if (prefilled) history.replaceState(null, "", location.pathname + location.search);
+      setPrefilled(false);
 
       try {
         await uploadSocialPreview(created, photo);
@@ -579,6 +607,16 @@ export default function App() {
       setAnnouncement(LINK_COPIED);
     } catch {
       setError(`Não deu para copiar. O link é ${card.url}`);
+    }
+  }
+
+  async function copyAgentPrompt() {
+    sendEvent("agent_prompt_copy");
+    try {
+      await navigator.clipboard.writeText(AGENT_PROMPT);
+      setAgentPrompt("copied");
+    } catch {
+      setAgentPrompt("blocked");
     }
   }
 
@@ -1272,7 +1310,11 @@ export default function App() {
                 Faça um cartão <br />
                 de {theme === "natal" ? "Natal" : CARD_THEMES[theme].label.toLowerCase()} que brilha.
               </h1>
-              <p>Sua foto, sua frase, direto no zap. É grátis.</p>
+              <p>
+                {prefilled && message
+                  ? "O texto já veio no link. Confira e ponha a sua foto."
+                  : "Sua foto, sua frase, direto no zap. É grátis."}
+              </p>
             </div>
 
             <div className="screen-card">
@@ -1385,6 +1427,18 @@ export default function App() {
               <p className="screen-note">
                 A foto fica pública para quem tiver o link. Antes, uma IA confere a foto e o texto.
               </p>
+              {agentPrompt === "blocked" ? (
+                <label className="field">
+                  <span>Copie e cole no seu agente</span>
+                  <textarea readOnly autoFocus rows={5} value={AGENT_PROMPT} onFocus={(event) => event.target.select()} />
+                </label>
+              ) : (
+                <button className="text-link agent-link" type="button" onClick={copyAgentPrompt}>
+                  <span aria-live="polite">
+                    {agentPrompt === "copied" ? "Copiado. Cole no seu agente." : "Fazer com Claude ou Codex"}
+                  </span>
+                </button>
+              )}
             </div>
           </form>
         )}
