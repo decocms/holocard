@@ -18,6 +18,7 @@ The model never writes HTML. It returns a small validated manifest; the fixed re
 - `aurora`, `confetti`, and `keepsake` templates.
 - A URL derived from the card title plus random characters, so it cannot be guessed.
 - A Christmas page at `/natal`, with its own link preview.
+- A free year-end tip page at `/caixinha`: the card carries the person's own Pix (see [Caixinha](#caixinha)).
 - WhatsApp sharing from the editor and from the card, and a report link on every hosted card.
 - Standalone HTML stored in R2 and cached at the edge.
 - Fullscreen front/back card with a Holocard logo reverse.
@@ -200,6 +201,15 @@ Pix is off, with no payment UI and no legal pages, until the three seller vars a
 4. `wrangler secret put ABACATEPAY_WEBHOOK_SECRET`, then `wrangler secret put ABACATEPAY_API_KEY`. The key needs `TRANSPARENT:CREATE`, `TRANSPARENT:READ` and `REFUND:CREATE`.
 
 Only AbacatePay unlocks a card: a signed webhook or, if none arrived, their own answer when the server asks (before a replacement charge, or with `check_order`). Either way it must match the stored charge id, the order, the card, the amount, and `metadata.app = "holocard"`, so other products can share the account: their events get a 2xx and change nothing. Orders outlive deleted cards. A payment for a deleted card, or a second payment for the same card, posts to the `pagamentos` room so the owner can refund it.
+
+## Caixinha
+
+`/caixinha` is the same creator for doormen, cleaners, waste collectors, mail carriers and others who ask for a year-end tip. The published card gets a "Copiar Pix" button, a QR code and the name the payer should see. It is free, with no paid extras.
+
+- The code is a static BR Code with no amount, built in `src/core/brcode.ts` with the person's key. Money goes straight to them: no AbacatePay, no totals, no way to know who paid or to refund.
+- The key lives in the manifest (`pix`), so it is deleted with the card. It stays out of events, logs, tags, share text, revision history, the AI calls and MCP answers. Only the edit token (or the password) changes it.
+- The QR is drawn once, when the card is published, by [uqr](https://github.com/unjs/uqr) (MIT, no dependencies).
+- The automatic check gets an extra rule for these cards only, so an honest request passes and a scam does not. Nobody verifies who owns the key: the card and the terms say so.
 
 ## WhatsApp roadmap
 

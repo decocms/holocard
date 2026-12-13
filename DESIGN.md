@@ -50,6 +50,8 @@ One screen: headline, photo, message, and theme on one side, the live card on th
 
 The public card route is single-purpose: one centered card, the recipient message, and, only after it is opened, the WhatsApp button with two quiet links below (make another, report). Nothing competes with the gift before that.
 
+A caixinha (`/caixinha`) keeps both screens and adds one thing to each: the Pix key in the form, and a white Pix panel after the card on the public page, which then scrolls. On a phone the copy button shows on the first screen and the QR code comes after it; on a wide screen the panel stands beside the card. Page color: cardboard brown, `#7d3a00`.
+
 ## Motion
 
 - Pointer tilt uses requestAnimationFrame with exponential easing and no overshoot.
