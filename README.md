@@ -178,7 +178,7 @@ MCP authentication fails closed when `MCP_AUTH_TOKEN` is missing. Query-string t
 
 - Published photos are public to anyone who has the card URL. Cards are `noindex`.
 - A deleted card can stay in other edge caches for up to 5 minutes, and in a browser that already opened it.
-- The edit token is returned once to the creator and stored only in that browser’s local storage, with the other cards made or opened there. A card without a password can only be edited or deleted with it (or by the MCP owner).
+- The edit token is returned once to the creator and stored only in that browser’s local storage, with the other cards made or opened there. A card without a password can only be edited or deleted with it (or by the MCP owner), and the browser may erase it on its own: Safari does after 7 days without a visit. The site asks for a password before a Pix and whenever the browser refuses to save the key.
 - The database stores only a SHA-256 hash of the edit token.
 - Recovery passwords use salted PBKDF2-SHA256; plaintext passwords are never stored.
 - Password unlocks issue independent editor sessions that expire after 30 days.

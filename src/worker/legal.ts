@@ -35,7 +35,7 @@ const PAGES: Record<LegalPath, (seller: string, contact: string) => string> = {
   <p>A foto e o texto continuam sendo seus. Você autoriza o holocard a guardar e mostrar os dois para quem abrir o link. A senha é opcional.</p>
   <ul>
     <li>Com o link e a senha, você edita ou apaga o cartão em qualquer aparelho.</li>
-    <li>Sem senha, isso só funciona no navegador em que o cartão foi feito. Se os dados desse navegador forem apagados, você perde o acesso.</li>
+    <li>Sem senha, isso só funciona no navegador em que o cartão foi feito, e ele pode apagar esse acesso sozinho. No iPhone, isso pode acontecer depois de 7 dias sem visitar o site. Crie uma senha para não perder o acesso, mesmo em um cartão com extras pagos.</li>
   </ul>
   ${seller}
   ${LINKS}`,
@@ -58,7 +58,7 @@ const PAGES: Record<LegalPath, (seller: string, contact: string) => string> = {
     <li>Denúncias: o motivo, o endereço e o número do cartão. Não anotamos quem denunciou.</li>
     <li>Pedidos de Pix, pagos ou não: o número do pedido e do cartão, o código do Pix, o valor, a situação e as datas. Não guardamos seu nome, seu CPF nem dados do banco.</li>
   </ul>
-  <p>Seu navegador guarda os cartões que você fez ou abriu nele, com as chaves para continuar editando. Não usamos cookies de propaganda.</p>
+  <p>Seu navegador guarda os cartões que você fez ou abriu nele, com as chaves para continuar editando. Ele pode apagar isso sozinho: no iPhone, depois de 7 dias sem visitar o site. Por isso, crie uma senha se quiser continuar com acesso ao cartão. Não usamos cookies de propaganda.</p>
   <h2>Quem mais recebe dados</h2>
   <ul>
     <li>Cloudflare: hospeda o site e roda a IA que confere a foto e o texto antes de publicar e que reescreve o texto quando você pede. Também mantém registros técnicos dos acessos e cópias de segurança do banco de dados, que se apagam sozinhos.</li>

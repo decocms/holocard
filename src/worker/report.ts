@@ -64,7 +64,9 @@ export function reportPage(card: PublicCard, state: { sent?: boolean; error?: st
     </fieldset>
     <button>Enviar denúncia</button>
   </form>
-  <p>Foi você quem fez o cartão? Dá para apagar na hora em <a href="/">holocard</a>, em “Abrir cartão”, com a sua senha.</p>`;
+  <p>Foi você quem fez o cartão? Dá para apagar na hora.</p>
+  <p>No navegador em que você fez: abra o <a href="/">holocard</a>, entre em “Meus cartões”, escolha o cartão, toque em “Ajustar” e em “Apagar cartão e foto”.</p>
+  <p>Em outro aparelho: entre em “Abrir cartão” com o link e a senha. Se você não criou uma senha, envie o aviso acima.</p>`;
   return plainPage("Denunciar cartão", body);
 }
 
