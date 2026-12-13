@@ -19,6 +19,7 @@ export default defineConfig({
       "/mcp": "http://localhost:8789",
       "/media": "http://localhost:8789",
       "/denunciar": "http://localhost:8789",
+      "^/(termos|privacidade|reembolso)$": "http://localhost:8789",
       "^/e$": "http://localhost:8789",
     },
   },
