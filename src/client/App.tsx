@@ -257,6 +257,7 @@ export default function App() {
   async function reviseCard(event: React.FormEvent) {
     event.preventDefault();
     if (!card || revisionPrompt.trim().length < 4) return;
+    if (isDirty) return setError("Salve as mudanças antes de pedir o ajuste.");
     setBusy("revise");
     setError("");
     try {
@@ -318,26 +319,35 @@ export default function App() {
       ...(draftManifestRef.current ?? card.manifest),
       [field]: normalized.slice(0, limits[field]),
     };
+    setIsDirty(true);
   }
 
   async function saveCard() {
     if (!card || !isDirty) return;
+    const sent = draftManifestRef.current ?? card.manifest;
+    draftManifestRef.current = sent;
     setBusy("save");
     setError("");
     try {
       const response = await fetch(`/api/cards/${card.id}`, {
         method: "PUT",
         headers: { "content-type": "application/json", "x-edit-token": card.editToken },
-        body: JSON.stringify({ manifest: draftManifestRef.current ?? card.manifest }),
+        body: JSON.stringify({ manifest: sent }),
       });
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível salvar as mudanças.");
       const updated = { ...(payload.card as PublicCard), editToken: card.editToken } as CreatedCard;
-      draftManifestRef.current = updated.manifest;
-      setCard(updated);
-      setIsDirty(false);
+      if (draftManifestRef.current === sent) {
+        draftManifestRef.current = updated.manifest;
+        setCard(updated);
+        setIsDirty(false);
+        setAnnouncement("Mudanças salvas.");
+      } else {
+        // Edited while saving: keep what is on screen, still waiting to be saved.
+        setCard((current) => current && { ...updated, manifest: current.manifest });
+        setAnnouncement("Mudanças salvas. Falta salvar o que você escreveu depois.");
+      }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-      setAnnouncement("Mudanças salvas.");
 
       try {
         let sourcePhoto: Blob;
@@ -398,7 +408,7 @@ export default function App() {
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível mudar a URL.");
       const updated = { ...(payload.card as PublicCard), editToken: card.editToken } as CreatedCard;
-      setCard(updated);
+      setCard((current) => current && { ...updated, manifest: current.manifest });
       localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
       setSlugDraft(updated.slug);
       setIsEditingSlug(false);
@@ -659,6 +669,10 @@ export default function App() {
                 <span className="whatsapp-button" aria-disabled="true">
                   Preparando o link…
                 </span>
+              ) : isDirty ? (
+                <button className="whatsapp-button" type="button" onClick={saveCard}>
+                  Salvar para mandar no WhatsApp
+                </button>
               ) : (
                 <a
                   className="whatsapp-button"
@@ -686,7 +700,6 @@ export default function App() {
                   photoUrl={card.photoUrl}
                   editable
                   onFieldChange={updateTextField}
-                  onEditStart={() => setIsDirty(true)}
                   onPhotoPositionChange={(x, y) =>
                     updateManifest({ photoPositionX: x, photoPositionY: y })
                   }

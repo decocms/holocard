@@ -10,7 +10,6 @@ interface HoloCardProps {
     field: "occasion" | "title" | "message" | "signature",
     value: string,
   ) => void;
-  onEditStart?: () => void;
   onPhotoPositionChange?: (x: number, y: number) => void;
   className?: string;
 }
@@ -25,7 +24,6 @@ export function HoloCard({
   productUrl = "/",
   editable = false,
   onFieldChange,
-  onEditStart,
   onPhotoPositionChange,
   className = "",
 }: HoloCardProps) {
@@ -286,7 +284,6 @@ export function HoloCard({
       "aria-multiline": multiline,
       spellCheck: true,
       "data-placeholder": label,
-      onFocus: onEditStart,
       onPointerDown: (event: React.PointerEvent<HTMLElement>) => event.stopPropagation(),
       onClick: (event: React.MouseEvent<HTMLElement>) => event.stopPropagation(),
       onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {

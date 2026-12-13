@@ -324,7 +324,6 @@ const INTERACTION_SCRIPT = String.raw`
   const openPublishedCard = () => {
     if (revealGesture.opened) return;
     revealGesture.opened = true;
-    sendEvent("card_open");
     revealGesture.dragging = false;
     void requestOrientation().then((granted) => {
       if (!granted) showMotionButton();
@@ -335,6 +334,7 @@ const INTERACTION_SCRIPT = String.raw`
     revealButton?.setAttribute("disabled", "");
     reveal?.classList.add("is-opening");
     setTimeout(() => reveal?.setAttribute("hidden", ""), reduceMotion ? 0 : 1150);
+    sendEvent("card_open"); // last: nothing here may keep the card from opening
   };
 
   const finishRevealSwipe = (event, cancelled = false) => {
@@ -518,6 +518,8 @@ export function renderCardDocument(
   .card-actions a:focus-visible{outline:3px solid white;outline-offset:3px}
   .card-actions .card-action-whatsapp{flex:1 0 100%;justify-content:center;min-height:50px;border-radius:14px;color:oklch(.2 .05 155);background:oklch(.8 .19 150);font-size:1.05rem;text-decoration:none}
   .card-actions .card-action-quiet{color:oklch(1 0 0/.82);font-size:.85rem;font-weight:400}
+  @media (orientation:portrait) and (max-height:520px){.card-actions{gap:0 12px}.card-actions .card-action-whatsapp{min-height:44px}.card-actions a{font-size:.8rem}.card-actions .card-action-quiet{font-size:.75rem}}
+  @media (orientation:portrait) and (max-width:340px){.holo-card{--photo-height:42%!important}.holo-copy{padding:10px 14px}.holo-occasion{margin-bottom:3px}.holo-title{font-size:1.15rem}.holo-message{margin-top:6px;line-height:1.25}.holo-signature{padding-top:4px;font-size:.8rem}}
   @media (orientation:landscape) and (max-height:520px){.page:has(.card-actions){grid-template:minmax(0,1fr)/auto minmax(0,220px);justify-content:center;gap:24px}}
   .holo-published-card,.holo-reveal{grid-area:1/1}
   .holo-published-card{display:grid;place-items:center;opacity:0;filter:blur(12px);transform:scale(.92)}
