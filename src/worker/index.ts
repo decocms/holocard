@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { requireMcpAuth } from "./auth";
 import {
   consumeCreateLimit,
+  consumeEditLimit,
   consumeUnlockLimit,
   createCard,
   deleteCard,
@@ -53,6 +54,8 @@ app.post("/api/cards", async (context) => {
   if (photo.size > 8 * 1024 * 1024) throw new HttpError(413, "A foto deve ter no máximo 8 MB.");
   const bytes = await photo.arrayBuffer();
   const contentType = validateImage(bytes, photo.type);
+  // The site always converts to JPEG. Other formats can carry frames the photo check never sees.
+  if (contentType !== "image/jpeg") throw new HttpError(400, "Envie a foto em JPG.");
   await consumeCreateLimit(context.env, context.req.raw);
   const card = await createCard(context.env, {
     prompt: prompt.trim(),
@@ -105,6 +108,7 @@ app.put("/api/cards/:id/social", async (context) => {
   validateImage(bytes, contentType);
   const editToken = context.req.header("x-edit-token");
   if (!editToken) throw new HttpError(401, "Chave de edição ausente.");
+  await consumeEditLimit(context.env, context.req.raw);
   const card = await setSocialImage(
     context.env,
     context.req.param("id"),
@@ -141,6 +145,7 @@ app.put("/api/cards/:id/slug", async (context) => {
   if (typeof body.slug !== "string" || !body.slug.trim() || body.slug.length > 100) {
     throw new HttpError(400, "Escolha uma URL com até 100 caracteres.");
   }
+  await consumeEditLimit(context.env, context.req.raw);
   const card = await updateCardSlug(context.env, {
     id: context.req.param("id"),
     slug: body.slug,
@@ -156,6 +161,7 @@ app.put("/api/cards/:id", async (context) => {
   const body: { manifest?: unknown } = await context.req
     .json<{ manifest?: unknown }>()
     .catch(() => ({}));
+  await consumeEditLimit(context.env, context.req.raw);
   const card = await updateCardManifest(context.env, {
     id: context.req.param("id"),
     manifest: body.manifest,
@@ -174,6 +180,7 @@ app.post("/api/cards/:id/revisions", async (context) => {
   }
   const editToken = context.req.header("x-edit-token");
   if (!editToken) throw new HttpError(401, "Chave de edição ausente.");
+  await consumeEditLimit(context.env, context.req.raw);
   const card = await reviseCard(context.env, {
     id: context.req.param("id"),
     instruction: body.prompt.trim(),

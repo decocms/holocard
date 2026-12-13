@@ -29,7 +29,10 @@ export const MANIFEST = {
   photoPositionY: 50,
 };
 
-export function createEnv(respond: (call: AiCall) => unknown = () => ({ response: JSON.stringify(MANIFEST) })) {
+export const approve = () => ({ response: { category: "none" } });
+export const writeCard = () => ({ response: JSON.stringify(MANIFEST) });
+
+export function createEnv({ write = writeCard, moderate = approve as (call: AiCall) => unknown } = {}) {
   const db = new Database(":memory:");
   db.run("PRAGMA foreign_keys = ON");
   const migrations = new URL("../migrations/", import.meta.url).pathname;
@@ -49,6 +52,8 @@ export function createEnv(respond: (call: AiCall) => unknown = () => ({ response
     REVISION_MODEL: "text-model",
     DAILY_CREATE_LIMIT: "20",
     DAILY_AI_LIMIT: "3000",
+    MODERATION_MODEL: "moderation-model",
+    DAILY_MODERATION_LIMIT: "5000",
     MCP_AUTH_TOKEN: "test-token",
     DB: {
       prepare: (sql: string) => statement(sql),
@@ -69,7 +74,7 @@ export function createEnv(respond: (call: AiCall) => unknown = () => ({ response
     AI: {
       run: async (model: string, input: AiCall["input"]) => {
         aiCalls.push({ model, input });
-        return respond({ model, input });
+        return model === "moderation-model" ? moderate({ model, input }) : write();
       },
     },
   } as unknown as Env;

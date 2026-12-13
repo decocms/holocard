@@ -1,7 +1,7 @@
 import { track } from "./track";
 import { renderCardDocument, slugify } from "@/core/card";
-import { CardManifestSchema, type PublicCard, type StoredCard } from "@/core/types";
-import { createManifest, reviseManifest } from "./ai";
+import { type CardManifest, CardManifestSchema, type PublicCard, type StoredCard } from "@/core/types";
+import { createManifest, moderate, type PublishedContent, reviseManifest } from "./ai";
 import { hashPassword, passwordMatches, randomToken, sha256, tokenMatches } from "./auth";
 import { clientAddress, consumeLimit } from "./limits";
 
@@ -21,7 +21,7 @@ interface CardRow {
 
 export class HttpError extends Error {
   constructor(
-    public readonly status: 400 | 401 | 404 | 409 | 413 | 429 | 500 | 503,
+    public readonly status: 400 | 401 | 404 | 409 | 413 | 422 | 429 | 500 | 503,
     message: string,
   ) {
     super(message);
@@ -45,6 +45,49 @@ export async function consumeUnlockLimit(env: Env, request: Request, slug: strin
   }
 }
 
+/** Edits call paid checks, so they have their own daily limit per visitor. */
+export async function consumeEditLimit(env: Env, request: Request): Promise<void> {
+  const key = await sha256(
+    `${env.RATE_LIMIT_SALT ?? "holocard-local"}:edit:${clientAddress(request)}`,
+  );
+  if (await consumeLimit(env, key, 200)) return;
+  await track(env, "limit_hit", { dims: { limit: "edit" } });
+  throw new HttpError(429, "Você já fez muitas mudanças hoje. Tente de novo amanhã.");
+}
+
+/** Nothing becomes public without passing here. Throws unless explicitly approved. */
+async function requireSafeContent(
+  env: Env,
+  stage: "create" | "revise" | "update" | "slug" | "social",
+  content: PublishedContent,
+): Promise<void> {
+  const verdict = await moderate(env, content);
+  if (verdict === "approved") return;
+  if (verdict === "capped") {
+    await track(env, "limit_hit", { dims: { limit: "moderation" } });
+    throw new HttpError(
+      503,
+      "Chegamos ao limite de cartões de hoje. Nada foi publicado. Tente de novo amanhã.",
+    );
+  }
+  if (verdict === "unavailable") {
+    await track(env, "moderation_unavailable", { dims: { stage } });
+    throw new HttpError(
+      503,
+      "Não conseguimos conferir a foto e o texto agora. Nada foi publicado. Espere um minuto e tente de novo.",
+    );
+  }
+  await track(env, "moderation_block", { dims: { stage, category: verdict.blocked } });
+  throw new HttpError(
+    422,
+    "Não podemos publicar essa foto ou esse texto. Troque o que puder ofender ou expor alguém e tente de novo.",
+  );
+}
+
+function publishedText({ occasion, title, message, signature }: CardManifest): string {
+  return [occasion, title, message, signature].filter(Boolean).join("\n");
+}
+
 export async function createCard(
   env: Env,
   input: {
@@ -57,6 +100,10 @@ export async function createCard(
   },
 ): Promise<PublicCard & { editToken: string }> {
   const manifest = await createManifest(env, input.prompt, input.signature);
+  await requireSafeContent(env, "create", {
+    text: publishedText(manifest),
+    image: { bytes: input.photo, contentType: input.contentType },
+  });
   const id = crypto.randomUUID();
   const editToken = randomToken();
   const editTokenHash = await sha256(editToken);
@@ -119,6 +166,7 @@ export async function setSocialImage(
     ? await getCardRowById(env, id)
     : await requireEditableCard(env, id, editToken);
   if (!row) throw new HttpError(404, "Cartão não encontrado.");
+  await requireSafeContent(env, "social", { image: { bytes: image, contentType: "image/jpeg" } });
   const socialKey = `cards/${id}/social.jpg`;
   await env.CARDS.put(socialKey, image, {
     httpMetadata: {
@@ -162,6 +210,7 @@ export async function reviseCard(
       "Não conseguimos reescrever agora. Seu cartão continua igual e o ajuste não foi gasto. Tente de novo mais tarde ou edite o texto direto no cartão.",
     );
   }
+  await requireSafeContent(env, "revise", { text: publishedText(manifest) });
   const revisionNumber = row.revision_count + 1;
   const now = new Date().toISOString();
 
@@ -212,6 +261,10 @@ export async function updateCardManifest(
   const parsed = CardManifestSchema.safeParse(input.manifest);
   if (!parsed.success) throw new HttpError(400, "O cartão contém campos inválidos.");
   const manifest = parsed.data;
+  const text = publishedText(manifest);
+  if (text !== publishedText(CardManifestSchema.parse(JSON.parse(row.manifest_json)))) {
+    await requireSafeContent(env, "update", { text });
+  }
   const now = new Date().toISOString();
   await env.DB.prepare("UPDATE cards SET manifest_json = ?, updated_at = ? WHERE id = ?")
     .bind(JSON.stringify(manifest), now, row.id)
@@ -255,6 +308,7 @@ export async function updateCardSlug(
   if (existingCard || existingAlias) {
     throw new HttpError(409, "Essa URL já está sendo usada por outro cartão.");
   }
+  await requireSafeContent(env, "slug", { text: nextSlug.replaceAll("-", " ") });
 
   const now = new Date().toISOString();
   await env.DB.batch([
