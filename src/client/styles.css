@@ -1098,6 +1098,10 @@ main {
   --swatch: linear-gradient(135deg, oklch(0.55 0.2 27) 50%, oklch(0.42 0.11 155) 50%);
 }
 
+.theme-swatch[data-accent="caixinha"] {
+  --swatch: oklch(0.45 0.1 55);
+}
+
 .theme-swatch[data-accent="mint"] {
   --swatch: oklch(0.76 0.14 160);
 }

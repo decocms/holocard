@@ -63,6 +63,7 @@ const TEMPLATE_LABELS: Record<CardManifest["template"], string> = {
   aurora: "Aurora",
   confetti: "Confete",
   keepsake: "Lembrança",
+  azulejo: "Azulejo",
 };
 const ACCENT_LABELS: Record<CardManifest["accent"], string> = {
   rose: "Rosa",
@@ -71,6 +72,7 @@ const ACCENT_LABELS: Record<CardManifest["accent"], string> = {
   violet: "Violeta",
   mint: "Menta",
   natal: "Natal",
+  caixinha: "Caixinha",
   custom: "Personalizada",
 };
 const FRAME_LABELS: Record<CardManifest["frame"], string> = {
@@ -100,6 +102,7 @@ const SOCIAL_THEME_COLORS: Record<CardManifest["accent"], [string, string]> = {
   violet: ["oklch(0.49 0.17 305)", "oklch(0.42 0.14 265)"],
   mint: ["oklch(0.48 0.12 160)", "oklch(0.4 0.11 200)"],
   natal: ["oklch(0.5 0.19 27)", "oklch(0.36 0.1 155)"],
+  caixinha: ["oklch(0.56 0.14 76)", "oklch(0.45 0.14 25)"],
   custom: ["#e72e83", "#3a1328"],
 };
 

@@ -275,6 +275,11 @@ export async function reviseCard(
   }
   manifest.finishes = current.finishes;
   manifest.pix = current.pix;
+  // The model only knows the older templates: here it changes the words, not the look.
+  if (current.template === "azulejo") {
+    const { template, accent, customColor, frame, pattern, photoHeight, photoPositionX, photoPositionY } = current;
+    Object.assign(manifest, { template, accent, customColor, frame, pattern, photoHeight, photoPositionX, photoPositionY });
+  }
   // On a caixinha these are who asks and their job: only the person changes them.
   if (current.pix) Object.assign(manifest, { title: current.title, occasion: current.occasion });
   await requireSafeContent(env, "revise", {
