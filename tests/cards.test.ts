@@ -1,7 +1,8 @@
 import { describe, expect, jest, test } from "bun:test";
-import { createEnv, events, PHOTO } from "./harness";
+import { approve, createEnv, events, PHOTO } from "./harness";
 import {
   createCard,
+  deleteCard,
   reviseCard,
   setSocialImage,
   updateCardManifest,
@@ -123,5 +124,112 @@ describe("moderation", () => {
     // A change of color has no new words, so it does not spend a check.
     const recolored = { ...card.manifest, accent: "mint" };
     expect((await updateCardManifest(env, { ...edit, manifest: recolored })).manifest.accent).toBe("mint");
+  });
+});
+
+describe("overlapping requests", () => {
+  type Card = Awaited<ReturnType<typeof createCard>>;
+  type Setup = ReturnType<typeof createEnv>;
+  const edit = (card: Card) => ({ id: card.id, origin: input.origin, editToken: card.editToken });
+
+  // Runs `slow` and, while it waits for its check, runs `meanwhile` to the end.
+  async function overlap(
+    slow: (env: Env, card: Card) => Promise<unknown>,
+    meanwhile: (env: Env, card: Card) => Promise<unknown>,
+  ) {
+    let hold: ((answer: unknown) => void) | undefined;
+    let holding = false;
+    const setup: Setup = createEnv({
+      moderate: () => {
+        if (!holding) return approve();
+        holding = false;
+        return new Promise((resolve) => {
+          hold = resolve;
+        });
+      },
+    });
+    const card = await createCard(setup.env, input);
+    holding = true;
+    const pending = slow(setup.env, card).catch((cause) => cause);
+    while (!hold) await new Promise((resolve) => setTimeout(resolve, 0));
+    await meanwhile(setup.env, card);
+    hold(approve());
+    return { ...setup, card, result: (await pending) as { status?: number; manifest?: Card["manifest"] } };
+  }
+
+  const revise = (env: Env, card: Card) => reviseCard(env, { ...edit(card), instruction: "muda o tom" });
+  const retitle = (title: string) => (env: Env, card: Card) =>
+    updateCardManifest(env, { ...edit(card), manifest: { ...card.manifest, title } });
+  const move = (slug: string) => (env: Env, card: Card) => updateCardSlug(env, { ...edit(card), slug });
+  const preview = (env: Env, card: Card) =>
+    setSocialImage(env, card.id, card.editToken, PHOTO, input.origin);
+  const remove = (env: Env, card: Card) => deleteCard(env, edit(card));
+
+  const page = ({ objects, card }: { objects: Map<string, unknown>; card: Card }) =>
+    objects.get(`cards/${card.id}/index.html`) as string;
+
+  for (const [name, slow] of Object.entries({ revise, text: retitle("Lento"), slug: move("lento"), preview })) {
+    test(`a card deleted during a ${name} check stays deleted`, async () => {
+      const { result, objects, db } = await overlap(slow, remove);
+      expect(result.status).toBe(404);
+      expect([...objects.keys()]).toEqual([]);
+      for (const table of ["cards", "card_revisions", "card_slug_aliases"]) {
+        expect(db.query(`SELECT * FROM ${table}`).all()).toEqual([]);
+      }
+    });
+  }
+
+  for (const [name, slow] of Object.entries({ slug: move("lento"), preview })) {
+    test(`text saved during a ${name} check stays on the page`, async () => {
+      const done = await overlap(slow, retitle("Texto novo"));
+      expect(page(done)).toContain("Texto novo");
+      expect(page(done)).not.toContain("Texto da IA");
+      expect(done.result.manifest?.title).toBe("Texto novo");
+    });
+  }
+
+  test("a new address and a new preview survive a slow text check", async () => {
+    const done = await overlap(retitle("Lento"), async (env, card) => {
+      await move("novo")(env, card);
+      await preview(env, card);
+    });
+    expect(page(done)).toContain("Lento");
+    expect(page(done)).toContain('href="https://holocard.test/novo"');
+    expect(page(done)).toContain(`/media/${done.card.id}/social?v=`);
+  });
+
+  test("a slow address change keeps every address given in between", async () => {
+    const { db, card } = await overlap(move("segundo"), move("primeiro"));
+    expect(db.query("SELECT slug FROM cards").get()).toEqual({ slug: "segundo" });
+    const aliases = db.query("SELECT slug FROM card_slug_aliases").all() as Array<{ slug: string }>;
+    expect(aliases.map(({ slug }) => slug).sort()).toEqual(["primeiro", card.slug].sort());
+  });
+
+  test("a revision never replaces text saved while it was being written", async () => {
+    const done = await overlap(revise, retitle("Texto novo"));
+    expect(done.result.status).toBe(409);
+    expect(page(done)).toContain("Texto novo");
+    expect(done.db.query("SELECT revision_count AS n FROM cards").get()).toEqual({ n: 0 });
+  });
+
+  test("a blocked text is never published next to another edit", async () => {
+    const { env, objects } = createEnv({
+      moderate: ({ input: sent }) => ({
+        response: { category: JSON.stringify(sent.messages[1]).includes("Ofensa") ? "hate" : "none" },
+      }),
+    });
+    const card = await createCard(env, input);
+    const recolor = updateCardManifest(env, {
+      ...edit(card),
+      manifest: { ...card.manifest, accent: "mint" },
+    });
+    const [blocked] = await Promise.all([
+      retitle("Ofensa")(env, card).catch((cause) => cause),
+      recolor,
+      preview(env, card),
+    ]);
+    expect(blocked.status).toBe(422);
+    expect(page({ objects, card })).not.toContain("Ofensa");
+    expect(page({ objects, card })).toContain('data-accent="mint"');
   });
 });

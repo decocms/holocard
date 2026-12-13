@@ -163,11 +163,11 @@ export async function createCard(
     ]);
     const row = await getCardRowById(env, id);
     if (!row) throw new Error("Card insert did not persist");
-    await writeCardHtml(env, row, input.origin);
+    await publishCard(env, row, input.origin);
     await track(env, "card_created", { dims: { from: input.from ?? "unknown" } });
     return { ...toPublicCard(row, input.origin), editToken };
   } catch (error) {
-    await env.CARDS.delete(photoKey);
+    await removeCard(env, id, photoKey);
     throw error;
   }
 }
@@ -194,13 +194,14 @@ export async function setSocialImage(
     customMetadata: { cardId: id, kind: "social" },
   });
   const now = new Date().toISOString();
-  await env.DB.prepare("UPDATE cards SET social_key = ?, updated_at = ? WHERE id = ?")
+  const result = await env.DB.prepare("UPDATE cards SET social_key = ?, updated_at = ? WHERE id = ?")
     .bind(socialKey, now, id)
     .run();
-  const updated = { ...row, social_key: socialKey, updated_at: now };
-  await writeCardHtml(env, updated, origin);
-  await purgeCardCache(origin, row.slug);
-  return toPublicCard(updated, origin);
+  if (result.meta.changes !== 1) {
+    await env.CARDS.delete(socialKey);
+    throw new HttpError(404, "Cartão não encontrado.");
+  }
+  return toPublicCard(await publishFresh(env, id, origin), origin);
 }
 
 export async function reviseCard(
@@ -235,30 +236,22 @@ export async function reviseCard(
   const result = await env.DB.prepare(
     `UPDATE cards
      SET manifest_json = ?, revision_count = revision_count + 1, updated_at = ?
-     WHERE id = ? AND revision_count = ?`,
+     WHERE id = ? AND revision_count = ? AND manifest_json = ?`,
   )
-    .bind(JSON.stringify(manifest), now, row.id, row.revision_count)
+    .bind(JSON.stringify(manifest), now, row.id, row.revision_count, row.manifest_json)
     .run();
   if (result.meta.changes !== 1) {
-    throw new HttpError(409, "O cartão foi revisado em outra janela. Atualize e tente novamente.");
+    if (!(await getCardRowById(env, row.id))) throw new HttpError(404, "Cartão não encontrado.");
+    throw new HttpError(409, "O cartão mudou enquanto a IA escrevia. O ajuste não foi gasto. Atualize e tente novamente.");
   }
   await env.DB.prepare(
     `INSERT INTO card_revisions
       (card_id, revision_number, instruction, manifest_json, created_at)
-     VALUES (?, ?, ?, ?, ?)`,
+     SELECT id, ?, ?, ?, ? FROM cards WHERE id = ?`,
   )
-    .bind(row.id, revisionNumber, input.instruction, JSON.stringify(manifest), now)
+    .bind(revisionNumber, input.instruction, JSON.stringify(manifest), now, row.id)
     .run();
-
-  const updated: CardRow = {
-    ...row,
-    manifest_json: JSON.stringify(manifest),
-    revision_count: revisionNumber,
-    updated_at: now,
-  };
-  await writeCardHtml(env, updated, input.origin);
-  await purgeCardCache(input.origin, row.slug);
-  return toPublicCard(updated, input.origin);
+  return toPublicCard(await publishFresh(env, row.id, input.origin), input.origin);
 }
 
 export async function updateCardManifest(
@@ -284,17 +277,11 @@ export async function updateCardManifest(
     await requireSafeContent(env, "update", { text });
   }
   const now = new Date().toISOString();
+  // The manifest is replaced whole, so what goes public is exactly what was approved.
   await env.DB.prepare("UPDATE cards SET manifest_json = ?, updated_at = ? WHERE id = ?")
     .bind(JSON.stringify(manifest), now, row.id)
     .run();
-  const updated: CardRow = {
-    ...row,
-    manifest_json: JSON.stringify(manifest),
-    updated_at: now,
-  };
-  await writeCardHtml(env, updated, input.origin);
-  await purgeCardCache(input.origin, row.slug);
-  return toPublicCard(updated, input.origin);
+  return toPublicCard(await publishFresh(env, row.id, input.origin), input.origin);
 }
 
 export async function updateCardSlug(
@@ -317,6 +304,7 @@ export async function updateCardSlug(
   if (RESERVED_SLUGS.includes(nextSlug)) {
     throw new HttpError(409, "Esse endereço é do próprio site. Escolha outro.");
   }
+  await requireSafeContent(env, "slug", { text: nextSlug.replaceAll("-", " ") });
 
   const existingCard = await env.DB.prepare("SELECT id FROM cards WHERE slug = ? AND id != ?")
     .bind(nextSlug, row.id)
@@ -329,7 +317,6 @@ export async function updateCardSlug(
   if (existingCard || existingAlias) {
     throw new HttpError(409, "Essa URL já está sendo usada por outro cartão.");
   }
-  await requireSafeContent(env, "slug", { text: nextSlug.replaceAll("-", " ") });
 
   const now = new Date().toISOString();
   await env.DB.batch([
@@ -338,8 +325,9 @@ export async function updateCardSlug(
       row.id,
     ),
     env.DB.prepare(
-      "INSERT OR IGNORE INTO card_slug_aliases (slug, card_id, created_at) VALUES (?, ?, ?)",
-    ).bind(row.slug, row.id, now),
+      `INSERT OR IGNORE INTO card_slug_aliases (slug, card_id, created_at)
+       SELECT slug, id, ? FROM cards WHERE id = ? AND slug != ?`,
+    ).bind(now, row.id, nextSlug),
     env.DB.prepare("UPDATE cards SET slug = ?, updated_at = ? WHERE id = ?").bind(
       nextSlug,
       now,
@@ -347,12 +335,8 @@ export async function updateCardSlug(
     ),
   ]);
 
-  const updated: CardRow = { ...row, slug: nextSlug, updated_at: now };
-  await writeCardHtml(env, updated, input.origin);
-  await Promise.all([
-    purgeCardCache(input.origin, row.slug),
-    purgeCardCache(input.origin, nextSlug),
-  ]);
+  const updated = await publishFresh(env, row.id, input.origin);
+  await purgeCardCache(input.origin, row.slug);
   return toPublicCard(updated, input.origin);
 }
 
@@ -388,10 +372,7 @@ export async function deleteCard(
   if (!input.ownerOverride && !(await canEditCard(env, row, input.editToken ?? null))) {
     throw new HttpError(401, "Chave de edição inválida.");
   }
-  const keys = [row.photo_key, `cards/${row.id}/index.html`];
-  if (row.social_key) keys.push(row.social_key);
-  await env.CARDS.delete(keys);
-  await env.DB.prepare("DELETE FROM cards WHERE id = ?").bind(row.id).run();
+  await removeCard(env, row.id, row.photo_key);
   await purgeCardCache(input.origin, row.slug);
 }
 
@@ -453,11 +434,11 @@ export async function listCards(env: Env, origin: string): Promise<PublicCard[]>
 
 export async function refreshCardHtml(env: Env, origin: string): Promise<{ refreshed: number }> {
   const result = await env.DB.prepare("SELECT * FROM cards ORDER BY updated_at DESC LIMIT 500").all<CardRow>();
+  let refreshed = 0;
   for (const row of result.results) {
-    await writeCardHtml(env, row, origin);
-    await purgeCardCache(origin, row.slug);
+    if (await publishCard(env, row, origin)) refreshed++;
   }
-  return { refreshed: result.results.length };
+  return { refreshed };
 }
 
 export function resolveOrigin(request: Request, env: Env): string {
@@ -488,6 +469,52 @@ function toPublicCard(row: CardRow, origin: string): PublicCard {
       ? `${origin}/media/${row.id}/social?v=${encodeURIComponent(row.updated_at)}`
       : photoUrl,
   };
+}
+
+/**
+ * Writes the public page from the row, then reads the row again: the page must
+ * match the database even when another request saved or deleted the card meanwhile.
+ * Returns the row it published, or null when the card is gone.
+ */
+async function publishCard(env: Env, row: CardRow, origin: string): Promise<CardRow | null> {
+  let current = row;
+  // ponytail: five rounds cover any real overlap; a per-card Durable Object if edits ever get that busy.
+  for (let round = 0; round < 5; round++) {
+    await writeCardHtml(env, current, origin);
+    await purgeCardCache(origin, current.slug);
+    const latest = await getCardRowById(env, row.id);
+    if (!latest) {
+      await env.CARDS.delete(generatedKeys(row.id));
+      return null;
+    }
+    if (pageSource(latest) === pageSource(current)) return latest;
+    current = latest;
+  }
+  return current;
+}
+
+/** Everything the public page is built from. */
+function pageSource({ manifest_json, slug, social_key, updated_at }: CardRow): string {
+  return JSON.stringify([manifest_json, slug, social_key, updated_at]);
+}
+
+/** Publishes the card as it is in the database now, not as it was before a slow check. */
+async function publishFresh(env: Env, id: string, origin: string): Promise<CardRow> {
+  const row = await getCardRowById(env, id);
+  const published = row && (await publishCard(env, row, origin));
+  if (!published) throw new HttpError(404, "Cartão não encontrado.");
+  return published;
+}
+
+function generatedKeys(id: string): string[] {
+  return [`cards/${id}/index.html`, `cards/${id}/social.jpg`];
+}
+
+/** Files first, so a failure can be retried; files again, for a write that was in flight. */
+async function removeCard(env: Env, id: string, photoKey: string): Promise<void> {
+  await env.CARDS.delete([photoKey, ...generatedKeys(id)]);
+  await env.DB.prepare("DELETE FROM cards WHERE id = ?").bind(id).run();
+  await env.CARDS.delete(generatedKeys(id));
 }
 
 async function writeCardHtml(env: Env, row: CardRow, origin: string): Promise<void> {

@@ -58,7 +58,9 @@ export function createEnv({ write = writeCard, moderate = approve as (call: AiCa
     DB: {
       prepare: (sql: string) => statement(sql),
       batch: async (list: Array<{ run: () => Promise<unknown> }>) => {
-        for (const item of list) await item.run();
+        const results = [];
+        for (const item of list) results.push(await item.run());
+        return results;
       },
     },
     CARDS: {
