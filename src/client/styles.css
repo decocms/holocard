@@ -883,7 +883,8 @@ main {
   justify-self: start;
 }
 
-.pix-offer a {
+.pix-offer a,
+.pix-panel a {
   color: inherit;
 }
 
@@ -1238,6 +1239,7 @@ footer a {
 }
 
 footer .deco-link {
+  gap: 0.3em;
   padding: 10px 16px;
   border: 1px solid currentcolor;
   border-radius: 999px;

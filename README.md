@@ -5,17 +5,19 @@ Turn one photo and one rough message into a personal, interactive holographic ca
 Holocard has two deliberately separate layers:
 
 - **Open core:** a deterministic card schema, three templates, a standalone HTML renderer, a CLI, examples, and an agent skill.
-- **Managed app:** a Portuguese-first creator, Workers AI text refinement, two revisions, R2 hosting, D1 metadata, share previews, deletion controls, and a bearer-protected MCP endpoint.
+- **Managed app:** a Portuguese-first creator with a live preview, two optional Workers AI revisions, R2 hosting, D1 metadata, share previews, deletion controls, and a bearer-protected MCP endpoint.
 
 The model never writes HTML. It returns a small validated manifest; the fixed renderer escapes every text field and produces the page.
 
 ## What Phase 1 includes
 
-- Public photo, message, optional signature, and recovery-password creator, limited per IP/day.
+- One-screen creator: photo, message, and theme, with a live preview of the real card. Published word for word, limited per IP/day.
+- Six themes, defined once in `src/core/themes.ts` for the site and the Worker.
+- Optional signature and title, and an optional recovery password after the card exists.
 - Browser-side photo optimization before upload.
 - `aurora`, `confetti`, and `keepsake` templates.
 - A URL derived from the card title plus random characters, so it cannot be guessed.
-- A Christmas page at `/natal`, with its own look and link preview.
+- A Christmas page at `/natal`, with its own link preview.
 - WhatsApp sharing from the editor and from the card, and a report link on every hosted card.
 - Standalone HTML stored in R2 and cached at the edge.
 - Fullscreen front/back card with a Holocard logo reverse.
@@ -48,7 +50,7 @@ Cloudflare Worker (Hono)
         └─ R2: photo, social JPEG, standalone HTML
 ```
 
-Creation and revisions use `@cf/openai/gpt-oss-120b` with Workers AI JSON Mode and are validated again with Zod. Creation has a deterministic fallback if AI is slow, unavailable, or past its daily budget; a failed revision keeps the card and is not counted.
+Cards made on the site use the person's own words, with no text model. Revisions, and creation from a free `prompt` (MCP `create_card`, or `POST /api/cards` without a theme), use `@cf/openai/gpt-oss-120b` with Workers AI JSON Mode and are validated again with Zod. That creation has a deterministic fallback if AI is slow, unavailable, or past its daily budget; a failed revision keeps the card and is not counted.
 
 Everything that becomes public (photo, text, custom address, social preview) first passes `MODERATION_MODEL`. Only an explicit approval publishes; an error asks the person to try again.
 
@@ -176,13 +178,13 @@ MCP authentication fails closed when `MCP_AUTH_TOKEN` is missing. Query-string t
 
 - Published photos are public to anyone who has the card URL. Cards are `noindex`.
 - A deleted card can stay in other edge caches for up to 5 minutes, and in a browser that already opened it.
-- The edit token is returned once to the creator and stored only in that browser’s local storage.
+- The edit token is returned once to the creator and stored only in that browser’s local storage, with the other cards made or opened there. A card without a password can only be edited or deleted with it (or by the MCP owner).
 - The database stores only a SHA-256 hash of the edit token.
 - Recovery passwords use salted PBKDF2-SHA256; plaintext passwords are never stored.
 - Password unlocks issue independent editor sessions that expire after 30 days.
 - Rate limiting stores a salted daily hash of the connecting IP, never the raw IP. IPv6 is grouped by /64.
 - Delete removes the D1 record and all known R2 objects.
-- The text model receives the prompt and current manifest, not the photo. The moderation model receives the photo and the text.
+- The text model only runs on request (a revision or a free prompt). It receives the prompt and current manifest, not the photo. The moderation model receives the photo and the text.
 
 This is a pet-project baseline, not an abuse-proof anonymous image host. Automatic moderation makes mistakes, so reports need someone reading them. If abuse shows up, add Turnstile and WAF rules.
 
