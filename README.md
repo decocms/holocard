@@ -162,7 +162,8 @@ Available tools:
 - `update_card_slug` — changes the public URL while retaining the previous URL as a redirect.
 - `refresh_card_html` — rebuilds stored cards after a template update without consuming revisions.
 - `delete_card`
-- `list_orders` — the 50 most recent Pix orders.
+- `list_orders` — up to 50 Pix orders, paid first; `card_id` narrows it to one card.
+- `check_order` — asks AbacatePay about an order whose webhook never arrived.
 - `refund_order` — returns a paid Pix in full (`confirm: true`) and puts the card back on the free version.
 
 ### Handling a report
@@ -189,13 +190,14 @@ This is a pet-project baseline, not an abuse-proof anonymous image host. Automat
 
 R$ 9,90 once per card, through [AbacatePay](https://docs.abacatepay.com) API v2, removes the seal and unlocks two finishes (`snow`, `frame`). Everything else stays free. The price is `PRICE_CENTS` in `src/core/types.ts`; the browser never sends it.
 
-Pix is off, with no payment UI and no legal pages, until both secrets exist:
+Pix is off, with no payment UI and no legal pages, until the three seller vars and both secrets are set:
 
-1. Apply the migrations: `bun run db:remote`.
-2. Create a v2 webhook for `https://<your-domain>/api/pix/webhook` with `transparent.completed`, `transparent.refunded`, `transparent.disputed` and `transparent.lost`, and its own secret of 32+ characters.
-3. `wrangler secret put ABACATEPAY_WEBHOOK_SECRET`, then `wrangler secret put ABACATEPAY_API_KEY`. The key needs permission to create charges and refunds (`REFUND:CREATE`).
+1. Read and approve the texts in `src/worker/legal.ts`, then fill `SELLER_NAME`, `SELLER_CNPJ` and `SELLER_CONTACT` in `wrangler.jsonc`. The pages show them.
+2. Apply the migrations: `bun run db:remote`.
+3. Create a v2 webhook for `https://<your-domain>/api/pix/webhook` with `transparent.completed`, `transparent.refunded`, `transparent.disputed` and `transparent.lost`, and its own secret of 32+ characters.
+4. `wrangler secret put ABACATEPAY_WEBHOOK_SECRET`, then `wrangler secret put ABACATEPAY_API_KEY`. The key needs `TRANSPARENT:CREATE`, `TRANSPARENT:READ` and `REFUND:CREATE`.
 
-Only a signed webhook unlocks a card. It must match the stored charge id, the order, the card, the amount, and `metadata.app = "holocard"`, so other products can share the account: their events get a 2xx and change nothing. Orders outlive deleted cards. A payment for a deleted card, or a second payment for the same card, posts to the `pagamentos` room so the owner can refund it.
+Only AbacatePay unlocks a card: a signed webhook or, if none arrived, their own answer when the server asks (before a replacement charge, or with `check_order`). Either way it must match the stored charge id, the order, the card, the amount, and `metadata.app = "holocard"`, so other products can share the account: their events get a 2xx and change nothing. Orders outlive deleted cards. A payment for a deleted card, or a second payment for the same card, posts to the `pagamentos` room so the owner can refund it.
 
 ## WhatsApp roadmap
 

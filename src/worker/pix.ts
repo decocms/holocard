@@ -2,7 +2,7 @@
 // every event is matched to an order of ours before anything happens.
 import { PRICE_CENTS } from "@/core/types";
 import { sha256, timingSafeEqual } from "./auth";
-import { HttpError, republishCard, requireEditableCard } from "./cards";
+import { HttpError, republishCard, requireEditableCard, resolveOrigin } from "./cards";
 import { clientAddress, consumeLimit } from "./limits";
 import { track } from "./track";
 
@@ -32,9 +32,16 @@ interface OrderRow {
   expires_at: number;
 }
 
-/** Both secrets or nothing: without the webhook, someone could pay and never get it. */
+/** All or nothing: without the webhook someone could pay and never get it, and
+ * without the seller the terms would not say who sells or where to ask for a refund. */
 export function pixEnabled(env: Env): boolean {
-  return Boolean(env.ABACATEPAY_API_KEY && env.ABACATEPAY_WEBHOOK_SECRET);
+  return [
+    env.ABACATEPAY_API_KEY,
+    env.ABACATEPAY_WEBHOOK_SECRET,
+    env.SELLER_NAME,
+    env.SELLER_CNPJ,
+    env.SELLER_CONTACT,
+  ].every((value) => value?.trim());
 }
 
 type PixAnswer = { paid: true } | { paid: false; brCode: string; qr: string; expiresInMs: number };
@@ -69,6 +76,23 @@ export async function startPix(
   if (!(await consumeLimit(env, key, 10, "hour"))) {
     await track(env, "limit_hit", { dims: { limit: "pix" } });
     throw new HttpError(429, "Você já gerou muitos Pix. Aguarde uma hora e tente de novo.");
+  }
+
+  // If the webhook never arrived, the previous Pix may be paid: ask before charging again.
+  const previous = await env.DB.prepare(
+    `SELECT * FROM orders WHERE card_id = ? AND charge_id IS NOT NULL AND status IN ('pending', 'expired')
+     ORDER BY created_at DESC LIMIT 1`,
+  )
+    .bind(card.id)
+    .first<OrderRow>();
+  if (previous) {
+    try {
+      await syncOrder(env, previous, resolveOrigin(request, env));
+    } catch (error) {
+      console.error(JSON.stringify({ event: "pix_check_failed", order: previous.id, error: String(error) }));
+      throw new HttpError(503, "Não conseguimos conferir seu Pix anterior. Tente de novo em um minuto.");
+    }
+    if ((await requireEditableCard(env, input.id, input.editToken)).paid) return { paid: true };
   }
 
   // Claims the card before the paid call. An abandoned claim lasts 30 seconds.
@@ -131,11 +155,23 @@ async function createCharge(env: Env, orderId: string, cardId: string) {
   };
 }
 
-async function callProvider(env: Env, path: string, body: unknown) {
+/** Asks AbacatePay about a charge and applies the answer with the webhook's own checks. */
+async function syncOrder(env: Env, order: OrderRow, origin: string) {
+  // Not /transparents/check: it answers without the amount, the metadata and devMode.
+  const answer = await callProvider(env, `/transparents/list?id=${encodeURIComponent(order.charge_id ?? "")}`);
+  if (!answer.ok || !Array.isArray(answer.data)) throw new Error(answer.error || `status ${answer.status}`);
+  const charge = (answer.data as Charge[]).find((item) => item?.id === order.charge_id);
+  const event = charge?.status === "REFUNDED" ? "transparent.refunded" : "transparent.completed";
+  const result = await applyEvent(env, { event, devMode: charge?.devMode, data: { transparent: charge } }, origin);
+  if (charge?.status === "PAID" && result === "ignored") throw new Error("paid, but it does not match the order");
+}
+
+/** Without a body it is a GET. */
+async function callProvider(env: Env, path: string, body?: unknown) {
   const response = await fetch(API + path, {
-    method: "POST",
+    method: body ? "POST" : "GET",
     headers: { authorization: `Bearer ${env.ABACATEPAY_API_KEY}`, "content-type": "application/json" },
-    body: JSON.stringify(body),
+    body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
   });
   const answer = (await response.json().catch(() => null)) as {
@@ -173,17 +209,18 @@ export async function receivePixWebhook(env: Env, request: Request, origin: stri
   return Response.json({ result: await applyEvent(env, event, origin) });
 }
 
+interface Charge {
+  id?: unknown;
+  status?: unknown;
+  amount?: unknown;
+  devMode?: unknown;
+  metadata?: { app?: unknown; orderId?: unknown; cardId?: unknown } | null;
+}
+
 interface WebhookEvent {
   event?: unknown;
   devMode?: unknown;
-  data?: {
-    transparent?: {
-      id?: unknown;
-      status?: unknown;
-      amount?: unknown;
-      metadata?: { app?: unknown; orderId?: unknown; cardId?: unknown } | null;
-    };
-  };
+  data?: { transparent?: Charge };
 }
 
 async function applyEvent(
@@ -222,34 +259,36 @@ async function applyEvent(
 }
 
 async function markPaid(env: Env, order: OrderRow, origin: string): Promise<"paid" | "duplicate"> {
-  // One transaction: the revenue is recorded only while the order is still unpaid.
-  const [, update] = await env.DB.batch([
+  // One transaction, the order last: the rest happens only while it is still unpaid,
+  // so a repeat never records revenue or asks for a refund again.
+  const now = Date.now();
+  const results = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO events (name, value, dims, ts)
        SELECT 'revenue_brl', amount_cents / 100.0, ?, ? FROM orders
        WHERE id = ? AND status IN ('pending', 'expired') AND is_test = 0`,
-    ).bind(JSON.stringify({ order: order.id }), Date.now(), order.id),
+    ).bind(JSON.stringify({ order: order.id }), now, order.id),
+    env.DB.prepare(
+      `INSERT INTO messages (id, room, author, content, created_at)
+       SELECT ?, ?, 'site', 'Pix pago que precisa de reembolso. ' || problem || char(10) || 'Pedido: ' || id, ?
+       FROM (
+         SELECT id, CASE
+           WHEN NOT EXISTS (SELECT 1 FROM cards WHERE cards.id = orders.card_id) THEN 'O cartão foi apagado.'
+           WHEN EXISTS (SELECT 1 FROM orders AS other WHERE other.card_id = orders.card_id AND other.status = 'paid')
+             THEN 'O cartão já estava pago: cobrança em dobro.'
+         END AS problem
+         FROM orders WHERE id = ? AND status IN ('pending', 'expired')
+       ) WHERE problem IS NOT NULL`,
+    ).bind(crypto.randomUUID(), PAYMENTS_ROOM, now, order.id),
     // Never from 'refunded': a late "paid" must not undo a refund.
     env.DB.prepare(
       "UPDATE orders SET status = 'paid', paid_at = ? WHERE id = ? AND status IN ('pending', 'expired')",
-    ).bind(Date.now(), order.id),
+    ).bind(now, order.id),
   ]);
-  const changed = update?.meta.changes === 1;
-  if (!changed && order.status !== "paid") return "duplicate";
-  // Also on a repeat: if the page failed to publish the first time, the retry fixes it.
-  const published = await republishCard(env, order.card_id, origin);
-  const other = await env.DB.prepare("SELECT id FROM orders WHERE card_id = ? AND status = 'paid' AND id != ?")
-    .bind(order.card_id, order.id)
-    .first();
-  if (!published || other) {
-    const reason = published ? "O cartão já estava pago: cobrança em dobro" : "O cartão foi apagado";
-    await env.DB.prepare(
-      "INSERT OR IGNORE INTO messages (id, room, author, content, created_at) VALUES (?, ?, 'site', ?, ?)",
-    )
-      .bind(`pix-${order.id}`, PAYMENTS_ROOM, `Pix pago que precisa de reembolso. ${reason}.\nPedido: ${order.id}`, Date.now())
-      .run();
-  }
-  return changed ? "paid" : "duplicate";
+  // Always, from the database: a repeat, or the slower of two deliveries at once,
+  // fixes a page the other one failed to publish.
+  await republishCard(env, order.card_id, origin);
+  return results.at(-1)?.meta.changes === 1 ? "paid" : "duplicate";
 }
 
 async function markRefunded(env: Env, order: OrderRow, origin: string): Promise<"refunded" | "duplicate"> {
@@ -291,12 +330,25 @@ export async function refundOrder(env: Env, id: string, confirm: unknown, origin
   return { id, status: "refunded" };
 }
 
-export async function listOrders(env: Env) {
+/** Owner only (MCP). For a payment whose webhook never arrived. */
+export async function checkOrder(env: Env, id: string, origin: string) {
+  if (!env.ABACATEPAY_API_KEY) throw new Error("ABACATEPAY_API_KEY is not configured.");
+  const find = () => env.DB.prepare("SELECT * FROM orders WHERE id = ?").bind(id).first<OrderRow>();
+  const order = await find();
+  if (!order?.charge_id) throw new Error(order ? "This order never got a charge." : "Order not found.");
+  await syncOrder(env, order, origin);
+  return { id, before: order.status, status: (await find())?.status };
+}
+
+export async function listOrders(env: Env, cardId: string | null) {
   const { results } = await env.DB.prepare(
     `SELECT id, card_id, charge_id, amount_cents, status, is_test, created_at, expires_at, paid_at, refunded_at,
        EXISTS (SELECT 1 FROM cards WHERE cards.id = orders.card_id) AS card_exists
-     FROM orders ORDER BY created_at DESC LIMIT 50`,
-  ).all();
+     FROM orders WHERE ? IS NULL OR card_id = ?
+     ORDER BY status = 'paid' DESC, created_at DESC LIMIT 50`,
+  )
+    .bind(cardId, cardId)
+    .all();
   return { orders: results };
 }
 

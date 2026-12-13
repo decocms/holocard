@@ -22,7 +22,7 @@ import {
   updateCardSlug,
   withCreateLimit,
 } from "./cards";
-import { LEGAL_PAGES } from "./legal";
+import { legalPage } from "./legal";
 import { clientAddress } from "./limits";
 import { handleMcp } from "./mcp";
 import { pixEnabled, receivePixWebhook, startPix } from "./pix";
@@ -227,8 +227,10 @@ app.post("/api/pix/webhook", (context) =>
 );
 
 // Only with Pix on: until then the site stays as it was, drafts included.
-for (const [path, html] of Object.entries(LEGAL_PAGES)) {
-  app.get(path, (context, next) => (pixEnabled(context.env) ? plainHtml(html) : next()));
+for (const path of ["/termos", "/privacidade", "/reembolso"] as const) {
+  app.get(path, (context, next) =>
+    pixEnabled(context.env) ? plainHtml(legalPage(path, context.env)) : next(),
+  );
 }
 
 app.all("/mcp", (context) => handleMcp(context.req.raw, context.env));

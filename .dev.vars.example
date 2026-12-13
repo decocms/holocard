@@ -1,6 +1,6 @@
 # Local-only secrets. Copy to .dev.vars and never commit the real file.
 MCP_AUTH_TOKEN=replace-with-a-long-random-token
 RATE_LIMIT_SALT=replace-with-another-long-random-token
-# Pix is off unless both are set.
+# Pix is off unless both, and the SELLER_* vars of wrangler.jsonc, are set.
 # ABACATEPAY_API_KEY=
 # ABACATEPAY_WEBHOOK_SECRET=

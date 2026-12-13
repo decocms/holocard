@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createEnv, events, PHOTO } from "./harness";
-import { createCard, deleteCard, updateCardManifest } from "../src/worker/cards";
+import { createCard, deleteCard, reviseCard, updateCardManifest } from "../src/worker/cards";
 import { signPixWebhook } from "../src/worker/pix";
 
 const { default: worker } = await import("../src/worker/index");
@@ -12,15 +12,21 @@ const realFetch = globalThis.fetch;
 type Json = any;
 
 let calls: Array<{ path: string; body: Json }>;
+/** What AbacatePay lists for a charge, when asked. */
+let listed: Json[];
+const creates = () => calls.filter((call) => call.path.endsWith("/create"));
 let provider: (path: string, body: Json) => Response | Promise<Response>;
 beforeEach(() => {
   calls = [];
+  listed = [];
   provider = (path, body) =>
-    path.endsWith("/refund")
+    path.endsWith("/list")
+      ? Response.json({ success: true, error: null, data: listed })
+      : path.endsWith("/refund")
       ? Response.json({ success: true, error: null, data: { id: "tran_1", status: "COMPLETE" } })
       : charge(body);
   globalThis.fetch = (async (url: string, init: RequestInit) => {
-    const call = { path: new URL(url).pathname, body: JSON.parse(String(init.body)) };
+    const call = { path: new URL(url).pathname, body: init.body ? JSON.parse(String(init.body)) : null };
     calls.push(call);
     expect(init.signal).toBeInstanceOf(AbortSignal);
     return provider(call.path, call.body);
@@ -31,9 +37,9 @@ afterEach(() => void (globalThis.fetch = realFetch));
 const charge = (body: Json, extra = {}) =>
   Response.json({
     data: {
-      id: `pix_char_${calls.length}`,
+      id: `pix_char_${creates().length}`,
       amount: body.data.amount,
-      brCode: `000201-${calls.length}`,
+      brCode: `000201-${creates().length}`,
       brCodeBase64: "data:image/png;base64,iVBO",
       expiresAt: new Date(Date.now() + 1_800_000).toISOString(),
       devMode: false,
@@ -41,9 +47,17 @@ const charge = (body: Json, extra = {}) =>
     },
   });
 
+const SWITCHES = {
+  ABACATEPAY_API_KEY: "k",
+  ABACATEPAY_WEBHOOK_SECRET: SECRET,
+  SELLER_NAME: "Loja <b>Teste</b>",
+  SELLER_CNPJ: "cnpj-de-teste",
+  SELLER_CONTACT: "contato@holocard.test",
+};
+
 async function setup({ enabled = true } = {}) {
   const app = createEnv();
-  if (enabled) Object.assign(app.env, { ABACATEPAY_API_KEY: "k", ABACATEPAY_WEBHOOK_SECRET: SECRET });
+  if (enabled) Object.assign(app.env, SWITCHES);
   const card = await createCard(app.env, {
     prompt: "Um abraço para a família toda",
     password: "senha-de-teste",
@@ -134,13 +148,65 @@ describe("charge", () => {
 
   test("a valid one is reused, even when asked twice at once; an expired one is replaced", async () => {
     const app = await setup();
-    const statuses = (await Promise.all([app.startPix(), app.startPix()])).map((response) => response.status);
-    expect(statuses).toContain(200);
+    let second: Response | undefined;
+    provider = async (path, body) => {
+      if (path.endsWith("/list")) return Response.json({ data: [] });
+      second ??= await app.startPix(); // a second tap while the first one waits
+      return charge(body);
+    };
+    expect((await app.startPix()).status).toBe(200);
+    expect(second?.status).toBe(409);
     expect((await (await app.startPix()).json()) as Json).toMatchObject({ brCode: "000201-1" });
     expect(calls).toHaveLength(1);
     app.db.run("UPDATE orders SET expires_at = ?", [Date.now()]);
     expect((await (await app.startPix()).json()) as Json).toMatchObject({ brCode: "000201-2" });
     expect(app.orders().map((order) => order.status)).toEqual(["expired", "pending"]);
+  });
+
+  test("a lost webhook is recovered before charging again, with the webhook's checks", async () => {
+    const app = await setup();
+    await app.startPix();
+    app.db.run("UPDATE orders SET expires_at = 0");
+    const paid = JSON.parse(app.event()).data.transparent;
+    for (const answer of [
+      () => Promise.reject(new DOMException("slow", "TimeoutError")),
+      () => Response.json({ success: false, error: "denied", data: null }, { status: 401 }),
+      () => Response.json({ data: [{ ...paid, amount: 100 }] }),
+      () => Response.json({ data: [{ ...paid, devMode: true }] }),
+      () => Response.json({ data: [{ ...paid, metadata: { ...paid.metadata, cardId: "outro" } }] }),
+    ]) {
+      provider = answer;
+      expect((await app.startPix()).status).toBe(503); // not sure it is unpaid: no new charge
+      expect(await app.page()).toContain(SEAL);
+    }
+    provider = () => Response.json({ data: [{ id: "pix_char_other", status: "PAID" }, paid] });
+    expect((await (await app.startPix()).json()) as Json).toEqual({ paid: true });
+    expect(creates()).toHaveLength(1);
+    expect(await app.page()).not.toContain(SEAL);
+    expect(await app.result(app.event())).toBe("duplicate");
+    expect(events(app.db, "revenue_brl")).toHaveLength(1);
+  });
+
+  test("the owner can check an order and find the paid ones", async () => {
+    const app = await setup();
+    await app.startPix();
+    const [order] = app.orders();
+    listed = [{ ...JSON.parse(app.event()).data.transparent, status: "PENDING" }];
+    const check = async () => (await app.mcp("check_order", { id: order.id })).result.structuredContent;
+    expect(await check()).toEqual({ id: order.id, before: "pending", status: "pending" });
+    listed[0].status = "PAID";
+    expect(await check()).toEqual({ id: order.id, before: "pending", status: "paid" });
+    expect(await app.page()).not.toContain(SEAL);
+
+    for (let index = 0; index < 60; index++) {
+      app.db.run(
+        "INSERT INTO orders (id, card_id, amount_cents, status, expires_at, created_at) VALUES (?, 'outro', 990, 'expired', 0, ?)",
+        [`o${index}`, Date.now() + 1000],
+      );
+    }
+    const orders = async (args = {}) => (await app.mcp("list_orders", args)).result.structuredContent.orders;
+    expect((await orders())[0].id).toBe(order.id);
+    expect((await orders({ card_id: app.card.id })).map((row: Json) => row.id)).toEqual([order.id]);
   });
 
   test("a provider failure or a different amount shows no Pix and allows a retry, up to the limit", async () => {
@@ -273,21 +339,72 @@ describe("webhook", () => {
     expect(await app.page()).toContain(SEAL);
   });
 
+  test("a lost dispute event takes the extras back whatever its status says", async () => {
+    const app = await setup();
+    await app.startPix();
+    await app.result(app.event());
+    expect(await app.result(app.event({ charge: { status: "UNDER_DISPUTE" } }, "transparent.lost"))).toBe("refunded");
+    expect(await app.page()).toContain(SEAL);
+  });
+
+  test("the slower of two deliveries publishes what the faster one could not", async () => {
+    const app = await setup();
+    await app.startPix();
+    const raw = app.event();
+    const [put, batch] = [app.env.CARDS.put, app.env.DB.batch];
+    app.env.DB.batch = (async (list: never) => {
+      // The other delivery wins between our read of the order and our write.
+      app.env.DB.batch = batch;
+      app.env.CARDS.put = () => Promise.reject(new Error("R2 down"));
+      expect((await app.send(raw)).status).toBe(500);
+      app.env.CARDS.put = put;
+      return batch(list);
+    }) as typeof batch;
+    expect(await app.result(raw)).toBe("duplicate");
+    expect(await app.page()).not.toContain(SEAL);
+    expect(events(app.db, "revenue_brl")).toHaveLength(1);
+  });
+
+  test("a payment confirmed while another edit is publishing still reaches the page", async () => {
+    const app = await setup();
+    await app.startPix();
+    const put = app.env.CARDS.put;
+    app.env.CARDS.put = (async (...args: Parameters<typeof put>) => {
+      app.env.CARDS.put = put;
+      app.db.run("UPDATE orders SET status = 'paid'");
+      return put(...args);
+    }) as typeof put;
+    await app.save(undefined);
+    expect(await app.page()).not.toContain(SEAL);
+  });
+
   test("paying for a deleted card, or twice, keeps the order and warns the owner", async () => {
     const app = await setup();
     await app.startPix();
     const first = app.event();
     app.db.run("UPDATE orders SET expires_at = 0");
     await app.startPix();
-    await app.result(app.event());
+    const second = app.event();
+    await app.result(second);
     expect(await app.result(first)).toBe("paid");
+    expect(await app.result(second)).toBe("duplicate"); // due once, not for each order
+    expect(await app.result(first)).toBe("duplicate");
     await deleteCard(app.env, { id: app.card.id, origin, editToken: app.card.editToken });
+    expect(await app.result(second)).toBe("duplicate");
     expect(app.orders().map((order) => order.status)).toEqual(["paid", "paid"]);
 
     const other = await setup();
     await other.startPix();
     await deleteCard(other.env, { id: other.card.id, origin, editToken: other.card.editToken });
     expect(await other.result(other.event())).toBe("paid");
+    expect(await other.result(other.event())).toBe("duplicate");
+
+    const deleted = await setup();
+    await deleted.startPix();
+    await deleted.result(deleted.event());
+    await deleteCard(deleted.env, { id: deleted.card.id, origin, editToken: deleted.card.editToken });
+    expect(await deleted.result(deleted.event())).toBe("duplicate"); // delivered what was paid: nothing is due
+    expect(deleted.db.query("SELECT * FROM messages").all()).toEqual([]);
     expect([...other.objects.keys()]).toEqual([]);
     const warnings = (db: typeof app.db) => db.query("SELECT room, content FROM messages").all() as Json[];
     expect(warnings(app.db)).toMatchObject([{ room: "pagamentos", content: expect.stringContaining("em dobro") }]);
@@ -306,6 +423,9 @@ describe("finishes", () => {
     expect((await app.save(["snow", "frame"])).manifest.finishes).toEqual(["snow", "frame"]);
     expect(await app.page()).toContain('data-finishes="snow frame"');
     expect((await app.save(undefined)).manifest.finishes).toEqual(["snow", "frame"]);
+    const revision = { id: app.card.id, instruction: "mais curto", origin, editToken: app.card.editToken };
+    expect((await reviseCard(app.env, revision)).manifest.finishes).toEqual(["snow", "frame"]);
+    expect(await app.page()).toContain('data-finishes="snow frame"');
 
     const { id } = app.orders()[0];
     expect((await app.mcp("refund_order", { id })).error.message).toContain("confirm: true");
@@ -317,6 +437,9 @@ describe("finishes", () => {
     const html = await app.page();
     expect(html).toContain(SEAL);
     expect(html).not.toContain("data-finishes=");
+    const { card } = (await (await app.request(`/api/cards/${app.card.id}`)).json()) as Json;
+    expect(card.paid).toBe(false);
+    expect(card.manifest).not.toHaveProperty("finishes"); // or the editor could not save again
     expect(await app.result(app.event({}, "transparent.refunded"))).toBe("duplicate");
     expect(events(app.db, "pix_refunded")).toHaveLength(1);
     const listed = await app.mcp("list_orders");
@@ -337,10 +460,11 @@ describe("finishes", () => {
 });
 
 describe("switched off", () => {
-  test("without both secrets there is no Pix and no new page", async () => {
+  test("without both secrets and the whole seller there is no Pix and no new page", async () => {
     const app = await setup({ enabled: false });
-    for (const secrets of [{}, { ABACATEPAY_API_KEY: "k" }]) {
-      Object.assign(app.env, secrets);
+    const missing = Object.keys(SWITCHES).map((name) => ({ ...SWITCHES, [name]: name.startsWith("SELLER") ? " " : undefined }));
+    for (const switches of [{}, ...missing]) {
+      Object.assign(app.env, switches);
       expect((await (await app.request("/api/pix")).json()) as Json).toEqual({ enabled: false });
       expect((await app.startPix()).status).toBe(404);
       for (const path of ["/termos", "/privacidade", "/reembolso"]) {
@@ -349,9 +473,12 @@ describe("switched off", () => {
     }
     expect(calls).toHaveLength(0);
     expect(await app.page()).toContain(SEAL);
-    app.env.ABACATEPAY_WEBHOOK_SECRET = SECRET;
+    Object.assign(app.env, SWITCHES);
     expect((await (await app.request("/api/pix")).json()) as Json).toEqual({ enabled: true, priceCents: 990 });
-    expect((await app.request("/termos")).status).toBe(200);
+    for (const path of ["/termos", "/privacidade", "/reembolso"]) {
+      const html = await (await app.request(path)).text();
+      expect(html).toContain("Loja &lt;b&gt;Teste&lt;/b&gt;, CNPJ cnpj-de-teste. Contato: contato@holocard.test.");
+    }
   });
 
   test("cards work before the migration; a payment then waits for a retry", async () => {

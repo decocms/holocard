@@ -14,7 +14,7 @@ import {
 } from "./cards";
 import { IMPROVE_TOOLS } from "./improve";
 import { MCP_APP_MIME, readResource, RESOURCES } from "./mcp-resources";
-import { listOrders, refundOrder } from "./pix";
+import { checkOrder, listOrders, refundOrder } from "./pix";
 import { track } from "./track";
 
 interface JsonRpcRequest {
@@ -224,9 +224,18 @@ const tools: ToolDefinition[] = [
   {
     name: "list_orders",
     description:
-      "List the 50 most recent Pix orders, with card id, status and dates in ms. card_exists 0 means the card was deleted.",
-    inputSchema: objectSchema({}, []),
-    execute: (env) => listOrders(env),
+      "List up to 50 Pix orders, paid ones first, then newest. Dates in ms; card_exists 0 means the card was deleted.",
+    inputSchema: objectSchema({ card_id: { type: "string", description: "Only the orders of this card." } }, []),
+    execute: (env, _request, input) =>
+      listOrders(env, input.card_id === undefined ? null : requiredString(input.card_id, "card_id", 64)),
+  },
+  {
+    name: "check_order",
+    description:
+      "Ask AbacatePay about an order when someone paid and the card did not change. A confirmed payment unlocks the card, with the same checks as the webhook.",
+    inputSchema: objectSchema({ id: { type: "string", description: "Order id from list_orders." } }, ["id"]),
+    execute: (env, request, input) =>
+      checkOrder(env, requiredString(input.id, "id", 64), resolveOrigin(request, env)),
   },
   {
     name: "refund_order",
