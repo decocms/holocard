@@ -1,0 +1,321 @@
+// Pix through AbacatePay (API v2). An account may serve other products too, so
+// every event is matched to an order of ours before anything happens.
+import { PRICE_CENTS } from "@/core/types";
+import { sha256, timingSafeEqual } from "./auth";
+import { HttpError, republishCard, requireEditableCard } from "./cards";
+import { clientAddress, consumeLimit } from "./limits";
+import { track } from "./track";
+
+const API = "https://api.abacatepay.com/v2";
+const APP = "holocard";
+const CHARGE_SECONDS = 1800;
+const PROVIDER_TIMEOUT_MS = 15_000;
+/** A charge about to expire is replaced instead of shown again. */
+const REUSE_MARGIN_MS = 60_000;
+/** Where a payment that needs the owner lands, next to the reports. */
+const PAYMENTS_ROOM = "pagamentos";
+
+/** AbacatePay's public HMAC key: the same for every account and printed in their
+ * docs (pages/notificacoes/seguranca). It proves the body is intact, not who sent it. */
+const SIGNING_KEY =
+  "t9dXRhHHo3yDEj5pVDYz0frf7q6bMKyMRmxxCPIPp3RCplBfXRxqlC6ZpiWmOqj4L63qEaeUOtrCI8P0VMUgo6iIga2ri9ogaHFs0WIIywSMg0q7RmBfybe1E5XJcfC4IW3alNqym0tXoAKkzvfEjZxV6bE0oG2zJrNNYmUCKZyV0KZ3JS8Votf9EAWWYdiDkMkpbMdPggfh1EqHlVkMiTady6jOR3hyzGEHrIz2Ret0xHKMbiqkr9HS1JhNHDX9";
+
+interface OrderRow {
+  id: string;
+  card_id: string;
+  charge_id: string | null;
+  amount_cents: number;
+  status: "pending" | "paid" | "expired" | "failed" | "refunded";
+  br_code: string | null;
+  qr: string | null;
+  is_test: number;
+  expires_at: number;
+}
+
+/** Both secrets or nothing: without the webhook, someone could pay and never get it. */
+export function pixEnabled(env: Env): boolean {
+  return Boolean(env.ABACATEPAY_API_KEY && env.ABACATEPAY_WEBHOOK_SECRET);
+}
+
+type PixAnswer = { paid: true } | { paid: false; brCode: string; qr: string; expiresInMs: number };
+
+export async function startPix(
+  env: Env,
+  request: Request,
+  input: { id: string; editToken: string },
+): Promise<PixAnswer> {
+  if (!pixEnabled(env)) throw new HttpError(404, "O Pix não está disponível.");
+  const card = await requireEditableCard(env, input.id, input.editToken);
+  if (card.paid) return { paid: true };
+
+  await env.DB.prepare(
+    "UPDATE orders SET status = 'expired' WHERE card_id = ? AND status = 'pending' AND expires_at <= ?",
+  )
+    .bind(card.id, Date.now() + REUSE_MARGIN_MS)
+    .run();
+  const pending = await env.DB.prepare("SELECT * FROM orders WHERE card_id = ? AND status = 'pending'")
+    .bind(card.id)
+    .first<OrderRow>();
+  if (pending?.br_code && pending.qr) {
+    return {
+      paid: false,
+      brCode: pending.br_code,
+      qr: pending.qr,
+      expiresInMs: pending.expires_at - Date.now(),
+    };
+  }
+
+  const key = await sha256(`${env.RATE_LIMIT_SALT ?? "holocard-local"}:pix:${clientAddress(request)}`);
+  if (!(await consumeLimit(env, key, 10, "hour"))) {
+    await track(env, "limit_hit", { dims: { limit: "pix" } });
+    throw new HttpError(429, "Você já gerou muitos Pix. Aguarde uma hora e tente de novo.");
+  }
+
+  // Claims the card before the paid call. An abandoned claim lasts 30 seconds.
+  const orderId = crypto.randomUUID();
+  const now = Date.now();
+  const claim = await env.DB.prepare(
+    `INSERT OR IGNORE INTO orders (id, card_id, amount_cents, expires_at, created_at)
+     VALUES (?, ?, ?, ?, ?)`,
+  )
+    .bind(orderId, card.id, PRICE_CENTS, now + REUSE_MARGIN_MS + 30_000, now)
+    .run();
+  if (claim.meta.changes !== 1) {
+    throw new HttpError(409, "Seu Pix já está sendo gerado. Espere alguns segundos e tente de novo.");
+  }
+
+  try {
+    const charge = await createCharge(env, orderId, card.id);
+    await env.DB.prepare(
+      "UPDATE orders SET charge_id = ?, br_code = ?, qr = ?, expires_at = ?, is_test = ? WHERE id = ?",
+    )
+      .bind(charge.id, charge.brCode, charge.qr, charge.expiresAt, charge.test ? 1 : 0, orderId)
+      .run();
+    await track(env, "pix_created", { dims: { order: orderId, test: charge.test } });
+    return { paid: false, brCode: charge.brCode, qr: charge.qr, expiresInMs: charge.expiresAt - Date.now() };
+  } catch (error) {
+    console.error(JSON.stringify({ event: "pix_create_failed", order: orderId, error: String(error) }));
+    await env.DB.prepare("UPDATE orders SET status = 'failed' WHERE id = ?").bind(orderId).run();
+    throw new HttpError(503, "O Pix não respondeu agora. Nada foi cobrado. Tente de novo em um minuto.");
+  }
+}
+
+async function createCharge(env: Env, orderId: string, cardId: string) {
+  const { ok, status, data } = await callProvider(env, "/transparents/create", {
+    method: "PIX",
+    data: {
+      amount: PRICE_CENTS,
+      description: "Holocard: extras de um cartão",
+      expiresIn: CHARGE_SECONDS,
+      externalId: orderId,
+      metadata: { app: APP, orderId, cardId },
+    },
+  });
+  const image = typeof data?.brCodeBase64 === "string" ? data.brCodeBase64.replace(/^data:image\/png;base64,/, "") : "";
+  if (
+    !ok ||
+    typeof data?.id !== "string" ||
+    typeof data.brCode !== "string" ||
+    !data.brCode ||
+    data.amount !== PRICE_CENTS ||
+    !/^[A-Za-z0-9+/]+=*$/.test(image)
+  ) {
+    throw new Error(`unexpected answer from the provider (${status})`);
+  }
+  return {
+    id: data.id,
+    brCode: data.brCode,
+    qr: `data:image/png;base64,${image}`,
+    expiresAt: Date.parse(String(data.expiresAt)) || Date.now() + CHARGE_SECONDS * 1000,
+    test: data.devMode === true,
+  };
+}
+
+async function callProvider(env: Env, path: string, body: unknown) {
+  const response = await fetch(API + path, {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.ABACATEPAY_API_KEY}`, "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+  });
+  const answer = (await response.json().catch(() => null)) as {
+    data?: Record<string, unknown> | null;
+    error?: unknown;
+  } | null;
+  return {
+    ok: response.ok && !answer?.error,
+    status: response.status,
+    data: answer?.data,
+    error: typeof answer?.error === "string" ? answer.error : "",
+  };
+}
+
+/**
+ * The only way to unlock a card. Fails closed. A failure of ours is a 5xx, which
+ * AbacatePay sends again for about 18 hours; a 4xx is never sent again.
+ */
+export async function receivePixWebhook(env: Env, request: Request, origin: string): Promise<Response> {
+  const secret = env.ABACATEPAY_WEBHOOK_SECRET;
+  if (!secret) return Response.json({ error: "not configured" }, { status: 503 });
+  const received =
+    request.headers.get("x-webhook-secret") ?? new URL(request.url).searchParams.get("webhookSecret") ?? "";
+  const raw = await request.arrayBuffer(); // the signature covers the exact bytes
+  const signature = request.headers.get("x-webhook-signature") ?? "";
+  if (!timingSafeEqual(received, secret) || !(await signatureMatches(raw, signature))) {
+    return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
+  let event: WebhookEvent;
+  try {
+    event = JSON.parse(new TextDecoder().decode(raw));
+  } catch {
+    return Response.json({ error: "bad json" }, { status: 400 });
+  }
+  return Response.json({ result: await applyEvent(env, event, origin) });
+}
+
+interface WebhookEvent {
+  event?: unknown;
+  devMode?: unknown;
+  data?: {
+    transparent?: {
+      id?: unknown;
+      status?: unknown;
+      amount?: unknown;
+      metadata?: { app?: unknown; orderId?: unknown; cardId?: unknown } | null;
+    };
+  };
+}
+
+async function applyEvent(
+  env: Env,
+  event: WebhookEvent | null,
+  origin: string,
+): Promise<"paid" | "refunded" | "duplicate" | "ignored"> {
+  const charge = event?.data?.transparent;
+  // Not ours: a 2xx and nothing else.
+  if (!event || !charge || typeof charge.id !== "string" || charge.metadata?.app !== APP) return "ignored";
+
+  const order = await env.DB.prepare("SELECT * FROM orders WHERE charge_id = ?")
+    .bind(charge.id)
+    .first<OrderRow>();
+  if (
+    !order ||
+    charge.metadata.orderId !== order.id ||
+    charge.metadata.cardId !== order.card_id ||
+    charge.amount !== order.amount_cents ||
+    (event.devMode === true && !order.is_test)
+  ) {
+    console.error(JSON.stringify({ event: "pix_webhook_mismatch", charge: charge.id, order: order?.id ?? null }));
+    return "ignored";
+  }
+
+  if (event.event === "transparent.completed" && charge.status === "PAID") return markPaid(env, order, origin);
+  // A lost dispute takes the money back, like a refund.
+  if (
+    event.event === "transparent.lost" ||
+    ((event.event === "transparent.refunded" || event.event === "transparent.disputed") &&
+      charge.status === "REFUNDED")
+  ) {
+    return markRefunded(env, order, origin);
+  }
+  return "ignored";
+}
+
+async function markPaid(env: Env, order: OrderRow, origin: string): Promise<"paid" | "duplicate"> {
+  // One transaction: the revenue is recorded only while the order is still unpaid.
+  const [, update] = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO events (name, value, dims, ts)
+       SELECT 'revenue_brl', amount_cents / 100.0, ?, ? FROM orders
+       WHERE id = ? AND status IN ('pending', 'expired') AND is_test = 0`,
+    ).bind(JSON.stringify({ order: order.id }), Date.now(), order.id),
+    // Never from 'refunded': a late "paid" must not undo a refund.
+    env.DB.prepare(
+      "UPDATE orders SET status = 'paid', paid_at = ? WHERE id = ? AND status IN ('pending', 'expired')",
+    ).bind(Date.now(), order.id),
+  ]);
+  const changed = update?.meta.changes === 1;
+  if (!changed && order.status !== "paid") return "duplicate";
+  // Also on a repeat: if the page failed to publish the first time, the retry fixes it.
+  const published = await republishCard(env, order.card_id, origin);
+  const other = await env.DB.prepare("SELECT id FROM orders WHERE card_id = ? AND status = 'paid' AND id != ?")
+    .bind(order.card_id, order.id)
+    .first();
+  if (!published || other) {
+    const reason = published ? "O cartão já estava pago: cobrança em dobro" : "O cartão foi apagado";
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO messages (id, room, author, content, created_at) VALUES (?, ?, 'site', ?, ?)",
+    )
+      .bind(`pix-${order.id}`, PAYMENTS_ROOM, `Pix pago que precisa de reembolso. ${reason}.\nPedido: ${order.id}`, Date.now())
+      .run();
+  }
+  return changed ? "paid" : "duplicate";
+}
+
+async function markRefunded(env: Env, order: OrderRow, origin: string): Promise<"refunded" | "duplicate"> {
+  const update = await env.DB.prepare(
+    "UPDATE orders SET status = 'refunded', refunded_at = ? WHERE id = ? AND status != 'refunded'",
+  )
+    .bind(Date.now(), order.id)
+    .run();
+  const changed = update.meta.changes === 1;
+  if (changed) {
+    await track(env, "pix_refunded", {
+      value: order.amount_cents / 100,
+      dims: { order: order.id, test: order.is_test === 1 },
+    });
+  }
+  await republishCard(env, order.card_id, origin);
+  return changed ? "refunded" : "duplicate";
+}
+
+/** Owner only (MCP). The whole amount goes back and the card returns to the free version. */
+export async function refundOrder(env: Env, id: string, confirm: unknown, origin: string) {
+  if (confirm !== true) throw new Error("Refund not made: pass confirm: true after the owner approves this order.");
+  if (!env.ABACATEPAY_API_KEY) throw new Error("ABACATEPAY_API_KEY is not configured.");
+  const order = await env.DB.prepare("SELECT * FROM orders WHERE id = ?").bind(id).first<OrderRow>();
+  if (!order) throw new Error("Order not found.");
+  if (order.status !== "paid" || !order.charge_id) throw new Error(`Only a paid order can be refunded (${order.status}).`);
+
+  const answer = await callProvider(env, "/transparents/refund", {
+    id: order.charge_id,
+    reason: "Reembolso pedido pelo cliente.",
+  }).catch((error) => {
+    throw new Error(`No answer from AbacatePay (${String(error)}). Check the dashboard before trying again.`);
+  });
+  // Asking twice is safe: they refuse the second one, and that tells us the first worked.
+  const done = answer.ok ? answer.data?.status === "COMPLETE" : /já foi reembolsada/i.test(answer.error);
+  if (!answer.ok && !done) throw new Error(`AbacatePay refused the refund: ${answer.error || answer.status}`);
+  if (!done) return { id, status: "paid", note: "Refund accepted; the card changes when the webhook confirms it." };
+  await markRefunded(env, order, origin);
+  return { id, status: "refunded" };
+}
+
+export async function listOrders(env: Env) {
+  const { results } = await env.DB.prepare(
+    `SELECT id, card_id, charge_id, amount_cents, status, is_test, created_at, expires_at, paid_at, refunded_at,
+       EXISTS (SELECT 1 FROM cards WHERE cards.id = orders.card_id) AS card_exists
+     FROM orders ORDER BY created_at DESC LIMIT 50`,
+  ).all();
+  return { orders: results };
+}
+
+async function signatureMatches(raw: ArrayBuffer, signature: string): Promise<boolean> {
+  return crypto.subtle.verify("HMAC", await signingKey(), Buffer.from(signature, "base64"), raw);
+}
+
+/** What AbacatePay sends in X-Webhook-Signature. The tests sign with it. */
+export async function signPixWebhook(raw: string): Promise<string> {
+  const signature = await crypto.subtle.sign("HMAC", await signingKey(), new TextEncoder().encode(raw));
+  return Buffer.from(signature).toString("base64");
+}
+
+function signingKey(): Promise<CryptoKey> {
+  return crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(SIGNING_KEY),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign", "verify"],
+  );
+}

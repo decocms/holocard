@@ -14,6 +14,7 @@ import {
 } from "./cards";
 import { IMPROVE_TOOLS } from "./improve";
 import { MCP_APP_MIME, readResource, RESOURCES } from "./mcp-resources";
+import { listOrders, refundOrder } from "./pix";
 import { track } from "./track";
 
 interface JsonRpcRequest {
@@ -219,6 +220,27 @@ const tools: ToolDefinition[] = [
       });
       return { deleted: true, id };
     },
+  },
+  {
+    name: "list_orders",
+    description:
+      "List the 50 most recent Pix orders, with card id, status and dates in ms. card_exists 0 means the card was deleted.",
+    inputSchema: objectSchema({}, []),
+    execute: (env) => listOrders(env),
+  },
+  {
+    name: "refund_order",
+    description:
+      "Return the whole Pix of a paid order. Moves real money and cannot be undone; the card goes back to the free version. Only call it after the owner approved this exact order.",
+    inputSchema: objectSchema(
+      {
+        id: { type: "string", description: "Order id from list_orders." },
+        confirm: { type: "boolean", enum: [true], description: "True only after the owner's explicit yes." },
+      },
+      ["id", "confirm"],
+    ),
+    execute: (env, request, input) =>
+      refundOrder(env, requiredString(input.id, "id", 64), input.confirm, resolveOrigin(request, env)),
   },
 ];
 

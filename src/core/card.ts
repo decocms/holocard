@@ -73,7 +73,15 @@ export const CARD_STYLES = String.raw`
 @media (pointer:coarse){.holo-foil,.holo-lines,.holo-glare,.holo-photo-foil,.holo-sparkle,.holo-back-foil,.holo-back-glare{mix-blend-mode:normal}.holo-lines{opacity:calc(var(--active)*.14)}.holo-photo-foil,.holo-back-foil{opacity:calc(.12 + var(--active)*.32)}}
 @media (hover:none){.holo-photo-foil,.holo-sparkle,.holo-back-foil{animation:holo-idle 7s ease-in-out infinite}}
 @keyframes holo-idle{0%,100%{background-position:35% 45%}50%{background-position:70% 58%}}
-@media (prefers-reduced-motion:reduce){.holo-card{transform:none!important;will-change:auto}.holo-flipper{transition:none}.holo-photo-foil,.holo-sparkle,.holo-back-foil{animation:none}.holo-glare,.holo-lines,.holo-back-glare{display:none}}
+.holo-card[data-finishes~="frame"]{--frame-width:clamp(10px,2.9vw,15px)}
+.holo-card[data-finishes~="frame"] .holo-flipper{background:radial-gradient(circle,oklch(.99 .05 95) 0 1.4px,oklch(.45 .1 65/.55) 2.1px,transparent 2.7px) 0 0/12px 12px round,var(--holo) var(--posx) var(--posy)/260% 260%,linear-gradient(135deg,oklch(.62 .13 74),oklch(.95 .11 92) 22%,oklch(.55 .11 66) 47%,oklch(.94 .11 90) 70%,oklch(.5 .1 62));background-blend-mode:normal,soft-light,normal}
+.holo-card[data-finishes~="frame"] .holo-face{box-shadow:0 0 0 1.5px oklch(.97 .08 92),0 0 0 3px oklch(.42 .1 62/.7)}
+.holo-snow{position:absolute;inset:0;z-index:3;overflow:hidden;pointer-events:none}
+.holo-snow::before,.holo-snow::after{position:absolute;inset:calc(var(--fall)*-1) 0 0;content:"";background-size:var(--tile) var(--fall);animation:holo-snow 12s linear infinite}
+.holo-snow::before{--tile:227px;--fall:240px;background-image:radial-gradient(circle at 23px 31px,white 0 2.6px,oklch(.78 .05 240/.4) 3.4px,transparent 4.2px),radial-gradient(circle at 97px 12px,white 0 1.7px,oklch(.78 .05 240/.4) 2.5px,transparent 3.3px),radial-gradient(circle at 171px 58px,white 0 3.2px,oklch(.78 .05 240/.4) 4px,transparent 4.8px),radial-gradient(circle at 58px 104px,white 0 1.9px,oklch(.78 .05 240/.4) 2.7px,transparent 3.5px),radial-gradient(circle at 139px 131px,white 0 2.4px,oklch(.78 .05 240/.4) 3.2px,transparent 4px),radial-gradient(circle at 208px 172px,white 0 1.6px,oklch(.78 .05 240/.4) 2.4px,transparent 3.2px),radial-gradient(circle at 34px 187px,white 0 3px,oklch(.78 .05 240/.4) 3.8px,transparent 4.6px),radial-gradient(circle at 104px 216px,white 0 2.1px,oklch(.78 .05 240/.4) 2.9px,transparent 3.7px)}
+.holo-snow::after{--tile:131px;--fall:140px;background-image:radial-gradient(circle at 14px 19px,white 0 1.2px,oklch(.78 .05 240/.4) 2px,transparent 2.8px),radial-gradient(circle at 71px 52px,white 0 1.5px,oklch(.78 .05 240/.4) 2.3px,transparent 3.1px),radial-gradient(circle at 112px 9px,white 0 1px,oklch(.78 .05 240/.4) 1.8px,transparent 2.6px),radial-gradient(circle at 39px 88px,white 0 1.4px,oklch(.78 .05 240/.4) 2.2px,transparent 3px),radial-gradient(circle at 93px 117px,white 0 1.1px,oklch(.78 .05 240/.4) 1.9px,transparent 2.7px);animation-duration:11s;opacity:.85}
+@keyframes holo-snow{to{transform:translateY(var(--fall))}}
+@media (prefers-reduced-motion:reduce){.holo-snow::before,.holo-snow::after{animation:none}.holo-card{transform:none!important;will-change:auto}.holo-flipper{transition:none}.holo-photo-foil,.holo-sparkle,.holo-back-foil{animation:none}.holo-glare,.holo-lines,.holo-back-glare{display:none}}
 `;
 
 const INTERACTION_SCRIPT = String.raw`
@@ -407,11 +415,13 @@ export function renderCardMarkup(
   manifestInput: CardManifest,
   photoUrl: string,
   productUrl = "/",
+  paid = false,
 ): string {
   const manifest = parseManifest(manifestInput);
+  const finishes = paid ? (manifest.finishes ?? []) : [];
   return `<div class="holo-stage holo-stage--standalone">
   <input class="holo-flip-toggle" id="holo-flip" type="checkbox" aria-label="Virar o cartão" />
-  <label class="holo-card" for="holo-flip" data-template="${manifest.template}" data-accent="${manifest.accent}" data-frame="${manifest.frame}" data-pattern="${manifest.pattern}" style="--photo-height:${manifest.photoHeight}%;--photo-x:${manifest.photoPositionX}%;--photo-y:${manifest.photoPositionY}%;--custom-color:${manifest.customColor}">
+  <label class="holo-card" for="holo-flip" data-template="${manifest.template}" data-accent="${manifest.accent}" data-frame="${manifest.frame}" data-pattern="${manifest.pattern}"${finishes.length ? ` data-finishes="${finishes.join(" ")}"` : ""} style="--photo-height:${manifest.photoHeight}%;--photo-x:${manifest.photoPositionX}%;--photo-y:${manifest.photoPositionY}%;--custom-color:${manifest.customColor}">
     <span class="holo-flipper">
       <span class="holo-face holo-face--front">
         <span class="holo-surface">
@@ -426,6 +436,7 @@ export function renderCardMarkup(
             <span class="holo-message">${escapeHtml(manifest.message)}</span>
             ${manifest.signature ? `<span class="holo-signature">${escapeHtml(manifest.signature)}</span>` : ""}
           </span>
+          ${finishes.includes("snow") ? `<span class="holo-snow" aria-hidden="true"></span>` : ""}
           <span class="holo-foil" aria-hidden="true"></span>
           <span class="holo-lines" aria-hidden="true"></span>
           <span class="holo-glare" aria-hidden="true"></span>
@@ -435,14 +446,18 @@ export function renderCardMarkup(
         <span class="holo-back">
           <span class="holo-back-foil" aria-hidden="true"></span>
           <span class="holo-back-glare" aria-hidden="true"></span>
-          <span class="holo-back-logo">holocard <span>✦</span></span>
+          <span class="holo-back-logo">${paid ? "" : "holocard "}<span>✦</span></span>
         </span>
       </span>
     </span>
   </label>
-  <a class="holo-chip" href="${escapeHtml(productUrl)}" aria-label="Abrir a página do Holocard">
+  ${
+    paid
+      ? ""
+      : `<a class="holo-chip" href="${escapeHtml(productUrl)}" aria-label="Abrir a página do Holocard">
     holocard ✦
-  </a>
+  </a>`
+  }
 </div>`;
 }
 
@@ -451,6 +466,8 @@ interface RenderDocumentOptions {
   canonicalUrl?: string;
   socialImageUrl?: string;
   productUrl?: string;
+  /** No seal, and the paid finishes show. */
+  paid?: boolean;
   /** Hosted cards only: the links under the card. */
   actions?: { createUrl: string; reportUrl: string };
 }
@@ -562,7 +579,7 @@ export function renderCardDocument(
 <body data-accent="${manifest.accent}" style="--custom-color:${manifest.customColor}">
   <main class="page">
     <div class="holo-published-card" inert aria-hidden="true">
-      ${renderCardMarkup(manifest, options.photoUrl, productUrl)}
+      ${renderCardMarkup(manifest, options.photoUrl, productUrl, options.paid)}
     </div>
     <div class="holo-reveal">
       <button class="holo-reveal-button" type="button" aria-label="Deslize para abrir o cartão e ativar movimento">
