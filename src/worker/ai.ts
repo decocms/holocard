@@ -102,18 +102,32 @@ async function runManifestModel(
     await track(env, "limit_hit", { dims: { limit: "ai" } });
     throw new Error("daily AI limit reached");
   }
-  const output = await env.AI.run(model, {
+  const output = await withDeadline(env.AI.run(model, {
     messages,
     // The model reasons before answering and that counts here: too low cuts the JSON.
     max_tokens: 1500,
+    // Short edits do not need long reasoning, and someone is waiting on a phone.
+    reasoning_effort: "low",
     temperature: 0.45,
     response_format: {
       type: "json_schema",
       json_schema: cardManifestJsonSchema,
     },
-  });
+  }));
 
   return CardManifestSchema.parse(extractModelValue(output));
+}
+
+// The models usually answer in seconds but can queue for over a minute. Past this,
+// nobody is still looking at the phone: give up and take the fallback.
+const DEADLINE_MS = 25_000;
+
+async function withDeadline<T>(answer: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("the model took too long")), DEADLINE_MS);
+  });
+  return Promise.race([answer, deadline]).finally(() => clearTimeout(timer));
 }
 
 const UNSAFE_CATEGORIES = ["sexual", "minors", "violence", "hate", "harassment", "illegal", "scam"];
@@ -151,7 +165,7 @@ export async function moderate(
     return "capped";
   }
   try {
-    const output = await env.AI.run(env.MODERATION_MODEL, {
+    const output = await withDeadline(env.AI.run(env.MODERATION_MODEL, {
       messages: [
         { role: "system", content: MODERATION_PROMPT },
         {
@@ -186,7 +200,7 @@ export async function moderate(
           },
         },
       },
-    } as never);
+    } as never));
     const { category } = extractModelValue(output) as { category?: unknown };
     if (category === "none") return "approved";
     if (typeof category === "string" && UNSAFE_CATEGORIES.includes(category)) return { blocked: category };

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import { createEnv, events, PHOTO } from "./harness";
 import {
   createCard,
@@ -26,6 +26,19 @@ describe("AI fallback", () => {
     const card = await createCard(env, input);
     expect(card.manifest.message).toContain("Um beijo enorme");
     expect(events(db, "ai_fallback")).toHaveLength(1);
+  });
+
+  test("does not wait forever for a model that never answers", async () => {
+    const { env } = createEnv({ write: () => new Promise(() => undefined) as never });
+    jest.useFakeTimers();
+    try {
+      const creation = createCard(env, input);
+      for (let turn = 0; turn < 50; turn++) await Promise.resolve();
+      jest.advanceTimersByTime(25_000);
+      expect((await creation).manifest.message).toContain("Um beijo enorme");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("a failed revision leaves the card and its revisions untouched", async () => {
