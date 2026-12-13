@@ -16,7 +16,7 @@ When in doubt, use A. Talk to your human in their own language; the words on the
 - Style of the card text: warm, direct, short sentences, the way people talk on WhatsApp. One concrete detail is better than a compliment that fits anyone.
 - One or two short sentences look best. The words are published exactly as written, as plain text: no HTML, no Markdown.
 - Fields and limits, in characters (an emoji counts as 2 or more):
-  - phrase: required, up to 320. Line breaks are allowed.
+  - phrase: required, up to 320. Line breaks are allowed. A preview link without one uses a generic phrase of the theme.
   - title: optional, up to 60. Without it, the title of the theme is used.
   - signature: optional, up to 60. Who is sending it, for example "Com amor, Ju".
 

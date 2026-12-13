@@ -16,7 +16,7 @@ import { askedRows, azulejoPatterns, azulejoVars, photoRows } from "@/core/azule
 import { caixinhaShareText } from "@/core/caixinha";
 import { whatsappUrl } from "@/core/card";
 import { type Prefill, readPrefill } from "@/core/prefill";
-import { CARD_THEMES, type CardTheme, themedManifest } from "@/core/themes";
+import { CARD_THEMES, type CardTheme, phraseOf, themedManifest } from "@/core/themes";
 import {
   CaixinhaFields,
   caixinhaFields,
@@ -30,7 +30,8 @@ import { drawAzulejoPreview } from "./azulejoPreview";
 import { HoloCard, MiniCard } from "./HoloCard";
 import { type CreatedCard, isPaying, keepPixVisit, pixVisit, savedCards, storeCards } from "./saved";
 
-const SAMPLE_PHOTO = "/exemplo.jpg";
+/** public/exemplos: shown until there is a photo, never published. */
+const samplePhoto = (name: CardTheme | "caixinha", size = "") => `/exemplos/${name}${size}.webp`;
 
 const THEMES = Object.entries(CARD_THEMES) as Array<[CardTheme, (typeof CARD_THEMES)[CardTheme]]>;
 
@@ -177,10 +178,12 @@ export default function App() {
   const [pixDeadline, setPixDeadline] = useState(returning?.deadline);
   const cardId = card?.id;
 
+  /** The link brought a phrase that does not fit: the one of the theme must not take its place. */
+  const phraseLost = Boolean(link?.messageTooLong && !message.trim());
   const preview = CAIXINHA
     ? caixinhaPreview(caixinha)
     : themedManifest(theme, {
-        message: message.trim() || CARD_THEMES[theme].example,
+        message: phraseOf(theme, message),
         title,
         signature,
       });
@@ -415,12 +418,12 @@ export default function App() {
   async function createCard(event: React.FormEvent) {
     event.preventDefault();
     setError("");
-    if (!photo) return setError("Escolha uma foto primeiro.");
+    if (!photo) return setError("Escolha a sua foto primeiro. A imagem do cartão é só um exemplo.");
     const fields = CAIXINHA
       ? caixinhaFields(caixinha)
-      : message.trim()
-        ? { theme, message: preview.message, title: preview.title, signature: preview.signature }
-        : "Escreva a sua frase.";
+      : phraseLost
+        ? "Escreva a sua frase."
+        : { theme, message: preview.message, title: preview.title, signature: preview.signature };
     if (typeof fields === "string") return setError(fields);
     if (!consent) return setError("Confirme que você é maior de 18 e pode publicar esta foto.");
 
@@ -1509,7 +1512,7 @@ export default function App() {
                     Faça um cartão <br />
                     de {theme === "natal" ? "Natal" : CARD_THEMES[theme].label.toLowerCase()} que brilha.
                   </h1>
-                  {link?.messageTooLong && !message ? (
+                  {phraseLost ? (
                     <p className="error-message" role="alert">
                       A frase que veio no link passa de 320 caracteres. Escreva uma mais curta.
                     </p>
@@ -1526,10 +1529,10 @@ export default function App() {
             <div className="screen-card">
               <HoloCard
                 manifest={preview}
-                photoUrl={photoPreview || (CAIXINHA ? "/caixinha.svg" : SAMPLE_PHOTO)}
+                photoUrl={photoPreview || samplePhoto(CAIXINHA ? "caixinha" : theme)}
                 photoInputId={photo ? undefined : "photo"}
               />
-              {photo ? null : <p className="photo-hint">Foto de exemplo. Ponha a sua.</p>}
+              {photo ? null : <p className="photo-hint">Imagem de exemplo. Ponha a sua foto.</p>}
               {CAIXINHA ? <p>Embaixo do cartão vão o botão “Copiar Pix” e o QR code.</p> : null}
             </div>
 
@@ -1578,12 +1581,19 @@ export default function App() {
                   maxLength={320}
                   rows={2}
                   placeholder={CARD_THEMES[theme].example}
+                  aria-describedby="phrase-help"
                   onChange={(event) => {
                     markStarted();
                     setMessage(event.target.value);
                   }}
                 />
-                {message.length > 240 ? <small>{message.length}/320</small> : null}
+                <small id="phrase-help">
+                  {message.length > 240
+                    ? `${message.length}/320`
+                    : message.trim() || phraseLost
+                      ? null
+                      : "Se não escrever nada, vai esta."}
+                </small>
               </label>
 
               <fieldset className="themes">
@@ -1600,7 +1610,7 @@ export default function App() {
                     />
                     <MiniCard
                       manifest={themedManifest(id, { message: look.example })}
-                      photoUrl={photoPreview || SAMPLE_PHOTO}
+                      photoUrl={photoPreview || samplePhoto(id, "-160")}
                     />
                     {look.label}
                   </label>

@@ -51,7 +51,7 @@ Foil lives in the holes of the tiles, behind the drawing: a rainbow, a band of l
 
 ## Layout
 
-One screen: headline, photo, message, and theme on one side, the live card on the other. On a phone the card comes right below the headline, with the controls under it. Themes are picked as tiny real cards, with the person’s own photo. The inside of the card is always laid out at 500 by 700 and scaled as one picture, so lines break where they will break for the person who opens it. After publishing, the same place shows the card and one dominant WhatsApp button; every other control stays folded under “Ajustar”.
+One screen: headline, photo, message, and theme on one side, the live card on the other. On a phone the card comes right below the headline, with the controls under it. Themes are picked as tiny real cards, with the person’s own photo. Until there is one, each theme shows its own porcelain animal (`public/exemplos`), which is never published. The phrase of the theme is published when the person writes none. The inside of the card is always laid out at 500 by 700 and scaled as one picture, so lines break where they will break for the person who opens it. After publishing, the same place shows the card and one dominant WhatsApp button; every other control stays folded under “Ajustar”.
 
 The public card route is single-purpose: one centered card, the recipient message, and, only after it is opened, the WhatsApp button with two quiet links below (make another, report). Nothing competes with the gift before that.
 

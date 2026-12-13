@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { passwordMatches } from "../src/worker/auth";
-import { CARD_THEMES, type CardTheme, themedManifest } from "../src/core/themes";
+import { CARD_THEMES, type CardTheme, phraseOf, themedManifest } from "../src/core/themes";
 import { CardManifestSchema } from "../src/core/types";
 import { createEnv, events, PHOTO } from "./harness";
 
@@ -46,6 +46,18 @@ test("the first paint already has the color of the first theme", async () => {
 });
 
 describe("creating from the site", () => {
+  test("with nothing written, the phrase of the theme is published", async () => {
+    for (const theme of Object.keys(CARD_THEMES) as CardTheme[]) {
+      const message = phraseOf(theme, " \n ");
+      const { status, card } = await post(createEnv(), { theme, message });
+      expect(status).toBe(201);
+      expect(card.manifest.message).toBe(CARD_THEMES[theme].example);
+    }
+    expect(phraseOf("natal", " Oi, vó! ")).toBe("Oi, vó!");
+    // Only the site fills it in: the API still asks for the words.
+    expect((await post(createEnv(), { theme: "natal", message: "" })).status).toBe(400);
+  });
+
   test("publishes the words as they were written, without the text model", async () => {
     const setup = createEnv();
     const message = 'Vó, "te amo" <3\nAté dia 24!';

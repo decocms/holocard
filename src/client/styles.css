@@ -1566,16 +1566,17 @@ footer .deco-link i {
   }
 
   .screen-card .holo-stage--azulejo {
-    width: min(72vw, 340px);
+    width: min(70vw, 340px);
     min-width: 0;
+  }
+
+  .screen-card > p {
+    margin: 8px 0 -8px;
+    padding-block: 0;
   }
 
   .is-adjusting .holo-stage--azulejo {
     width: min(92vw, 480px);
-  }
-
-  form .screen-card > .photo-hint {
-    display: none;
   }
 
   .screen-card .holo-stage:not(.holo-stage--azulejo) {
