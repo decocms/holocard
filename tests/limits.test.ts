@@ -29,6 +29,7 @@ describe("daily caps", () => {
     const input = {
       prompt: "Um abraço apertado em todo mundo aí de casa!",
       password: "senha-de-teste",
+      consent: true,
       photo: PHOTO,
       contentType: "image/jpeg" as const,
       origin: "https://holocard.test",

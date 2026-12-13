@@ -11,6 +11,7 @@ import {
 const input = {
   prompt: "Vó, a senhora é o coração desta casa. Um beijo enorme.",
   password: "senha-de-teste",
+  consent: true,
   photo: PHOTO,
   contentType: "image/jpeg" as const,
   origin: "https://holocard.test",

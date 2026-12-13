@@ -493,6 +493,26 @@ select:focus-visible {
   color: var(--muted);
 }
 
+.consent {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.consent input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  accent-color: var(--primary-dark);
+}
+
+.slug-editor small {
+  color: var(--muted);
+}
+
 .wide {
   width: 100%;
 }

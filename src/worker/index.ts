@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import { requireMcpAuth } from "./auth";
 import {
+  CARD_CACHE_CONTROL,
+  CARD_CACHE_NAME,
   consumeCreateLimit,
   consumeEditLimit,
   consumeUnlockLimit,
@@ -61,6 +63,7 @@ app.post("/api/cards", async (context) => {
     prompt: prompt.trim(),
     signature: typeof signature === "string" ? signature.trim() : "",
     password,
+    consent: form.get("consent") === "yes",
     photo: bytes,
     contentType,
     origin: resolveOrigin(context.req.raw, context.env),
@@ -214,6 +217,7 @@ app.get("/media/:id/:kind", async (context) => {
   headers.set("etag", object.httpEtag);
   headers.set("cache-control", "public, max-age=31536000, immutable");
   headers.set("x-content-type-options", "nosniff");
+  headers.set("x-robots-tag", "noindex");
   return new Response(object.body, { headers });
 });
 
@@ -271,7 +275,7 @@ app.get("/:slug", async (context) => {
   const slug = context.req.param("slug");
   if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(slug)) return context.notFound();
   const request = context.req.raw;
-  const cache = await caches.open("holocard");
+  const cache = await caches.open(CARD_CACHE_NAME);
   const cached = await cache.match(request);
   if (cached) {
     context.executionCtx.waitUntil(trackPageview(context.env, request, `/${slug}`, cached));
@@ -303,7 +307,8 @@ app.get("/:slug", async (context) => {
   const headers = new Headers();
   result.object.writeHttpMetadata(headers);
   headers.set("etag", result.object.httpEtag);
-  headers.set("cache-control", "public, max-age=300, s-maxage=86400, stale-while-revalidate=604800");
+  headers.set("cache-control", CARD_CACHE_CONTROL);
+  headers.set("x-robots-tag", "noindex");
   headers.set("content-security-policy", cardContentSecurityPolicy());
   headers.set("referrer-policy", "no-referrer");
   headers.set("x-content-type-options", "nosniff");

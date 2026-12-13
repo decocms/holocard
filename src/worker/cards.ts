@@ -5,6 +5,11 @@ import { createManifest, moderate, type PublishedContent, reviseManifest } from 
 import { hashPassword, passwordMatches, randomToken, sha256, tokenMatches } from "./auth";
 import { clientAddress, consumeLimit } from "./limits";
 
+// Short at the edge: a purge only reaches one data center, so this is how long a
+// deleted card can outlive its deletion elsewhere.
+export const CARD_CACHE_CONTROL = "public, max-age=300, s-maxage=300";
+export const CARD_CACHE_NAME = "holocard-v2";
+
 interface CardRow {
   id: string;
   slug: string;
@@ -94,11 +99,16 @@ export async function createCard(
     prompt: string;
     signature?: string;
     password: string;
+    /** The person said they are an adult and may publish this photo. */
+    consent: boolean;
     photo: ArrayBuffer;
     contentType: "image/jpeg" | "image/png" | "image/webp";
     origin: string;
   },
 ): Promise<PublicCard & { editToken: string }> {
+  if (!input.consent) {
+    throw new HttpError(400, "Confirme que você é maior de 18 e pode publicar esta foto.");
+  }
   const manifest = await createManifest(env, input.prompt, input.signature);
   await requireSafeContent(env, "create", {
     text: publishedText(manifest),
@@ -108,7 +118,8 @@ export async function createCard(
   const editToken = randomToken();
   const editTokenHash = await sha256(editToken);
   const passwordRecord = await hashPassword(input.password);
-  const slug = await allocateSlug(env, manifest.title, id);
+  // The random ending keeps a family card from being found by guessing "feliz-natal".
+  const slug = `${slugify(manifest.title)}-${crypto.randomUUID().slice(0, 8)}`;
   const photoKey = `cards/${id}/photo.${extensionFor(input.contentType)}`;
   const now = new Date().toISOString();
 
@@ -480,20 +491,10 @@ async function writeCardHtml(env: Env, row: CardRow, origin: string): Promise<vo
   await env.CARDS.put(`cards/${row.id}/index.html`, html, {
     httpMetadata: {
       contentType: "text/html; charset=UTF-8",
-      cacheControl: "public, max-age=300, s-maxage=86400, stale-while-revalidate=604800",
+      cacheControl: CARD_CACHE_CONTROL,
     },
     customMetadata: { cardId: row.id, kind: "html", slug: row.slug },
   });
-}
-
-async function allocateSlug(env: Env, title: string, id: string): Promise<string> {
-  const base = slugify(title);
-  const candidates = [base, `${base}-${id.slice(0, 4)}`, `${base}-${id.slice(0, 8)}`];
-  for (const candidate of candidates) {
-    const existing = await env.DB.prepare("SELECT id FROM cards WHERE slug = ?").bind(candidate).first();
-    if (!existing) return candidate;
-  }
-  return `${base}-${randomToken(4).toLowerCase()}`;
 }
 
 async function getCardRowById(env: Env, id: string): Promise<CardRow | null> {
@@ -534,7 +535,7 @@ async function canEditCard(env: Env, row: CardRow, editToken: string | null): Pr
 }
 
 async function purgeCardCache(origin: string, slug: string): Promise<void> {
-  const cache = await caches.open("holocard");
+  const cache = await caches.open(CARD_CACHE_NAME);
   await cache.delete(new Request(`${origin}/${slug}`));
 }
 

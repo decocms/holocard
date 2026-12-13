@@ -84,6 +84,7 @@ export default function App() {
   const [prompt, setPrompt] = useState("");
   const [signature, setSignature] = useState("");
   const [password, setPassword] = useState("");
+  const [consent, setConsent] = useState(false);
   const [existingUrl, setExistingUrl] = useState("");
   const [existingPassword, setExistingPassword] = useState("");
   const [editorPassword, setEditorPassword] = useState("");
@@ -145,6 +146,7 @@ export default function App() {
     if (!photo) return setError("Escolha uma foto primeiro.");
     if (prompt.trim().length < 8) return setError("Conte um pouco mais sobre a mensagem.");
     if (password.length < 8) return setError("Crie uma senha com pelo menos 8 caracteres.");
+    if (!consent) return setError("Confirme que você é maior de 18 e pode publicar esta foto.");
 
     setBusy("create");
     try {
@@ -153,6 +155,7 @@ export default function App() {
       data.set("prompt", prompt.trim());
       data.set("signature", signature.trim());
       data.set("password", password);
+      data.set("consent", "yes");
       const response = await fetch("/api/cards", { method: "POST", body: data });
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível criar o cartão.");
@@ -572,6 +575,15 @@ export default function App() {
                 />
                 <small>Você vai usar essa senha para editar ou apagar o cartão.</small>
               </label>
+              <label className="consent">
+                <input
+                  type="checkbox"
+                  required
+                  checked={consent}
+                  onChange={(event) => setConsent(event.target.checked)}
+                />
+                <span>Sou maior de 18 e posso publicar esta foto.</span>
+              </label>
               <button className="primary-button wide" type="submit" disabled={busy !== null}>
                 {busy === "create" ? "Montando o cartão…" : "Fazer meu holocard"}
               </button>
@@ -780,6 +792,7 @@ export default function App() {
                           Cancelar
                         </button>
                       </div>
+                      <small>Um endereço curto é mais fácil de adivinhar por quem não recebeu o link.</small>
                     </form>
                   ) : (
                     <div className="published-url-row">

@@ -56,8 +56,13 @@ const tools: ToolDefinition[] = [
           maxLength: 128,
           description: "Password used to reopen the card editor later.",
         },
+        consent: {
+          type: "boolean",
+          description:
+            "True only after the person confirmed: 'sou maior de 18 e posso publicar esta foto'. The card is public to anyone with the link.",
+        },
       },
-      ["imageUrl", "prompt", "password"],
+      ["imageUrl", "prompt", "password", "consent"],
     ),
     async execute(env, request, input) {
       const imageUrl = requiredString(input.imageUrl, "imageUrl", 2_000);
@@ -70,6 +75,7 @@ const tools: ToolDefinition[] = [
         prompt,
         signature,
         password,
+        consent: input.consent === true,
         photo: image.bytes,
         contentType: image.contentType,
         origin: resolveOrigin(request, env),
