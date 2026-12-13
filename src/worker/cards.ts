@@ -1,5 +1,6 @@
 import { track } from "./track";
 import { renderCardDocument, slugify } from "@/core/card";
+import type { CardTheme } from "@/core/themes";
 import { type CardManifest, CardManifestSchema, type PublicCard, type StoredCard } from "@/core/types";
 import { createManifest, moderate, type PublishedContent, reviseManifest } from "./ai";
 import { hashPassword, passwordMatches, randomToken, sha256, tokenMatches } from "./auth";
@@ -125,7 +126,8 @@ export async function createCard(
   input: {
     prompt: string;
     signature?: string;
-    password: string;
+    /** Without one, only the edit token returned here can change the card. */
+    password?: string;
     /** The person said they are an adult and may publish this photo. */
     consent: boolean;
     /** JPEG only: other formats can carry frames the photo check never sees. */
@@ -135,13 +137,18 @@ export async function createCard(
     from?: string;
     /** Started on /natal: the card gets the Christmas look. */
     christmas?: boolean;
+    /** Words and look already chosen by the person: published as they are, no text model. */
+    manifest?: CardManifest;
+    /** For the funnel. */
+    theme?: CardTheme;
   },
 ): Promise<PublicCard & { editToken: string }> {
   if (!input.consent) {
     throw new HttpError(400, "Confirme que você é maior de 18 e pode publicar esta foto.");
   }
   requireJpeg(input.photo);
-  const manifest = await createManifest(env, input.prompt, input.signature, input.christmas);
+  const manifest =
+    input.manifest ?? (await createManifest(env, input.prompt, input.signature, input.christmas));
   await requireSafeContent(env, "create", {
     text: publishedText(manifest),
     image: input.photo,
@@ -149,7 +156,7 @@ export async function createCard(
   const id = crypto.randomUUID();
   const editToken = randomToken();
   const editTokenHash = await sha256(editToken);
-  const passwordRecord = await hashPassword(input.password);
+  const passwordRecord = await hashPassword(input.password || randomToken());
   // The random ending keeps a family card from being found by guessing "feliz-natal".
   const slug = `${slugify(manifest.title)}-${crypto.randomUUID().slice(0, 8)}`;
   const photoKey = `cards/${id}/photo.jpg`;
@@ -189,7 +196,9 @@ export async function createCard(
     const row = await getCardRowById(env, id);
     if (!row) throw new Error("Card insert did not persist");
     await publishCard(env, row, input.origin);
-    await track(env, "card_created", { dims: { from: input.from ?? "unknown" } });
+    await track(env, "card_created", {
+      dims: { from: input.from ?? "unknown", ...(input.theme && { theme: input.theme }) },
+    });
     return { ...toPublicCard(row, input.origin), editToken };
   } catch (error) {
     await removeCard(env, id, photoKey);

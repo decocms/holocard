@@ -1,5 +1,6 @@
 import { Hono } from "hono";
-import { CLIENT_EVENTS, PRICE_CENTS } from "@/core/types";
+import { type CardTheme, isCardTheme, themedManifest } from "@/core/themes";
+import { type CardManifest, CardManifestSchema, CLIENT_EVENTS, PRICE_CENTS } from "@/core/types";
 import { requireMcpAuth } from "./auth";
 import {
   CARD_CACHE_CONTROL,
@@ -45,33 +46,38 @@ app.get("/api/health", (context) =>
 
 app.post("/api/cards", async (context) => {
   const form = await context.req.formData();
-  const prompt = form.get("prompt");
   const photo = form.get("photo");
   const signature = form.get("signature");
   const password = form.get("password");
-  if (typeof prompt !== "string" || prompt.trim().length < 8 || prompt.length > 800) {
-    throw new HttpError(400, "A mensagem deve ter entre 8 e 800 caracteres.");
-  }
+  const theme = form.get("theme") ?? undefined;
+  if (theme !== undefined && !isCardTheme(theme)) throw new HttpError(400, "Escolha um tema da lista.");
   if (!(photo instanceof File)) throw new HttpError(400, "Escolha uma foto.");
   if (signature !== null && (typeof signature !== "string" || signature.length > 60)) {
     throw new HttpError(400, "A assinatura deve ter no máximo 60 caracteres.");
   }
-  if (typeof password !== "string" || password.length < 8 || password.length > 128) {
+  if (
+    password !== null &&
+    (typeof password !== "string" || password.length < 8 || password.length > 128)
+  ) {
     throw new HttpError(400, "A senha deve ter entre 8 e 128 caracteres.");
   }
+  // A prompt with the natal theme is the previous /natal page, still open on someone's phone.
+  const written = theme && (theme !== "natal" || form.has("message"));
+  const words = written ? writtenCard(form, theme) : modelRequest(form);
   if (photo.size > 8 * 1024 * 1024) throw new HttpError(413, "A foto deve ter no máximo 8 MB.");
   const bytes = await photo.arrayBuffer();
   requireJpeg(bytes);
   const card = await withCreateLimit(context.env, context.req.raw, () =>
     createCard(context.env, {
-      prompt: prompt.trim(),
-      signature: typeof signature === "string" ? signature.trim() : "",
-      password,
+      ...words,
+      signature: signature?.trim(),
+      password: password ?? undefined,
       consent: form.get("consent") === "yes",
       photo: bytes,
       origin: resolveOrigin(context.req.raw, context.env),
       from: eventSource(form.get("from")),
-      christmas: form.get("theme") === "natal",
+      christmas: theme === "natal",
+      theme,
     }),
   );
   return noStoreJson({ card }, 201);
@@ -394,6 +400,28 @@ function noStoreJson(
     status,
     headers: { "cache-control": "no-store" },
   });
+}
+
+/** The site sends a theme and a message: published word for word. */
+function writtenCard(form: FormData, theme: CardTheme): { prompt: string; manifest: CardManifest } {
+  // Forms travel with CRLF line breaks, which would not match what the person typed.
+  const text = (name: string) => String(form.get(name) ?? "").replaceAll("\r\n", "\n");
+  const { success, data } = CardManifestSchema.safeParse(
+    themedManifest(theme, { message: text("message"), title: text("title"), signature: text("signature") }),
+  );
+  if (!success) {
+    throw new HttpError(400, "Escreva uma frase de até 320 caracteres e um título de até 60.");
+  }
+  return { prompt: data.message, manifest: data };
+}
+
+/** A free request, written up by the model. Older pages and scripts send this. */
+function modelRequest(form: FormData): { prompt: string } {
+  const prompt = form.get("prompt");
+  if (typeof prompt !== "string" || prompt.trim().length < 8 || prompt.length > 800) {
+    throw new HttpError(400, "A mensagem deve ter entre 8 e 800 caracteres.");
+  }
+  return { prompt: prompt.trim() };
 }
 
 /** Where in the product an event started. Anything else is dropped. */
