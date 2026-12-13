@@ -640,7 +640,7 @@ export default function App() {
               <button className="primary-button wide" type="submit" disabled={busy !== null}>
                 {busy === "create" ? "Montando o cartão…" : "Fazer meu holocard"}
               </button>
-              <p className="privacy-note">A foto fica pública para quem tiver o link.</p>
+              <p className="privacy-note">A foto fica pública para quem tiver o link. Antes, uma IA confere a foto e o texto.</p>
             </div>
           </form>
           {!card && error ? <p className="error-message">{error}</p> : null}
