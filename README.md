@@ -56,6 +56,10 @@ Everything that becomes public (photo, text, custom address, social preview) fir
 
 Daily limits live in `wrangler.jsonc`: `DAILY_CREATE_LIMIT` per visitor, `DAILY_AI_LIMIT` and `DAILY_MODERATION_LIMIT` for the whole site. A card with its social preview uses two moderation checks. Edits and previews stop at 80% of the moderation budget, so the rest is kept for new cards. A creation that fails on our side is not charged to the visitor, up to twice the limit in attempts. Setting a site-wide limit to `"0"` turns that model off.
 
+## For agents
+
+[`public/llms.txt`](public/llms.txt) tells an agent how to make a card for its human. The button “Fazer com Claude ou Codex” copies a prompt that points to it. The default path is a link with the words in the URL fragment (`/#tema=natal&titulo=…&frase=…&assina=…`, read by `src/core/prefill.ts`), which is not sent to the server; the person still adds the photo, confirms and publishes. `tests/llms.test.ts` compares the file with the themes and limits in the code and runs its examples.
+
 ## Run locally
 
 Requirements: Bun and a Cloudflare account.
