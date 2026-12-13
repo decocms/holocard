@@ -1,4 +1,6 @@
 import { Hono } from "hono";
+import { brText, PIX_KEY_LABELS, readPixKey } from "@/core/brcode";
+import { caixinhaManifest, JOB_MAX } from "@/core/caixinha";
 import { type CardTheme, isCardTheme, themedManifest } from "@/core/themes";
 import { type CardManifest, CardManifestSchema, CLIENT_EVENTS, PRICE_CENTS } from "@/core/types";
 import { requireMcpAuth } from "./auth";
@@ -51,7 +53,7 @@ app.post("/api/cards", async (context) => {
   const signature = form.get("signature");
   const password = form.get("password");
   const theme = form.get("theme") ?? undefined;
-  if (theme !== undefined && !isCardTheme(theme)) throw new HttpError(400, "Escolha um tema da lista.");
+  if (theme !== undefined && theme !== "caixinha" && !isCardTheme(theme)) throw new HttpError(400, "Escolha um tema da lista.");
   if (!(photo instanceof File)) throw new HttpError(400, "Escolha uma foto.");
   if (signature !== null && (typeof signature !== "string" || signature.length > 60)) {
     throw new HttpError(400, "A assinatura deve ter no máximo 60 caracteres.");
@@ -64,7 +66,8 @@ app.post("/api/cards", async (context) => {
   }
   // A prompt with the natal theme is the previous /natal page, still open on someone's phone.
   const written = theme && (theme !== "natal" || form.has("message"));
-  const words = written ? writtenCard(form, theme) : modelRequest(form);
+  const words =
+    theme === "caixinha" ? caixinhaCard(form) : written ? writtenCard(form, theme) : modelRequest(form);
   if (photo.size > 8 * 1024 * 1024) throw new HttpError(413, "A foto deve ter no máximo 8 MB.");
   const bytes = await photo.arrayBuffer();
   requireJpeg(bytes);
@@ -324,7 +327,7 @@ async function trackPageview(
   });
 }
 
-for (const path of ["/", "/natal"]) {
+for (const path of ["/", "/natal", "/caixinha"]) {
   app.get(path, async (context) => {
     const request = context.req.raw;
     const response = await context.env.ASSETS.fetch(request);
@@ -414,10 +417,41 @@ function noStoreJson(
   });
 }
 
+/** Forms travel with CRLF line breaks, which would not match what the person typed. */
+function formText(form: FormData, name: string): string {
+  return String(form.get(name) ?? "").replaceAll("\r\n", "\n");
+}
+
+/** Who asks, their job, the message and the Pix. Each mistake gets its own answer. */
+function caixinhaCard(form: FormData): { prompt: string; manifest: CardManifest } {
+  const text = (name: string) => formText(form, name).trim();
+  const [name, job, message] = [text("name"), text("job"), text("message")];
+  if (!name || name.length > 60) throw new HttpError(400, "Escreva o nome da pessoa ou da equipe, com até 60 letras.");
+  if (!job || job.length > JOB_MAX) throw new HttpError(400, `Escreva o trabalho com até ${JOB_MAX} letras.`);
+  if (!message || message.length > 320) throw new HttpError(400, "Escreva um recado de até 320 letras.");
+  const readings = readPixKey(text("pixKey"));
+  if (readings.length === 0) {
+    throw new HttpError(400, "Essa chave Pix não é válida. Confira os números e as letras.");
+  }
+  const kind = text("pixKind");
+  const [chosen, other] = kind ? readings.filter((reading) => reading.kind === kind) : readings;
+  if (!chosen || other) {
+    const options = readings.map((reading) => PIX_KEY_LABELS[reading.kind]).join(" ou ");
+    throw new HttpError(400, `Diga qual é o tipo da sua chave Pix: ${options}.`);
+  }
+  const pixName = text("pixName");
+  if (pixName.length > 60 || !brText(pixName, 25)) {
+    throw new HttpError(400, "Escreva o nome de quem recebe como está no banco, com até 60 letras.");
+  }
+  const manifest = CardManifestSchema.parse(
+    caixinhaManifest({ name, job, message, pix: { key: chosen.key, name: pixName } }),
+  );
+  return { prompt: message, manifest };
+}
+
 /** The site sends a theme and a message: published word for word. */
 function writtenCard(form: FormData, theme: CardTheme): { prompt: string; manifest: CardManifest } {
-  // Forms travel with CRLF line breaks, which would not match what the person typed.
-  const text = (name: string) => String(form.get(name) ?? "").replaceAll("\r\n", "\n");
+  const text = (name: string) => formText(form, name);
   const { success, data } = CardManifestSchema.safeParse(
     themedManifest(theme, { message: text("message"), title: text("title"), signature: text("signature") }),
   );
@@ -438,7 +472,7 @@ function modelRequest(form: FormData): { prompt: string } {
 
 /** Where in the product an event started. Anything else is dropped. */
 function eventSource(value: unknown): string | undefined {
-  return ["home", "natal", "cartao", "editor"].find((source) => source === value);
+  return ["home", "natal", "caixinha", "cartao", "editor"].find((source) => source === value);
 }
 
 function plainHtml(html: string, status = 200): Response {

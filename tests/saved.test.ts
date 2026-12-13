@@ -56,3 +56,9 @@ test("the Pix visit works alone when the card was not saved, and ignores junk", 
   sessionStorage.setItem("holocard:pix", "{");
   expect(pixVisit()).toBeNull();
 });
+
+test("a caixinha never comes back to the paid Pix", () => {
+  const pix = { key: "123e4567-e89b-42d3-a456-426614174000", name: "Cida" };
+  keepPixVisit({ card: card("a", { manifest: { ...MANIFEST, pix } }), open: true });
+  expect(pixVisit()).toBeNull();
+});

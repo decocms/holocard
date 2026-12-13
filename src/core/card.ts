@@ -1,3 +1,6 @@
+import { renderSVG } from "uqr";
+import { brCode } from "./brcode";
+import { caixinhaShareText } from "./caixinha";
 import { type CardManifest, CardManifestSchema } from "./types";
 
 export const CARD_STYLES = String.raw`
@@ -379,6 +382,88 @@ const INTERACTION_SCRIPT = String.raw`
 })();
 `;
 
+// Only on the page of a caixinha, which scrolls: the card, then the Pix, then the links.
+// On a wide screen the card stays on the left. The width of the card leaves room for the
+// copy button on a phone's first screen.
+const CAIXINHA_STYLES = `
+  html,body{height:auto;min-height:100%;overflow:visible;overscroll-behavior:auto}
+  html:not(:has([data-revealed="true"])){overflow:hidden}
+  .page{position:relative;height:auto;min-height:var(--app-height,100vh);overflow:clip;--card-width:min(100vw - 24px,560px,max(300px,(var(--app-height,100vh) - 170px)*5/7))}
+  .page.page:has(.card-actions){grid-template:auto auto 1fr/minmax(0,1fr);align-items:start;justify-content:center;gap:14px}
+  .holo-stage--standalone{touch-action:pan-y}
+  .holo-copy{overscroll-behavior:auto}
+  .pix-box{position:relative;z-index:1;display:grid;gap:12px;box-sizing:border-box;width:min(100%,420px);padding:18px;border-radius:22px;background:white;color:oklch(.19 .025 345);font-size:1.02rem;line-height:1.4;visibility:hidden}
+  .holo-published-card[data-revealed="true"] ~ .pix-box{visibility:visible}
+  .pix-box :is(h2,p,figure,ol){margin:0}
+  .pix-box h2{font-size:1.35rem;line-height:1.1;letter-spacing:-.02em}
+  .pix-copy{min-height:60px;padding:0 20px;border:0;border-radius:14px;background:#ffd84d;color:inherit;font:inherit;font-size:1.25rem;font-weight:750;cursor:pointer}
+  .pix-copy:hover{background:oklch(.93 .13 95)}
+  .pix-box :focus-visible{outline:3px solid oklch(.19 .025 345);outline-offset:3px}
+  .pix-box ol{display:grid;gap:4px;padding-left:1.3em}
+  .pix-payee{padding:12px 14px;border-radius:14px;background:oklch(.96 .035 88)}
+  .pix-payee strong{display:block;font-size:1.15rem;overflow-wrap:anywhere}
+  .pix-box .pix-status:empty{margin-top:-12px}
+  .pix-code{box-sizing:border-box;width:100%;min-height:48px;padding:0 12px;border:1px solid oklch(.6 .03 345);border-radius:12px;background:white;color:inherit;font:inherit}
+  .pix-code[hidden]{display:none}
+  .pix-box figure{display:grid;justify-items:center;gap:4px;text-align:center}
+  .pix-box svg{display:block;width:min(100%,236px);height:auto}
+  .pix-box small{color:oklch(.42 .035 345);font-size:.9rem}
+  @media (min-width:860px) and (min-height:521px){
+    .page{--card-width:min(48vw,560px,max(300px,(var(--app-height,100vh) - 64px)*5/7))}
+    .page.page:has(.card-actions){grid-template:auto auto/auto 400px;align-content:center;gap:16px 56px}
+    .holo-published-card,.holo-reveal{grid-area:1/1/3/2;align-self:center}
+    .pix-box,.card-actions{grid-column:2;width:100%}
+    .pix-box svg{width:204px}
+  }
+`;
+
+const CAIXINHA_SCRIPT = `
+(() => {
+  const button = document.querySelector(".pix-copy");
+  const code = document.querySelector(".pix-code");
+  const status = document.querySelector(".pix-status");
+  button?.addEventListener("click", async () => {
+    let copied = true;
+    try {
+      await navigator.clipboard.writeText(code.value);
+    } catch {
+      // Old browsers and some in-app ones: copy from the field, which stays visible.
+      code.hidden = false;
+      code.focus();
+      code.select();
+      copied = document.execCommand("copy");
+    }
+    button.textContent = copied ? "Pix copiado!" : "Copiar Pix";
+    status.textContent = copied
+      ? "Pix copiado. Agora abra o app do seu banco."
+      : "Não deu para copiar sozinho. Segure o dedo no código abaixo e escolha Copiar.";
+    if (copied) navigator.sendBeacon?.("/e", JSON.stringify({ name: "pix_copy", path: location.pathname, from: "cartao" }));
+  });
+})();
+`;
+
+/** Where the payer gets the Pix. The code goes nowhere else: not in the tags, nor in the share text. */
+function renderPixBox(pix: NonNullable<CardManifest["pix"]>): string {
+  const code = brCode(pix);
+  return `
+    <section class="pix-box" aria-labelledby="pix-title">
+      <h2 id="pix-title">Quer deixar uma caixinha?</h2>
+      <button class="pix-copy" type="button">Copiar Pix</button>
+      <p class="pix-status" role="status"></p>
+      <input class="pix-code" readonly hidden aria-label="Código do Pix copia e cola" value="${escapeHtml(code)}" />
+      <ol>
+        <li>No app do seu banco, abra o <b>Pix Copia e Cola</b>.</li>
+        <li>Cole o código e escolha o valor.</li>
+      </ol>
+      <p class="pix-payee">O banco deve mostrar este nome: <strong>${escapeHtml(pix.name)}</strong> Apareceu outro? Não pague e fale direto com a pessoa.</p>
+      <figure>
+        ${renderSVG(code, { ecc: "M", border: 4, pixelSize: 1 }).replace("<svg ", '<svg role="img" aria-label="QR code do Pix" shape-rendering="crispEdges" ')}
+        <figcaption>Em outra tela? Aponte a câmera do app do banco.</figcaption>
+      </figure>
+      <small>O Pix vai direto para quem recebe. O holocard não fica com nada e não confere quem fez o cartão.</small>
+    </section>`;
+}
+
 export function slugify(value: string): string {
   return value
     .normalize("NFD")
@@ -481,7 +566,11 @@ export function renderCardDocument(
   const socialImageUrl = options.socialImageUrl ?? options.photoUrl;
   const productUrl = options.productUrl ?? "/";
   const assetOrigin = productUrl.replace(/\/$/, "");
-  const title = `${manifest.title} · Holocard`;
+  const { pix } = manifest;
+  const title = pix ? `Caixinha: ${manifest.title}` : `${manifest.title} · Holocard`;
+  const shareText = pix
+    ? caixinhaShareText(manifest.title, canonicalUrl)
+    : `Olha este cartão: mexe o celular que ele brilha ✨ ${canonicalUrl}`;
   const description = manifest.message.replace(/\s+/g, " ").slice(0, 180);
   const structuredData = JSON.stringify({
     "@context": "https://schema.org",
@@ -574,7 +663,7 @@ export function renderCardDocument(
   @keyframes holo-card-uncover{from{opacity:0;filter:blur(12px);transform:scale(.92)}to{opacity:1;filter:blur(0);transform:scale(1)}}
   @media (pointer:coarse){.holo-reveal-half::after{mix-blend-mode:screen}}
   @media (prefers-reduced-motion:reduce){.holo-reveal-half::after{animation:none}.holo-published-card[data-revealed="true"]{animation:none;opacity:1;filter:none;transform:none}.holo-reveal.is-opening .holo-reveal-half,.holo-reveal.is-opening .holo-reveal-line,.holo-reveal.is-opening .holo-reveal-copy{display:none;animation:none}}
-  </style>
+  ${pix ? CAIXINHA_STYLES : ""}</style>
 </head>
 <body data-accent="${manifest.accent}" style="--custom-color:${manifest.customColor}">
   <main class="page">
@@ -594,19 +683,19 @@ export function renderCardDocument(
           </small>
         </span>
       </button>
-    </div>${
+    </div>${pix ? renderPixBox(pix) : ""}${
       options.actions
         ? `
     <nav class="card-actions" aria-label="Opções do cartão">
-      <a class="card-action-whatsapp" data-event="share_whatsapp" href="${escapeHtml(whatsappUrl(`Olha este cartão: mexe o celular que ele brilha ✨ ${canonicalUrl}`))}" target="_blank" rel="noopener">Mandar no WhatsApp</a>
-      <a data-event="card_cta_click" href="${escapeHtml(options.actions.createUrl)}">Fazer um para a minha família</a>
+      <a class="card-action-whatsapp" data-event="share_whatsapp" href="${escapeHtml(whatsappUrl(shareText))}" target="_blank" rel="noopener">Mandar no WhatsApp</a>
+      <a data-event="card_cta_click" href="${escapeHtml(options.actions.createUrl)}">${pix ? "Fazer a minha caixinha" : "Fazer um para a minha família"}</a>
       <a class="card-action-quiet" data-event="report_click" href="${escapeHtml(options.actions.reportUrl)}">Denunciar</a>
     </nav>`
         : ""
     }
   </main>
-  <noscript><style>.holo-reveal{display:none}.holo-published-card{opacity:1;filter:none;transform:none}.card-actions{visibility:visible}</style></noscript>
-  <script>${INTERACTION_SCRIPT}</script>
+  <noscript><style>.holo-reveal{display:none}.holo-published-card{opacity:1;filter:none;transform:none}.card-actions{visibility:visible}${pix ? ".pix-box{visibility:visible}.pix-code[hidden]{display:block}.pix-copy{display:none}html{overflow:visible!important}" : ""}</style></noscript>
+  <script>${INTERACTION_SCRIPT}${pix ? CAIXINHA_SCRIPT : ""}</script>
 </body>
 </html>`;
 }
