@@ -259,6 +259,7 @@ export default function App() {
     if (!card || revisionPrompt.trim().length < 4) return;
     if (isDirty) return setError("Salve as mudanças antes de pedir o ajuste.");
     setBusy("revise");
+    setAnnouncement("Ajustando o texto…");
     setError("");
     try {
       const response = await fetch(`/api/cards/${card.id}/revisions`, {
@@ -667,9 +668,9 @@ export default function App() {
             <div className="share-bar">
               {busy === "create" || busy === "save" || busy === "revise" ? (
                 <span className="whatsapp-button" aria-disabled="true">
-                  Preparando o link…
+                  {busy === "revise" ? "Ajustando o texto…" : "Preparando o link…"}
                 </span>
-              ) : isDirty ? (
+              ) : isDirty && !error ? (
                 <button className="whatsapp-button" type="button" onClick={saveCard}>
                   Salvar para mandar no WhatsApp
                 </button>
@@ -683,17 +684,26 @@ export default function App() {
                   rel="noopener"
                   onClick={() => sendEvent("share_whatsapp", "editor")}
                 >
-                  Mandar no WhatsApp
+                  {isDirty ? "Mandar a última versão salva" : "Mandar no WhatsApp"}
                 </a>
               )}
               <a className="text-link" href={card.url} target="_blank" rel="noreferrer">
                 Ver o cartão
               </a>
+              {isDirty && error ? (
+                <p className="share-error" role="alert">
+                  {error} O que você mudou ainda não está no cartão.{" "}
+                  <button type="button" onClick={saveCard} disabled={busy !== null}>
+                    Salvar de novo
+                  </button>
+                </p>
+              ) : null}
             </div>
           ) : null}
 
           {card ? (
-            <div className="editor-workspace">
+            // The revision replaces the text, so nothing here can be edited until it arrives.
+            <div className="editor-workspace" inert={busy === "revise"}>
               <div className="editor-preview" aria-live="polite">
                 <HoloCard
                   manifest={card.manifest}

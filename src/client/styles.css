@@ -606,6 +606,27 @@ select:focus-visible {
   color: var(--muted);
 }
 
+.share-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--error);
+  font-weight: 720;
+}
+
+.share-error button {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.editor-workspace[inert] {
+  opacity: 0.5;
+}
+
 .editor-workspace {
   display: grid;
   grid-template-columns: minmax(440px, 520px) minmax(480px, 1fr);

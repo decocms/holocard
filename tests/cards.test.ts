@@ -3,6 +3,7 @@ import { approve, createEnv, events, PHOTO } from "./harness";
 import {
   createCard,
   deleteCard,
+  refreshCardHtml,
   reviseCard,
   setSocialImage,
   updateCardManifest,
@@ -209,6 +210,35 @@ describe("overlapping requests", () => {
     expect(done.result.status).toBe(409);
     expect(page(done)).toContain("Texto novo");
     expect(done.db.query("SELECT revision_count AS n FROM cards").get()).toEqual({ n: 0 });
+  });
+
+  // The page write itself is slow here: an old page lands after the other request is done.
+  async function refreshDuring(meanwhile: (env: Env, card: Card) => Promise<unknown>) {
+    const setup = createEnv();
+    const card = await createCard(setup.env, input);
+    const put = setup.env.CARDS.put.bind(setup.env.CARDS) as (...args: unknown[]) => Promise<never>;
+    let release: (() => void) | undefined;
+    setup.env.CARDS.put = (async (...args: unknown[]) => {
+      if (!release) await new Promise<void>((resolve) => { release = resolve; });
+      return put(...args);
+    }) as typeof setup.env.CARDS.put;
+    const refresh = refreshCardHtml(setup.env, input.origin);
+    while (!release) await new Promise((resolve) => setTimeout(resolve, 0));
+    await meanwhile(setup.env, card);
+    release();
+    return { ...setup, card, result: await refresh };
+  }
+
+  test("a refresh caught by a deletion leaves no page behind", async () => {
+    const { objects, result } = await refreshDuring(remove);
+    expect([...objects.keys()]).toEqual([]);
+    expect(result.refreshed).toBe(0);
+  });
+
+  test("a refresh caught by an edit ends with the edited page", async () => {
+    const done = await refreshDuring(retitle("Texto novo"));
+    expect(page(done)).toContain("Texto novo");
+    expect(page(done)).not.toContain("Texto da IA");
   });
 
   test("a blocked text is never published next to another edit", async () => {
