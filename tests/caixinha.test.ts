@@ -308,9 +308,10 @@ describe("the key belongs to who has the card", () => {
     const edit = () => app.edit(card.id, card.editToken, { ...rest, message: "Outro recado" });
     const refused = await slowly(edit, KEY);
     expect(refused.status).toBe(409);
-    expect(refused.error).toContain("Recarregue a página");
+    expect(refused.error).toContain("Toque em salvar de novo");
+    expect((await edit()).status).toBe(200);
     const overMcp = () => app.mcp("update_card", { id: card.id, manifest: { ...rest, message: "Mais um" } });
-    expect((await slowly(overMcp, "cida@example.com")).error.message).toContain("Recarregue a página");
+    expect((await slowly(overMcp, "cida@example.com")).error.message).toContain("Toque em salvar de novo");
     const revise = () => app.post(`/api/cards/${card.id}/revisions`, card.editToken, { prompt: "deixa mais curto" });
     expect((await slowly(revise, KEY)).status).toBe(409);
     expect(parse(parse(codeIn(app.html(card.id)))["26"] ?? "")["01"]).toBe(KEY);
