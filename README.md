@@ -52,7 +52,7 @@ Creation and revisions use `@cf/openai/gpt-oss-120b` with Workers AI JSON Mode a
 
 Everything that becomes public (photo, text, custom address, social preview) first passes `MODERATION_MODEL`. Only an explicit approval publishes; an error asks the person to try again.
 
-Daily limits live in `wrangler.jsonc`: `DAILY_CREATE_LIMIT` per visitor, `DAILY_AI_LIMIT` and `DAILY_MODERATION_LIMIT` for the whole site. A card with its social preview uses two moderation checks. Setting a site-wide limit to `"0"` turns that model off.
+Daily limits live in `wrangler.jsonc`: `DAILY_CREATE_LIMIT` per visitor, `DAILY_AI_LIMIT` and `DAILY_MODERATION_LIMIT` for the whole site. A card with its social preview uses two moderation checks. Edits and previews stop at 80% of the moderation budget, so the rest is kept for new cards. A creation that fails on our side is not charged to the visitor, up to twice the limit in attempts. Setting a site-wide limit to `"0"` turns that model off.
 
 ## Run locally
 
@@ -152,7 +152,7 @@ Add an external MCP connection:
 
 Available tools:
 
-- `create_card` — accepts a public HTTPS image URL, prompt, recovery password, and the person's 18+ confirmation (`consent: true`).
+- `create_card` — accepts a public HTTPS URL of a JPG image, prompt, recovery password, and the person's 18+ confirmation (`consent: true`).
 - `revise_card` — applies one of two available revisions.
 - `update_card` — saves direct text and design changes without consuming a revision.
 - `get_card`
@@ -204,7 +204,7 @@ Reuse Concierge’s Meta HMAC verification, immediate webhook acknowledgement, Q
 
 - No model-authored HTML, CSS, JavaScript, Markdown HTML, or URL fields.
 - All user text is escaped before rendering.
-- Uploaded image type is checked by signature, not only the MIME header.
+- Photos are published as JPEG only, checked by their bytes on the site and over MCP. The site converts PNG and WebP in the browser.
 - MCP secrets fail closed and are compared without early exit.
 - Remote MCP image downloads allow only public HTTPS hosts and are bounded to 8 MB while streaming.
 - Every promise is awaited or passed to the Worker execution context.

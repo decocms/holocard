@@ -1,6 +1,7 @@
 /**
  * Counts one use and says whether it still fits. A single atomic upsert, so
- * concurrent requests cannot slip past the cap. Call it BEFORE the paid work.
+ * concurrent requests cannot slip past the cap. Refused uses are not counted.
+ * Call it BEFORE the paid work.
  */
 export async function consumeLimit(
   env: Env,
@@ -12,12 +13,21 @@ export async function consumeLimit(
     `INSERT INTO usage_limits (identity_hash, window_start, count)
      VALUES (?, ?, 1)
      ON CONFLICT(identity_hash, window_start)
-     DO UPDATE SET count = count + 1
+     DO UPDATE SET count = count + 1 WHERE count < ?
      RETURNING count`,
   )
-    .bind(key, new Date().toISOString().slice(0, window === "day" ? 10 : 13))
+    .bind(key, new Date().toISOString().slice(0, window === "day" ? 10 : 13), max)
     .first<{ count: number }>();
-  return (row?.count ?? max + 1) <= max;
+  return row !== null && row.count <= max;
+}
+
+/** Gives back one use counted today. */
+export async function refundLimit(env: Env, key: string): Promise<void> {
+  await env.DB.prepare(
+    "UPDATE usage_limits SET count = count - 1 WHERE identity_hash = ? AND window_start = ? AND count > 0",
+  )
+    .bind(key, new Date().toISOString().slice(0, 10))
+    .run();
 }
 
 /** The visitor's address for rate limiting: IPv6 is grouped by /64, one per home or phone. */

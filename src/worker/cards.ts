@@ -3,7 +3,7 @@ import { renderCardDocument, slugify } from "@/core/card";
 import { type CardManifest, CardManifestSchema, type PublicCard, type StoredCard } from "@/core/types";
 import { createManifest, moderate, type PublishedContent, reviseManifest } from "./ai";
 import { hashPassword, passwordMatches, randomToken, sha256, tokenMatches } from "./auth";
-import { clientAddress, consumeLimit } from "./limits";
+import { clientAddress, consumeLimit, refundLimit } from "./limits";
 
 // Short at the edge: a purge only reaches one data center, so this is how long a
 // deleted card can outlive its deletion elsewhere.
@@ -36,12 +36,25 @@ export class HttpError extends Error {
   }
 }
 
-export async function consumeCreateLimit(env: Env, request: Request): Promise<void> {
+/**
+ * Runs one creation against the visitor's daily limit. A failure on our side gives
+ * the use back; a separate cap on attempts keeps the retries bounded.
+ */
+export async function withCreateLimit<T>(env: Env, request: Request, create: () => Promise<T>): Promise<T> {
   const limit = Number.parseInt(env.DAILY_CREATE_LIMIT, 10) || 20;
   const key = await sha256(`${env.RATE_LIMIT_SALT ?? "holocard-local"}:${clientAddress(request)}`);
-  if (await consumeLimit(env, key, limit)) return;
-  await track(env, "limit_hit", { dims: { limit: "create" } });
-  throw new HttpError(429, `Limite diário de ${limit} cartões atingido. Tente amanhã.`);
+  const allowed =
+    (await consumeLimit(env, `attempt:${key}`, limit * 2)) && (await consumeLimit(env, key, limit));
+  if (!allowed) {
+    await track(env, "limit_hit", { dims: { limit: "create" } });
+    throw new HttpError(429, `Limite diário de ${limit} cartões atingido. Tente amanhã.`);
+  }
+  try {
+    return await create();
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.status >= 500) await refundLimit(env, key);
+    throw error;
+  }
 }
 
 export async function consumeUnlockLimit(env: Env, request: Request, slug: string): Promise<void> {
@@ -58,7 +71,7 @@ export async function consumeEditLimit(env: Env, request: Request): Promise<void
   const key = await sha256(
     `${env.RATE_LIMIT_SALT ?? "holocard-local"}:edit:${clientAddress(request)}`,
   );
-  if (await consumeLimit(env, key, 200)) return;
+  if (await consumeLimit(env, key, 60)) return;
   await track(env, "limit_hit", { dims: { limit: "edit" } });
   throw new HttpError(429, "Você já fez muitas mudanças hoje. Tente de novo amanhã.");
 }
@@ -69,7 +82,8 @@ async function requireSafeContent(
   stage: "create" | "revise" | "update" | "slug" | "social",
   content: PublishedContent,
 ): Promise<void> {
-  const verdict = await moderate(env, content);
+  // Edits stop at 80% of the daily checks: the rest is kept for new cards.
+  const verdict = await moderate(env, content, stage === "create" ? 1 : 0.8);
   if (verdict === "approved") return;
   if (verdict === "capped") {
     await track(env, "limit_hit", { dims: { limit: "moderation" } });
@@ -96,6 +110,14 @@ function publishedText({ occasion, title, message, signature }: CardManifest): s
   return [occasion, title, message, signature].filter(Boolean).join("\n");
 }
 
+/** Looks at the bytes: names and content-type headers are only claims. */
+export function requireJpeg(bytes: ArrayBuffer): void {
+  const [first, second, third] = new Uint8Array(bytes.slice(0, 3));
+  if (first !== 0xff || second !== 0xd8 || third !== 0xff) {
+    throw new HttpError(400, "Envie a foto em JPG.");
+  }
+}
+
 export async function createCard(
   env: Env,
   input: {
@@ -104,8 +126,8 @@ export async function createCard(
     password: string;
     /** The person said they are an adult and may publish this photo. */
     consent: boolean;
+    /** JPEG only: other formats can carry frames the photo check never sees. */
     photo: ArrayBuffer;
-    contentType: "image/jpeg" | "image/png" | "image/webp";
     origin: string;
     /** Where the creation started, for the funnel. */
     from?: string;
@@ -116,10 +138,11 @@ export async function createCard(
   if (!input.consent) {
     throw new HttpError(400, "Confirme que você é maior de 18 e pode publicar esta foto.");
   }
+  requireJpeg(input.photo);
   const manifest = await createManifest(env, input.prompt, input.signature, input.christmas);
   await requireSafeContent(env, "create", {
     text: publishedText(manifest),
-    image: { bytes: input.photo, contentType: input.contentType },
+    image: input.photo,
   });
   const id = crypto.randomUUID();
   const editToken = randomToken();
@@ -127,12 +150,12 @@ export async function createCard(
   const passwordRecord = await hashPassword(input.password);
   // The random ending keeps a family card from being found by guessing "feliz-natal".
   const slug = `${slugify(manifest.title)}-${crypto.randomUUID().slice(0, 8)}`;
-  const photoKey = `cards/${id}/photo.${extensionFor(input.contentType)}`;
+  const photoKey = `cards/${id}/photo.jpg`;
   const now = new Date().toISOString();
 
   await env.CARDS.put(photoKey, input.photo, {
     httpMetadata: {
-      contentType: input.contentType,
+      contentType: "image/jpeg",
       cacheControl: "public, max-age=31536000, immutable",
     },
     customMetadata: { cardId: id, kind: "photo" },
@@ -184,7 +207,7 @@ export async function setSocialImage(
     ? await getCardRowById(env, id)
     : await requireEditableCard(env, id, editToken);
   if (!row) throw new HttpError(404, "Cartão não encontrado.");
-  await requireSafeContent(env, "social", { image: { bytes: image, contentType: "image/jpeg" } });
+  await requireSafeContent(env, "social", { image });
   const socialKey = `cards/${id}/social.jpg`;
   await env.CARDS.put(socialKey, image, {
     httpMetadata: {
@@ -578,10 +601,4 @@ async function canEditCard(env: Env, row: CardRow, editToken: string | null): Pr
 async function purgeCardCache(origin: string, slug: string): Promise<void> {
   const cache = await caches.open(CARD_CACHE_NAME);
   await cache.delete(new Request(`${origin}/${slug}`));
-}
-
-function extensionFor(contentType: string): string {
-  if (contentType === "image/png") return "png";
-  if (contentType === "image/webp") return "webp";
-  return "jpg";
 }

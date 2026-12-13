@@ -38,7 +38,7 @@ const tools: ToolDefinition[] = [
       "Create and publish a personalized holographic card from an HTTPS image URL and a rough message.",
     inputSchema: objectSchema(
       {
-        imageUrl: { type: "string", description: "Public HTTPS URL for a JPG, PNG, or WebP image." },
+        imageUrl: { type: "string", description: "Public HTTPS URL for a JPG image. PNG and WebP are refused." },
         prompt: {
           type: "string",
           minLength: 8,
@@ -70,14 +70,13 @@ const tools: ToolDefinition[] = [
       const signature =
         typeof input.signature === "string" ? input.signature.trim().slice(0, 60) : "";
       const password = requiredPassword(input.password);
-      const image = await downloadImage(imageUrl);
+      const photo = await downloadImage(imageUrl);
       return createCard(env, {
         prompt,
         signature,
         password,
         consent: input.consent === true,
-        photo: image.bytes,
-        contentType: image.contentType,
+        photo,
         origin: resolveOrigin(request, env),
         from: "mcp",
       });
@@ -323,30 +322,19 @@ function requiredPassword(value: unknown): string {
   return password;
 }
 
-async function downloadImage(urlValue: string): Promise<{
-  bytes: ArrayBuffer;
-  contentType: "image/jpeg" | "image/png" | "image/webp";
-}> {
+async function downloadImage(urlValue: string): Promise<ArrayBuffer> {
   const url = new URL(urlValue);
   if (url.protocol !== "https:" || isPrivateHost(url.hostname)) {
     throw new Error("imageUrl must be a public HTTPS URL");
   }
   const response = await fetch(url, {
-    headers: { accept: "image/jpeg,image/png,image/webp" },
+    headers: { accept: "image/jpeg" },
     redirect: "follow",
   });
   if (!response.ok || !response.body) throw new Error(`Could not download image (${response.status})`);
-  const contentType = response.headers.get("content-type")?.split(";")[0];
-  if (!["image/jpeg", "image/png", "image/webp"].includes(contentType ?? "")) {
-    throw new Error("imageUrl must return JPG, PNG, or WebP");
-  }
   const declaredSize = Number(response.headers.get("content-length") ?? 0);
   if (declaredSize > 8 * 1024 * 1024) throw new Error("Image must be 8 MB or smaller");
-  const bytes = await readBounded(response.body, 8 * 1024 * 1024);
-  return {
-    bytes,
-    contentType: contentType as "image/jpeg" | "image/png" | "image/webp",
-  };
+  return readBounded(response.body, 8 * 1024 * 1024);
 }
 
 async function readBounded(stream: ReadableStream<Uint8Array>, limit: number): Promise<ArrayBuffer> {

@@ -4,7 +4,6 @@ import { requireMcpAuth } from "./auth";
 import {
   CARD_CACHE_CONTROL,
   CARD_CACHE_NAME,
-  consumeCreateLimit,
   consumeEditLimit,
   consumeUnlockLimit,
   createCard,
@@ -13,6 +12,7 @@ import {
   getMedia,
   getPublicCardById,
   HttpError,
+  requireJpeg,
   resolveOrigin,
   reviseCard,
   setSocialImage,
@@ -20,6 +20,7 @@ import {
   updateCardManifest,
   updateCardPassword,
   updateCardSlug,
+  withCreateLimit,
 } from "./cards";
 import { clientAddress } from "./limits";
 import { handleMcp } from "./mcp";
@@ -58,21 +59,19 @@ app.post("/api/cards", async (context) => {
   }
   if (photo.size > 8 * 1024 * 1024) throw new HttpError(413, "A foto deve ter no máximo 8 MB.");
   const bytes = await photo.arrayBuffer();
-  const contentType = validateImage(bytes, photo.type);
-  // The site always converts to JPEG. Other formats can carry frames the photo check never sees.
-  if (contentType !== "image/jpeg") throw new HttpError(400, "Envie a foto em JPG.");
-  await consumeCreateLimit(context.env, context.req.raw);
-  const card = await createCard(context.env, {
-    prompt: prompt.trim(),
-    signature: typeof signature === "string" ? signature.trim() : "",
-    password,
-    consent: form.get("consent") === "yes",
-    photo: bytes,
-    contentType,
-    origin: resolveOrigin(context.req.raw, context.env),
-    from: eventSource(form.get("from")),
-    christmas: form.get("theme") === "natal",
-  });
+  requireJpeg(bytes);
+  const card = await withCreateLimit(context.env, context.req.raw, () =>
+    createCard(context.env, {
+      prompt: prompt.trim(),
+      signature: typeof signature === "string" ? signature.trim() : "",
+      password,
+      consent: form.get("consent") === "yes",
+      photo: bytes,
+      origin: resolveOrigin(context.req.raw, context.env),
+      from: eventSource(form.get("from")),
+      christmas: form.get("theme") === "natal",
+    }),
+  );
   return noStoreJson({ card }, 201);
 });
 
@@ -113,7 +112,7 @@ app.put("/api/cards/:id/social", async (context) => {
   if (bytes.byteLength > 2 * 1024 * 1024) {
     throw new HttpError(413, "A prévia deve ter no máximo 2 MB.");
   }
-  validateImage(bytes, contentType);
+  requireJpeg(bytes);
   const editToken = context.req.header("x-edit-token");
   if (!editToken) throw new HttpError(401, "Chave de edição ausente.");
   await consumeEditLimit(context.env, context.req.raw);
@@ -389,27 +388,6 @@ function reportHtml(html: string, status = 200): Response {
       "x-robots-tag": "noindex",
     },
   });
-}
-
-function validateImage(
-  bytes: ArrayBuffer,
-  claimedType: string,
-): "image/jpeg" | "image/png" | "image/webp" {
-  const value = new Uint8Array(bytes.slice(0, 12));
-  const jpeg = value[0] === 0xff && value[1] === 0xd8 && value[2] === 0xff;
-  const png =
-    value[0] === 0x89 &&
-    value[1] === 0x50 &&
-    value[2] === 0x4e &&
-    value[3] === 0x47;
-  const webp =
-    String.fromCharCode(...value.slice(0, 4)) === "RIFF" &&
-    String.fromCharCode(...value.slice(8, 12)) === "WEBP";
-  const detected = jpeg ? "image/jpeg" : png ? "image/png" : webp ? "image/webp" : null;
-  if (!detected || (claimedType && claimedType !== detected)) {
-    throw new HttpError(400, "A foto deve ser um JPG, PNG ou WebP válido.");
-  }
-  return detected;
 }
 
 function cardContentSecurityPolicy(): string {

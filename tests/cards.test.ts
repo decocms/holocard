@@ -14,7 +14,6 @@ const input = {
   password: "senha-de-teste",
   consent: true,
   photo: PHOTO,
-  contentType: "image/jpeg" as const,
   origin: "https://holocard.test",
 };
 

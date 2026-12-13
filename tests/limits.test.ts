@@ -31,7 +31,6 @@ describe("daily caps", () => {
       password: "senha-de-teste",
       consent: true,
       photo: PHOTO,
-      contentType: "image/jpeg" as const,
       origin: "https://holocard.test",
     };
     expect((await createCard(env, input)).manifest.title).toBe("Texto da IA");
