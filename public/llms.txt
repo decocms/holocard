@@ -22,12 +22,12 @@ When in doubt, use A. Talk to your human in their own language; the words on the
 
 ## Themes
 
-- `natal`: Christmas. Red page, gold frame. Title "Feliz Natal!"
-- `ano-novo`: New Year. Dark blue page, gold frame. Title "Feliz ano novo!"
-- `aniversario`: birthday. Purple page, confetti. Title "Feliz aniversário!"
-- `amor`: love, for a partner or someone very close. Pink page. Title "Eu amo você"
-- `obrigado`: thank you. Green page, copper frame. Title "Valeu por tudo!"
-- `amizade`: friendship. Blue page, silver frame. Title "Que sorte ter você!"
+- `natal`: Christmas. Green page, coral and pink tiles. Title "Feliz Natal!"
+- `ano-novo`: New Year. Dark blue page, yellow and light blue tiles. Title "Feliz ano novo!"
+- `aniversario`: birthday. Purple page, orange and lilac tiles. Title "Feliz aniversário!"
+- `amor`: love, for a partner or someone very close. Wine red page, pink tiles. Title "Eu amo você"
+- `obrigado`: thank you. Olive green page, orange and yellow tiles. Title "Valeu por tudo!"
+- `amizade`: friendship. Petrol blue page, orange and aqua tiles. Title "Que sorte ter você!"
 
 ## A. Preview link (default)
 

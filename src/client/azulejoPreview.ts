@@ -41,7 +41,7 @@ export async function drawAzulejoPreview(
   };
 
   // Foil first: the drawing over it has the holes.
-  const foil = context.createLinearGradient(0, 0, 1200, 630);
+  const foil = context.createLinearGradient(600, 0, 1200, 630);
   ["#ff9cc4", "#ffd08a", "#f2f08a", "#8ef0bd", "#8fdcff", "#b3a6ff", "#ff9be0", "#ffd590", "#8ff0c8"].forEach(
     (color, index, all) => foil.addColorStop(index / (all.length - 1), color),
   );

@@ -1,3 +1,4 @@
+import { azulejoColors, FONT_STACK, fontFaces } from "@/core/azulejo";
 import { escapeHtml } from "@/core/card";
 import type { PublicCard } from "@/core/types";
 import { sha256 } from "./auth";
@@ -80,24 +81,28 @@ export function reportPage(card: PublicCard, state: { sent?: boolean; error?: st
 
 /** The shell of the small server-rendered pages. `body` is trusted markup. */
 export function plainPage(title: string, body: string): string {
+  const colors = azulejoColors({ accent: "natal", customColor: "#000000" });
   return `<!doctype html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>${title} · Holocard</title>
+  <meta name="theme-color" content="${colors.deep}" />
   <style>
-  body{max-width:560px;margin:0 auto;padding:32px 20px;color:oklch(.19 .025 345);background:white;font:1.05rem/1.5 ui-sans-serif,system-ui,sans-serif}
-  h1{font-size:2rem;line-height:1.05;letter-spacing:-.03em}
-  h2{margin-top:32px;font-size:1.25rem;line-height:1.2}
+  ${fontFaces()}
+  html{background:white;border-top:14px solid ${colors.deep}}
+  body{max-width:560px;margin:0 auto;padding:32px 20px;color:${colors.dark};font:1.05rem/1.5 ${FONT_STACK}}
+  h1{font-size:2.1rem;font-weight:850;font-stretch:115%;line-height:1.02;letter-spacing:-.045em}
+  h2{margin-top:32px;font-size:1.25rem;font-weight:800;line-height:1.2;letter-spacing:-.02em}
   strong{overflow-wrap:anywhere}
   fieldset{display:grid;gap:4px;margin:24px 0;padding:0;border:0}
   legend{margin-bottom:8px;font-weight:700}
   label{display:flex;gap:12px;align-items:center;min-height:44px}
-  input{flex:none;width:22px;height:22px;accent-color:oklch(.49 .19 353)}
-  button{padding:15px 20px;border:0;border-radius:14px;color:white;background:oklch(.49 .19 353);font:inherit;font-weight:700;cursor:pointer}
+  input{flex:none;width:22px;height:22px;accent-color:${colors.deep}}
+  button{padding:15px 20px;border:0;color:white;background:${colors.deep};font:inherit;font-weight:700;cursor:pointer}
   a{color:inherit}
-  :focus-visible{outline:3px solid oklch(.79 .13 196);outline-offset:3px}
+  :focus-visible{outline:3px solid ${colors.dark};outline-offset:3px}
   .error{color:oklch(.48 .19 28);font-weight:700}
   </style>
 </head>
