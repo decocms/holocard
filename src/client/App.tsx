@@ -301,11 +301,12 @@ export default function App() {
     if (!nextLink || busy) return;
     const { link: next, duringCreation } = nextLink;
     setNextLink(null);
-    // A card just published, being paid, or that the browser could not save stays on screen.
+    // A card just published, being paid, that the browser could not save, or with something
+    // to tell its owner (a refused edit, a new Pix key) stays on screen.
     // The note under it says where the link went.
     const stay =
       duringCreation ||
-      (card !== null && (keysUnsaved || isPaying({ card, open: pixOpen, deadline: pixDeadline })));
+      (card !== null && (keysUnsaved || pixChanged || error || isPaying({ card, open: pixOpen, deadline: pixDeadline })));
     if (!card) {
       if (!duringCreation) setError(""); // a refused card still has to say why
     }
