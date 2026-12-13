@@ -4,7 +4,8 @@ import type { CardManifest } from "@/core/types";
 interface HoloCardProps {
   manifest: CardManifest;
   photoUrl: string;
-  productUrl?: string;
+  /** While set, tapping the card opens this file input instead of flipping it. */
+  photoInputId?: string;
   editable?: boolean;
   onFieldChange?: (
     field: "occasion" | "title" | "message" | "signature",
@@ -23,7 +24,7 @@ type OrientationConstructor = typeof DeviceOrientationEvent & {
 export function HoloCard({
   manifest,
   photoUrl,
-  productUrl = "/",
+  photoInputId,
   editable = false,
   onFieldChange,
   onPhotoPositionChange,
@@ -271,7 +272,7 @@ export function HoloCard({
       stateRef.current.moved = false;
       return;
     }
-    void requestOrientation();
+    if (!photoInputId) void requestOrientation();
   }
 
   function editableProps(
@@ -338,7 +339,7 @@ export function HoloCard({
       <label
         ref={cardRef}
         className="holo-card"
-        htmlFor={editable ? undefined : inputId}
+        htmlFor={editable ? undefined : (photoInputId ?? inputId)}
         data-template={manifest.template}
         data-accent={manifest.accent}
         data-frame={manifest.frame}
@@ -409,9 +410,9 @@ export function HoloCard({
         </span>
       </label>
       {paid ? null : (
-        <a className="holo-chip" href={productUrl} aria-label="Abrir a página do Holocard">
+        <span className="holo-chip" aria-hidden="true">
           holocard ✦
-        </a>
+        </span>
       )}
     </div>
   );

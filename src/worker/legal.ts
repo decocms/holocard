@@ -24,7 +24,7 @@ const PAGES: Record<LegalPath, (seller: string, contact: string) => string> = {
     `<h1>Termos de uso</h1>
   <p>O holocard transforma uma foto e uma mensagem em um cartão com link próprio. Ao fazer um cartão, você concorda com estes termos.</p>
   <h2>O que é grátis</h2>
-  <p>Fazer, editar, mandar e apagar cartões, com todos os modelos, o visual de Natal e o endereço que você escolher. O cartão grátis leva o selo “holocard ✦”.</p>
+  <p>Fazer, editar, mandar e apagar cartões, com todos os temas e modelos e o endereço que você escolher. O cartão grátis leva o selo “holocard ✦”.</p>
   <h2>O que é pago</h2>
   <p>Por ${PRICE}, uma vez só, um cartão fica sem o selo e ganha dois acabamentos: neve animada e moldura especial. O pagamento é por Pix e vale só para aquele cartão. Não é assinatura. Os extras entram quando o Pix é confirmado, quase sempre em segundos. As condições de devolução estão em <a href="/reembolso">Reembolso</a>.</p>
   <h2>O que você confirma</h2>
@@ -32,7 +32,11 @@ const PAGES: Record<LegalPath, (seller: string, contact: string) => string> = {
   <h2>O que não pode</h2>
   <p>Nudez, violência, ódio, ofensa, golpe, ou foto de alguém que não autorizou. Uma verificação automática barra parte disso antes de publicar. Todo cartão tem um link para denunciar, e um cartão que quebre estas regras pode ser apagado.</p>
   <h2>Seu cartão e sua senha</h2>
-  <p>A foto e o texto continuam sendo seus. Você autoriza o holocard a guardar e mostrar os dois para quem abrir o link. Guarde a senha: é com ela que você edita ou apaga o cartão em outro aparelho.</p>
+  <p>A foto e o texto continuam sendo seus. Você autoriza o holocard a guardar e mostrar os dois para quem abrir o link. A senha é opcional.</p>
+  <ul>
+    <li>Com o link e a senha, você edita ou apaga o cartão em qualquer aparelho.</li>
+    <li>Sem senha, isso só funciona no navegador em que o cartão foi feito. Se os dados desse navegador forem apagados, você perde o acesso.</li>
+  </ul>
   ${seller}
   ${LINKS}`,
   ),
@@ -44,7 +48,7 @@ const PAGES: Record<LegalPath, (seller: string, contact: string) => string> = {
   <h2>O que guardamos enquanto o cartão existir</h2>
   <ul>
     <li>A foto, a imagem de prévia, o texto que você escreveu, os pedidos de ajuste e as versões do cartão.</li>
-    <li>A senha e as chaves de edição, transformadas em código. Não guardamos a senha em texto.</li>
+    <li>As chaves de edição e a senha, se você criar uma, transformadas em código. Não guardamos a senha em texto.</li>
   </ul>
   <h2>O que guardamos por 90 dias</h2>
   <p>Dados de uso: a página aberta (no caso de um cartão, o endereço dele), a data, o país, a rede e a faixa do seu IP (não o IP completo), o navegador, de onde veio a visita e um código que muda todo dia, usado para contar visitantes. Entram aqui também o número do pedido e o valor de cada pagamento.</p>
@@ -54,15 +58,16 @@ const PAGES: Record<LegalPath, (seller: string, contact: string) => string> = {
     <li>Denúncias: o motivo, o endereço e o número do cartão. Não anotamos quem denunciou.</li>
     <li>Pedidos de Pix, pagos ou não: o número do pedido e do cartão, o código do Pix, o valor, a situação e as datas. Não guardamos seu nome, seu CPF nem dados do banco.</li>
   </ul>
-  <p>Seu navegador guarda o último cartão e uma chave para você continuar editando. Não usamos cookies de propaganda.</p>
+  <p>Seu navegador guarda os cartões que você fez ou abriu nele, com as chaves para continuar editando. Não usamos cookies de propaganda.</p>
   <h2>Quem mais recebe dados</h2>
   <ul>
-    <li>Cloudflare: hospeda o site e roda a IA que arruma o texto e confere a foto e o texto antes de publicar. Também mantém registros técnicos dos acessos e cópias de segurança do banco de dados, que se apagam sozinhos.</li>
+    <li>Cloudflare: hospeda o site e roda a IA que confere a foto e o texto antes de publicar e que reescreve o texto quando você pede. Também mantém registros técnicos dos acessos e cópias de segurança do banco de dados, que se apagam sozinhos.</li>
     <li>AbacatePay: processa o Pix e recebe os dados do pagamento, como nome e CPF de quem paga.</li>
   </ul>
   <h2>Como apagar</h2>
-  <p>Abra o cartão no editor e escolha “Apagar cartão e foto”. A foto, o texto, as versões e a senha saem do site na hora. O cartão ainda pode aparecer por até 5 minutos, quem já abriu pode ter uma cópia no aparelho, e o texto pode ficar até 30 dias nas cópias de segurança do banco de dados.</p>
+  <p>Abra o cartão em “Meus cartões”, toque em “Ajustar” e escolha “Apagar cartão e foto”. A foto, o texto, as versões e a senha saem do site na hora. O cartão ainda pode aparecer por até 5 minutos, quem já abriu pode ter uma cópia no aparelho, e o texto pode ficar até 30 dias nas cópias de segurança do banco de dados.</p>
   <p>Apagar o cartão não apaga os dados de uso, as denúncias, os códigos contra abuso nem os pedidos de Pix. Eles seguem os prazos acima.</p>
+  <p>Perdeu o acesso ao cartão? Escreva para o contato no fim desta página.</p>
   <p>Apareceu em um cartão sem autorizar? Use o link “Denunciar”, embaixo do cartão.</p>
   ${seller}
   ${LINKS}`,
