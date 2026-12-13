@@ -510,6 +510,10 @@ main {
   white-space: nowrap;
 }
 
+small {
+  font-size: 0.93rem;
+}
+
 .themes {
   position: relative;
   display: grid;
@@ -924,6 +928,7 @@ main {
 
 .photo-height-control {
   width: 100%;
+  min-height: 44px;
   accent-color: var(--deep);
 }
 
@@ -941,10 +946,11 @@ main {
 
 .photo-position-actions button {
   flex: none;
+  min-height: 44px;
   border: 0;
   background: transparent;
   color: var(--ink);
-  font-size: 0.82rem;
+  font-size: 0.93rem;
   font-weight: 750;
   cursor: pointer;
   text-decoration: underline;
@@ -1048,15 +1054,16 @@ main {
 
 .visual-option {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-columns: 34px minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
+  gap: 7px;
   min-height: 56px;
-  padding: 6px 10px 6px 6px;
+  padding: 6px;
   border: 1px solid var(--dark);
   border-radius: 0;
   color: var(--ink);
-  font-size: 0.88rem;
+  font-size: 0.93rem;
+  font-stretch: 80%;
   font-weight: 700;
   cursor: pointer;
   transition:
@@ -1184,7 +1191,7 @@ main {
 
 .frame-preview,
 .pattern-preview {
-  width: 44px;
+  width: 34px;
   height: 38px;
   border-radius: 0;
 }
@@ -1298,6 +1305,7 @@ main {
 }
 
 .publish-controls a {
+  padding-block: 11px;
   min-width: 0;
   overflow-wrap: anywhere;
   color: var(--ink);
@@ -1307,6 +1315,7 @@ main {
 .publish-controls button,
 .revision button {
   width: fit-content;
+  min-height: 44px;
   border: 0;
   border-radius: 0;
   padding: 10px 13px;
@@ -1413,6 +1422,7 @@ main {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-height: 44px;
   font-weight: 750;
   cursor: pointer;
   list-style: none;
@@ -1468,7 +1478,7 @@ main {
   border: 0;
   background: transparent;
   color: var(--error);
-  font-size: 0.88rem;
+  font-size: 0.93rem;
   font-weight: 720;
   cursor: pointer;
   text-decoration: underline;
