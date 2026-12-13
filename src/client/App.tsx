@@ -121,6 +121,7 @@ export default function App() {
   const [signature, setSignature] = useState("");
   const [caixinha, setCaixinha] = useState(NEW_CAIXINHA);
   const [newPix, setNewPix] = useState(NEW_PIX);
+  const [pixChanged, setPixChanged] = useState(false);
   const [consent, setConsent] = useState(false);
   const [existingUrl, setExistingUrl] = useState("");
   const [existingPassword, setExistingPassword] = useState("");
@@ -207,6 +208,18 @@ export default function App() {
     } else if (pixDeadline && pixDeadline > Date.now() + 90_000) requestPix();
   }, [price]);
 
+  // Back on this tab, the key may have been changed on another device.
+  const isCaixinha = Boolean(cardPix);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: one listener per card.
+  useEffect(() => {
+    if (!isCaixinha || !cardId) return;
+    const check = () => {
+      if (!document.hidden) refreshPaid(cardId).catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, [isCaixinha, cardId]);
+
   // Waits for the bank: every 5 seconds while the page is visible, until paid or expired.
   // biome-ignore lint/correctness/useExhaustiveDependencies: one timer per charge.
   useEffect(() => {
@@ -264,6 +277,7 @@ export default function App() {
     setRevisionPrompt("");
     setEditorPassword("");
     setNewPix(NEW_PIX);
+    setPixChanged(false);
     setCharge(null);
     setPixError("");
     setPixStarted(false);
@@ -271,6 +285,31 @@ export default function App() {
     setPixDeadline(undefined);
     setError("");
     setAnnouncement("");
+  }
+
+  /** The copy in this browser may be old, and an old Pix key on screen misleads: ask the server first. */
+  async function openSaved(item: CreatedCard) {
+    if (item.id === card?.id) return openDialogRef.current?.close();
+    if (!canLeaveCard()) return;
+    setBusy("open");
+    setOpenError("");
+    try {
+      const response = await fetch(`/api/cards/${item.id}`);
+      if (response.status === 404) {
+        forget(item.id);
+        throw new Error("Esse cartão já foi apagado.");
+      }
+      if (!response.ok) throw new Error("Não deu para abrir agora. Tente de novo.");
+      const opened = { ...item, ...((await readJson(response)).card as PublicCard) };
+      remember(opened);
+      showCard(opened);
+      openDialogRef.current?.close();
+    } catch (cause) {
+      const offline = cause instanceof TypeError;
+      setOpenError(cause instanceof Error && !offline ? cause.message : "Sem internet. Tente de novo.");
+    } finally {
+      setBusy(null);
+    }
   }
 
   function canLeaveCard() {
@@ -459,23 +498,18 @@ export default function App() {
     setIsDirty(true);
   }
 
-  /** The key is published with the rest of the card, after the person saves here. */
+  /** The only place that sends a Pix key. Every other save leaves the key of the server alone. */
   function changePix(event: React.FormEvent) {
     event.preventDefault();
     if (!card) return;
     const pix = readPixDraft(newPix);
     if (typeof pix === "string") return setError(pix);
     if (!newPix.name.trim()) return setError("Escreva o nome de quem recebe, como está no banco.");
-    draftManifestRef.current = {
-      ...(draftManifestRef.current ?? card.manifest),
-      pix: { key: pix.key, name: newPix.name.trim() },
-    };
-    setIsDirty(true);
-    void saveCard(true);
+    void saveCard({ key: pix.key, name: newPix.name.trim() });
   }
 
-  async function saveCard(force = false) {
-    if (!card || (!isDirty && !force)) return;
+  async function saveCard(pix?: CardManifest["pix"]) {
+    if (!card || (!isDirty && !pix)) return;
     const sent = draftManifestRef.current ?? card.manifest;
     draftManifestRef.current = sent;
     setBusy("save");
@@ -484,20 +518,26 @@ export default function App() {
       const response = await fetch(`/api/cards/${card.id}`, {
         method: "PUT",
         headers: { "content-type": "application/json", "x-edit-token": card.editToken },
-        body: JSON.stringify({ manifest: sent }),
+        body: JSON.stringify({ manifest: { ...sent, pix } }),
       });
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível salvar as mudanças.");
       const updated: CreatedCard = { ...card, ...(payload.card as PublicCard) };
+      if (pix) {
+        setNewPix(NEW_PIX);
+        setPixChanged(true);
+      }
       if (draftManifestRef.current === sent) {
         draftManifestRef.current = updated.manifest;
         setCard(updated);
         setIsDirty(false);
-        setNewPix(NEW_PIX);
         setAnnouncement("Mudanças salvas.");
       } else {
         // Edited while saving: keep what is on screen, still waiting to be saved.
-        setCard((current) => current && { ...updated, manifest: current.manifest });
+        setCard(
+          (current) =>
+            current && { ...updated, manifest: { ...current.manifest, pix: updated.manifest.pix } },
+        );
         setAnnouncement("Mudanças salvas. Falta salvar o que você escreveu depois.");
       }
       remember(updated);
@@ -532,7 +572,15 @@ export default function App() {
     }
     setCard((current) =>
       current?.id === id
-        ? { ...current, paid, manifest: paid ? current.manifest : { ...current.manifest, finishes: undefined } }
+        ? {
+            ...current,
+            paid,
+            manifest: {
+              ...current.manifest,
+              pix: published.manifest.pix,
+              ...(!paid && { finishes: undefined }),
+            },
+          }
         : current,
     );
     // Without a signature the link preview shows the seal in its place.
@@ -639,7 +687,9 @@ export default function App() {
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível mudar a URL.");
       const updated: CreatedCard = { ...card, ...(payload.card as PublicCard) };
-      setCard((current) => current && { ...updated, manifest: current.manifest });
+      setCard(
+        (current) => current && { ...updated, manifest: { ...current.manifest, pix: updated.manifest.pix } },
+      );
       remember(updated);
       setSlugDraft(updated.slug);
       setIsEditingSlug(false);
@@ -753,10 +803,7 @@ export default function App() {
                     <button
                       type="button"
                       disabled={busy !== null}
-                      onClick={() => {
-                        openDialogRef.current?.close();
-                        if (item.id !== card?.id && canLeaveCard()) showCard(item);
-                      }}
+                      onClick={() => openSaved(item)}
                     >
                       <img src={item.photoUrl} alt="" loading="lazy" />
                       <span>
@@ -1015,6 +1062,11 @@ export default function App() {
                     Pix do cartão, {PIX_KEY_LABELS[cardPix.kind]}: <strong>{formatPixKey(cardPix)}</strong>. Quem
                     recebe: <strong>{card.manifest.pix?.name}</strong>. Abra “Ver o cartão” e teste o Pix antes de
                     mandar.
+                  </p>
+                  <p className="pix-read" role="status">
+                    {pixChanged
+                      ? "Chave trocada. Quem abrir o link ainda pode ver a antiga por até 5 minutos. Espere um pouco antes de mandar."
+                      : null}
                   </p>
                   <details className="drawer">
                     <summary>Trocar a chave Pix</summary>
@@ -1275,7 +1327,11 @@ export default function App() {
                           Cancelar
                         </button>
                       </div>
-                      <small>Um endereço curto é mais fácil de adivinhar por quem não recebeu o link.</small>
+                      <small>
+                        {cardPix
+                          ? "O site põe letras e números sorteados no fim, para ninguém conseguir usar o endereço da sua caixinha."
+                          : "Um endereço curto é mais fácil de adivinhar por quem não recebeu o link."}
+                      </small>
                     </form>
                   ) : (
                     <div className="published-url-row">
@@ -1287,7 +1343,7 @@ export default function App() {
                         type="button"
                         aria-label="Editar URL"
                         onClick={() => {
-                          setSlugDraft(card.slug);
+                          setSlugDraft(cardPix ? card.slug.replace(/-[0-9a-f]{8}$/, "") : card.slug);
                           setIsEditingSlug(true);
                         }}
                       >
