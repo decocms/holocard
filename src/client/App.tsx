@@ -192,10 +192,6 @@ export default function App() {
       if (!published?.paid && !expired) return;
       clearInterval(timer);
       setCharge((current) => (current === charge ? null : current));
-      // Without a signature the link preview shows the seal in its place.
-      if (published?.paid && card && !published.manifest.signature) {
-        refreshSocialPreview({ ...published, editToken: card.editToken }).catch(() => undefined);
-      }
       if (!published?.paid) setPixError("Esse Pix venceu. Se você já pagou, espere um minuto e recarregue a página.");
     };
     const timer = setInterval(check, 5000);
@@ -440,6 +436,15 @@ export default function App() {
         ? { ...current, paid, manifest: paid ? current.manifest : { ...current.manifest, finishes: undefined } }
         : current,
     );
+    // Without a signature the link preview shows the seal in its place.
+    if (paid && card?.id === id && !card.paid && !published.manifest.signature) {
+      refreshSocialPreview({ ...published, editToken: card.editToken })
+        .then(() => {
+          const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as CreatedCard | null;
+          if (saved?.id === id) localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...saved, paid }));
+        })
+        .catch(() => undefined); // not saved as paid: the next visit tries again
+    }
     return published;
   }
 
