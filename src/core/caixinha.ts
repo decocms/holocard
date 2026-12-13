@@ -43,7 +43,7 @@ export function caixinhaManifest(words: {
     signature: "",
     photoHeight: 56,
     photoPositionX: 50,
-    photoPositionY: 35,
+    photoPositionY: 25,
     ...(words.pix && { pix: words.pix }),
   };
 }

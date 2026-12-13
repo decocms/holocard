@@ -329,7 +329,7 @@ export const AZULEJO_STYLES = String.raw`
  */
 export const AZULEJO_SCRIPT = String.raw`
 (() => {
-  // The most even split. A long title gets a third line.
+  // The most even split. A short title is one line, a long one gets a third.
   const lines = (text) => {
     const words = text.trim().split(/\s+/);
     const split = (from, count) => {
@@ -343,11 +343,14 @@ export const AZULEJO_SCRIPT = String.raw`
       }
       return best;
     };
-    return split(0, text.length > 30 ? 3 : 2);
+    return split(0, text.length > 30 ? 3 : text.length > 9 ? 2 : 1);
   };
   const scale = (card) => {
     if (card.offsetWidth) card.style.setProperty("--s", card.offsetWidth / 500);
   };
+  // Narrow letters have less room between them, so they are set less tight.
+  const look = (size, stretch) => "font-size:" + size + "em;font-stretch:" + stretch.toFixed(1) +
+    "%;letter-spacing:" + (Math.max(0, 100 - stretch) * .0008 - .05).toFixed(4) + "em";
   const fit = (card) => {
     const copy = card.querySelector(".azu-copy");
     const title = card.querySelector(".azu-title");
@@ -367,7 +370,7 @@ export const AZULEJO_SCRIPT = String.raw`
       set("--t", 1);
       // Widths at the ends and the middle of the width axis: between them it is a straight line.
       fitted = [...title.children].map((line) => ({ line, widths: [50, 100, 150].map((stretch) => {
-        line.style.cssText = "font-size:1em;font-stretch:" + stretch + "%";
+        line.style.cssText = look(1, stretch);
         return line.offsetWidth;
       }) }));
     }
@@ -384,7 +387,7 @@ export const AZULEJO_SCRIPT = String.raw`
         const width = kept < 100
           ? narrow + (normal - narrow) * (kept - 50) / 50
           : normal + (wide - normal) * (kept - 100) / 50;
-        line.style.cssText = "font-size:" + Math.min(1.55, target / width).toFixed(3) + "em;font-stretch:" + kept.toFixed(1) + "%";
+        line.style.cssText = look(Math.min(fitted.length > 1 ? 1.2 : 1.55, target / width).toFixed(3), kept);
       }
     };
     const parts = [...copy.children];

@@ -631,6 +631,11 @@ const AZULEJO_PAGE_STYLES = `
 `;
 
 const AZULEJO_CAIXINHA_STYLES = `
+  @media (min-width:860px) and (min-height:521px) and (scripting:enabled){
+    .page:has(.holo-reveal:not(.is-opening)){translate:228px 0}
+    .page{transition:translate 900ms cubic-bezier(.65,0,.35,1)}
+  }
+  @media (prefers-reduced-motion:reduce){.page{transition:none}}
   .pix-box{border-radius:0;color:var(--dark)}
   .pix-box h2{font-weight:850;letter-spacing:-.04em}
   .pix-copy{border-radius:0;background:var(--pop);font-weight:850;font-stretch:112%;letter-spacing:-.02em}

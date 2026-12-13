@@ -107,6 +107,6 @@ export function themedManifest(
     signature: words.signature?.trim() ?? "",
     photoHeight: 56,
     photoPositionX: 50,
-    photoPositionY: 35, // in a tall photo, faces are above the middle
+    photoPositionY: 25, // in a tall photo, faces are above the middle
   };
 }
