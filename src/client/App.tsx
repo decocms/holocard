@@ -14,8 +14,7 @@ import { whatsappUrl } from "@/core/card";
 import { CARD_THEMES, type CardTheme, themedManifest } from "@/core/themes";
 import { HoloCard } from "./HoloCard";
 
-const SAMPLE_PHOTO =
-  "https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=1000&q=85";
+const SAMPLE_PHOTO = "/exemplo.jpg";
 
 const THEMES = Object.entries(CARD_THEMES) as Array<[CardTheme, (typeof CARD_THEMES)[CardTheme]]>;
 

@@ -4,3 +4,7 @@ by Simon Goellner at https://poke-holo.simey.me/.
 This repository contains an original, gradient-only implementation. It does
 not copy Pokémon artwork, branding, card frames, texture assets, or the
 GPL-licensed source files from pokemon-cards-css.
+
+public/exemplo.jpg is a resized photo from Unsplash
+(https://images.unsplash.com/photo-1529156069898-49953e39b3ac), under the
+Unsplash License (https://unsplash.com/license). It is not covered by MIT.
