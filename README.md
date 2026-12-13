@@ -171,10 +171,10 @@ MCP authentication fails closed when `MCP_AUTH_TOKEN` is missing. Query-string t
 
 ## WhatsApp
 
-Optional and off by default. [Tyxter](https://tyxter.com) is only the channel (number, webhook, sending); the conversation is fixed code in `src/worker/whatsapp.ts`, with no model answering people. The person sends a photo with a caption, taps the button to confirm, and gets the link. `APAGAR` deletes their latest card.
+Optional and off by default. [Tyxter](https://tyxter.com) is only the channel (number, webhook, sending); the conversation is fixed code in `src/worker/whatsapp.ts`, with no model answering people. The person sends a photo with a caption, taps the button to confirm, and gets the link. `APAGAR` drops a photo still waiting or being made; if there is none, it deletes their latest card.
 
 1. Run `bun run db:remote` (migration `0008`).
-2. In Tyxter, create an API key with `messages:read`, `messages:send` and `messages:write`, and register `https://<your-domain>/api/whatsapp` for `message.received`.
+2. In Tyxter, create an API key with `messages:read`, `messages:send` and `messages:write`, and register `https://<your-domain>/api/whatsapp` for `message.received` and `message.failed` (a card whose link never arrived is deleted).
 3. Set the three secrets. Without all of them the route answers 404.
 
 ```bash
@@ -185,7 +185,9 @@ wrangler secret put WHATSAPP_HASH_SECRET
 
 `WHATSAPP_DAILY_CARDS` is per sender and `WHATSAPP_DAILY_REPLIES` is for everyone together; past the second, the bot goes silent. `"0"` stops it. Keep `WHATSAPP_HASH_SECRET` stable: changing it breaks `APAGAR` for older cards.
 
-The database keeps a keyed hash of the sender, never the number. The caption is read from Tyxter again when the person confirms, and the photo is deleted there after that. Photos nobody confirmed, and message texts, follow the retention you set in Tyxter.
+Tyxter reserves the words `cancel`, `cancelar`, `parar`, `sair`, `stop` and `unsubscribe`: whoever sends one alone stops getting any reply until you opt them back in there. Do not use them as instructions in the bot's texts or next to the number.
+
+The database keeps a keyed hash of the sender, never the number. While waiting for the confirmation it does not keep the caption, which is read from Tyxter again at the tap. Once there is a card, the caption is stored with it, like a request made on the site, until the card is deleted. The photo is deleted from Tyxter after the tap. Photos nobody confirmed, and message texts, follow the retention you set in Tyxter.
 
 ## Data and privacy
 

@@ -3,6 +3,8 @@ import { createHmac } from "node:crypto";
 import { createEnv, events, PHOTO } from "./harness";
 
 const { default: worker } = await import("../src/worker/index");
+const { deleteCard } = await import("../src/worker/cards");
+const { OPT_OUT, TEXTS } = await import("../src/worker/whatsapp");
 
 const SECRET = "webhook-secret";
 const ANA = "+5511999990001";
@@ -18,15 +20,22 @@ function setup(ai: Parameters<typeof createEnv>[0] = {}) {
     TYXTER_WEBHOOK_SECRET: SECRET,
     WHATSAPP_HASH_SECRET: "hash-secret",
   });
-  const calls: Array<{ method: string; url: string; key: string | null; redirect?: string }> = [];
+  const calls: Array<{ method: string; url: string; key: string | null; redirect?: string; idempotency: string | null }> = [];
   // biome-ignore lint/suspicious/noExplicitAny: each reply has its own shape.
   const sent: any[] = [];
   const stored = new Map<string, unknown>();
-  const tyxter = { downloadUrl: `${API}/v1/media/blobs/token`, photo: () => new Response(PHOTO), refuse: false };
+  const tyxter = { downloadUrl: `${API}/v1/media/blobs/token`, photo: () => new Response(PHOTO), refuse: false, hang: "" };
+  // Runs at each request: for things that happen while a card is being made, or failures.
+  const hook: { on?: (method: string, url: string) => Promise<Response | void> } = {};
   globalThis.fetch = (async (input: string | URL, init: RequestInit = {}) => {
     const url = String(input);
     const method = init.method ?? "GET";
-    calls.push({ method, url, key: new Headers(init.headers).get("authorization"), redirect: init.redirect });
+    calls.push({ method, url, key: new Headers(init.headers).get("authorization"), redirect: init.redirect, idempotency: new Headers(init.headers).get("idempotency-key") });
+    if (tyxter.hang && url.includes(tyxter.hang)) {
+      await new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(init.signal?.reason)));
+    }
+    const special = await hook.on?.(method, url);
+    if (special) return special;
     if (method === "POST" && url === `${API}/v1/messages`) {
       if (tyxter.refuse) return Response.json({ error: { code: "contact_opted_out" } }, { status: 400 });
       sent.push(JSON.parse(String(init.body)));
@@ -89,7 +98,7 @@ function setup(ai: Parameters<typeof createEnv>[0] = {}) {
   }
   const cards = () => app.db.query("SELECT id, slug FROM cards ORDER BY created_at").all() as Array<{ id: string; slug: string }>;
   const steps = () => events(app.db, "whatsapp").map(({ dims }) => JSON.parse(dims ?? "{}").step);
-  return { ...app, tyxter, calls, sent, post, envelope, photo, tap, say, textOf, button, receive, makeCard, cards, steps };
+  return { ...app, hook, tyxter, calls, sent, post, envelope, photo, tap, say, textOf, button, receive, makeCard, cards, steps };
 }
 
 const realFetch = globalThis.fetch;
@@ -207,6 +216,7 @@ describe("creating a card", () => {
     const { id } = app.button();
     await Promise.all([app.receive(ANA, app.tap(id)), app.receive(ANA, app.tap(id))]);
     expect(app.cards()).toHaveLength(1);
+    expect(app.aiCalls).toHaveLength(2); // one text and one check: nothing paid twice
   });
 
   test("only the sender of the photo can confirm, and only for an hour", async () => {
@@ -304,11 +314,78 @@ describe("creating a card", () => {
     expect(app.cards()).toEqual([]);
   });
 
-  test("a photo above the size cap is refused", async () => {
+  test("a photo above the size cap stops while it is downloading", async () => {
     const app = setup();
-    app.tyxter.photo = () => new Response(new Uint8Array(8 * 1024 * 1024 + 1));
+    const chunk = 1024 * 1024;
+    let served = 0;
+    let cancelled = false;
+    app.tyxter.photo = () =>
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            const bytes = new Uint8Array(chunk);
+            if (served === 0) bytes.set(new Uint8Array(PHOTO)); // a real JPEG start
+            served += chunk;
+            controller.enqueue(bytes);
+            if (served === 50 * chunk) controller.close();
+          },
+          cancel() {
+            cancelled = true;
+          },
+        }),
+      );
     await app.makeCard();
     expect(app.cards()).toEqual([]);
+    expect(app.aiCalls).toEqual([]);
+    expect(cancelled).toBe(true);
+    expect(served).toBeLessThanOrEqual(11 * chunk);
+  });
+
+  test("gives up on a Tyxter that does not answer", async () => {
+    const real = AbortSignal.timeout;
+    const waits: number[] = [];
+    AbortSignal.timeout = (ms) => {
+      waits.push(ms);
+      return real.call(AbortSignal, 5);
+    };
+    try {
+      for (const hang of ["/v1/messages/", "/download-url", "/blobs/"]) {
+        const app = setup();
+        app.tyxter.hang = hang;
+        await app.makeCard();
+        expect(app.textOf()).toContain("Nada foi publicado");
+        expect(app.cards()).toEqual([]);
+      }
+    } finally {
+      AbortSignal.timeout = real;
+    }
+    expect(Math.max(...waits)).toBeLessThanOrEqual(5_000);
+  });
+
+  test("accepts captions from 8 to 800 letters", async () => {
+    for (const [size, accepted] of [[7, false], [8, true], [800, true], [801, false]] as const) {
+      const app = setup();
+      await app.receive(ANA, app.photo({ caption: "a".repeat(size) }));
+      expect(app.textOf().includes("Sou maior de 18")).toBe(accepted);
+    }
+  });
+
+  test("the sender is kept as a hash that needs the secret", async () => {
+    const app = setup();
+    await app.receive(ANA, app.photo());
+    const expected = createHmac("sha256", "hash-secret").update(ANA).digest("hex");
+    expect(app.db.query("SELECT sender_hash FROM whatsapp_pending").get()).toEqual({ sender_hash: expected });
+  });
+
+  test("an album without captions gets one explanation, and none when one photo has it", async () => {
+    const app = setup();
+    await Promise.all(Array.from({ length: 30 }, () => app.receive(ANA, app.photo({ caption: null }))));
+    expect(app.sent).toHaveLength(1);
+    expect(app.db.query("SELECT count FROM usage_limits WHERE identity_hash LIKE 'wa:reply:%'").get()).toEqual({ count: 1 });
+    await app.receive(BIA, app.photo());
+    for (let index = 0; index < 5; index++) await app.receive(BIA, app.photo({ caption: null }));
+    expect(app.sent).toHaveLength(2);
+    expect(app.textOf()).toContain("Sou maior de 18");
   });
 
   test("a card whose link could not be delivered does not stay public", async () => {
@@ -319,6 +396,7 @@ describe("creating a card", () => {
     await app.receive(ANA, app.tap(id));
     expect(app.cards()).toEqual([]);
     expect(app.objects.size).toBe(0);
+    expect(app.db.query("SELECT count FROM usage_limits WHERE identity_hash LIKE 'wa:card:%'").get()).toEqual({ count: 0 });
     expect(app.calls.filter(({ method, url }) => method === "POST" && url.endsWith("/messages"))).toHaveLength(2);
   });
 
@@ -327,6 +405,99 @@ describe("creating a card", () => {
     await app.post(app.envelope("", app.photo(), { whatsapp_user_id: "BR.123" }));
     expect(app.sent[0].recipient).toEqual({ type: "whatsapp_user_id", id: "BR.123" });
     expect(app.textOf()).toContain("https://holocard.test");
+  });
+});
+
+describe("failures in the middle", () => {
+  const breakOnce = (app: ReturnType<typeof setup>, sql: string) => {
+    const prepare = app.env.DB.prepare.bind(app.env.DB);
+    let broken = false;
+    app.env.DB.prepare = ((query: string) => {
+      if (!broken && query.includes(sql)) {
+        broken = true;
+        throw new Error("D1 is down");
+      }
+      return prepare(query);
+    }) as typeof prepare;
+  };
+
+  test("a database error before the claim is delivered again, without losing count", async () => {
+    for (const sql of ["INTO usage_limits", "INTO whatsapp_messages"]) {
+      const app = setup();
+      const body = app.envelope(ANA, app.photo({ caption: null }));
+      breakOnce(app, sql);
+      expect((await app.post(body)).status).toBe(500);
+      expect((await app.post(body)).status).toBe(200);
+      expect(app.sent).toHaveLength(1);
+      expect(app.db.query("SELECT count FROM usage_limits WHERE identity_hash = 'wa:total'").get()).toEqual({ count: 1 });
+    }
+  });
+
+  test("a database error after the claim tells the person and makes no card", async () => {
+    const app = setup();
+    breakOnce(app, "INTO whatsapp_pending");
+    await app.receive(ANA, app.photo());
+    expect(app.textOf()).toContain("Nada foi publicado");
+    await app.receive(ANA, app.photo());
+    breakOnce(app, "UPDATE whatsapp_pending");
+    await app.receive(ANA, app.tap(app.button().id));
+    expect(app.textOf()).toContain("Nada foi publicado");
+    expect(app.cards()).toEqual([]);
+  });
+
+  test("a card is never saved without its owner", async () => {
+    const app = setup();
+    await app.receive(ANA, app.photo());
+    const { id } = app.button();
+    app.db.run("CREATE TRIGGER broken BEFORE INSERT ON whatsapp_cards BEGIN SELECT RAISE(ABORT, 'no'); END");
+    await app.receive(ANA, app.tap(id));
+    expect(app.textOf()).toContain("Nada foi publicado");
+    expect(app.cards()).toEqual([]);
+    expect(app.objects.size).toBe(0);
+  });
+
+  test("the owner is already saved when the page is written", async () => {
+    const app = setup();
+    const put = app.env.CARDS.put.bind(app.env.CARDS);
+    let owners = -1;
+    app.env.CARDS.put = (async (key: string, value: string) => {
+      if (key.endsWith("index.html")) owners = app.db.query("SELECT * FROM whatsapp_cards").all().length;
+      return put(key, value);
+    }) as unknown as typeof put;
+    await app.makeCard();
+    expect(owners).toBe(1);
+  });
+
+  test("a send that fails without an answer is tried once more with the same key", async () => {
+    const app = setup();
+    let failures = 1;
+    app.hook.on = async (method) => {
+      if (method === "POST" && failures-- > 0) return Response.json({}, { status: 503 });
+    };
+    await app.receive(ANA, app.photo());
+    expect(app.sent).toHaveLength(1);
+    const keys = app.calls.map(({ idempotency }) => idempotency);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe("holocard-msg_1");
+    expect(keys[1]).toBe(keys[0] as string);
+    failures = 9;
+    await app.receive(BIA, app.photo());
+    expect(app.calls).toHaveLength(4);
+  });
+
+  test("a card whose link failed later is deleted and not counted; other failures change nothing", async () => {
+    const app = setup();
+    await app.makeCard();
+    const failed = (metadata: unknown) =>
+      app.post(JSON.stringify({ type: "message.failed", data: { message_id: "msg_out", metadata } }));
+    expect((await failed({})).status).toBe(200);
+    expect((await failed({ card_id: "other" })).status).toBe(200);
+    expect(app.cards()).toHaveLength(1);
+    const { metadata } = app.sent.at(-1);
+    await failed(metadata);
+    expect((await failed(metadata)).status).toBe(200);
+    expect(app.cards()).toEqual([]);
+    expect(app.db.query("SELECT count FROM usage_limits WHERE identity_hash LIKE 'wa:card:%'").get()).toEqual({ count: 0 });
   });
 });
 
@@ -380,12 +551,90 @@ describe("limits", () => {
     const app = setup();
     for (let index = 0; index < 6; index++) await app.receive(ANA, app.say("oi"));
     expect(app.sent).toHaveLength(3);
-    for (let index = 0; index < 25; index++) await app.receive(ANA, app.photo({ caption: "" }));
+    for (let index = 0; index < 25; index++) await app.receive(ANA, app.photo());
     expect(app.sent).toHaveLength(23);
   });
 });
 
 describe("APAGAR", () => {
+  test("with a photo waiting, drops only the photo", async () => {
+    const app = setup();
+    await app.makeCard();
+    await app.receive(ANA, app.photo());
+    const { id } = app.button();
+    await app.receive(ANA, app.say("APAGAR"));
+    expect(app.textOf()).toContain("descartei a foto");
+    await app.receive(ANA, app.tap(id));
+    expect(app.textOf()).toContain("já foi usado");
+    expect(app.cards()).toHaveLength(1);
+    await app.receive(ANA, app.say("APAGAR"));
+    expect(app.cards()).toEqual([]);
+  });
+
+  test("while a card is being made, stops that card and keeps the earlier one", async () => {
+    const app = setup();
+    await app.makeCard();
+    const [first] = app.cards();
+    await app.receive(ANA, app.photo());
+    const { id } = app.button();
+    app.hook.on = async (_, url) => {
+      if (!url.includes("/blobs/")) return;
+      app.hook.on = undefined;
+      await app.receive(ANA, app.say("APAGAR"));
+    };
+    await app.receive(ANA, app.tap(id));
+    expect(app.textOf()).toContain("descartei a foto");
+    expect(app.cards()).toEqual([first as { id: string; slug: string }]);
+    expect([...app.objects.keys()].every((key) => key.includes(first?.id ?? "?"))).toBe(true);
+    expect(app.sent).toHaveLength(4);
+    expect(app.db.query("SELECT count FROM usage_limits WHERE identity_hash LIKE 'wa:card:%'").get()).toEqual({ count: 1 });
+  });
+
+  test("while the page is being written, deletes the new card and sends no link to it", async () => {
+    const app = setup();
+    await app.makeCard();
+    const [first] = app.cards();
+    await app.receive(ANA, app.photo());
+    const { id } = app.button();
+    const put = app.env.CARDS.put.bind(app.env.CARDS);
+    let done = false;
+    app.env.CARDS.put = (async (key: string, value: string) => {
+      if (key.endsWith("index.html") && !done) {
+        done = true;
+        await app.receive(ANA, app.say("APAGAR"));
+      }
+      return put(key, value);
+    }) as unknown as typeof put;
+    await app.receive(ANA, app.tap(id));
+    expect(app.textOf()).toContain("apaguei seu último cartão");
+    expect(app.cards()).toEqual([first as { id: string; slug: string }]);
+    expect([...app.objects.keys()].every((key) => key.includes(first?.id ?? "?"))).toBe(true);
+  });
+
+  test("takes the newest card first", async () => {
+    const app = setup();
+    app.db.run("DROP INDEX whatsapp_cards_sender_idx"); // it would return the newest first by itself
+    await app.makeCard();
+    const [first] = app.cards();
+    await app.makeCard();
+    await app.receive(ANA, app.say("apagar"));
+    expect(app.cards()).toEqual([first as { id: string; slug: string }]);
+  });
+
+  test("a card deleted elsewhere leaves no owner behind", async () => {
+    const app = setup();
+    await app.makeCard();
+    await deleteCard(app.env, { id: app.cards()[0]?.id ?? "", origin: "https://holocard.test", ownerOverride: true });
+    expect(app.db.query("SELECT * FROM whatsapp_cards").all()).toEqual([]);
+    await app.receive(ANA, app.say("apagar"));
+    expect(app.textOf()).toContain("Não achei nenhum cartão");
+  });
+
+  test("no bot text uses a word that opts the person out", () => {
+    const words = Object.values(TEXTS).map((text) => (typeof text === "function" ? text("x") : text)).join(" ").toLowerCase();
+    for (const word of OPT_OUT) expect(words.split(/[^\p{L}]+/u)).not.toContain(word);
+  });
+
   test("deletes the sender's latest card and nobody else's", async () => {
     const app = setup();
     await app.makeCard(ANA);

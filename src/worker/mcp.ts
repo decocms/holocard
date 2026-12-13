@@ -346,7 +346,10 @@ export async function readBounded(stream: ReadableStream<Uint8Array>, limit: num
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > limit) throw new Error("Image must be 8 MB or smaller");
+      if (size > limit) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error("Image must be 8 MB or smaller");
+      }
       chunks.push(value);
     }
   } finally {

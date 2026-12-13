@@ -133,6 +133,8 @@ export async function createCard(
     from?: string;
     /** Started on /natal: the card gets the Christmas look. */
     christmas?: boolean;
+    /** Saved in the same transaction as the card: if one fails, there is no card. */
+    alongside?: (cardId: string) => D1PreparedStatement[];
   },
 ): Promise<PublicCard & { editToken: string }> {
   if (!input.consent) {
@@ -183,6 +185,7 @@ export async function createCard(
           (card_id, revision_number, instruction, manifest_json, created_at)
          VALUES (?, 0, ?, ?, ?)`,
       ).bind(id, input.prompt, JSON.stringify(manifest), now),
+      ...(input.alongside?.(id) ?? []),
     ]);
     const row = await getCardRowById(env, id);
     if (!row) throw new Error("Card insert did not persist");
