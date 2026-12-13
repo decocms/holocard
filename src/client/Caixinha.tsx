@@ -45,7 +45,7 @@ export function readPixDraft({ typed, kind }: PixDraft): { key: string; kind: Pi
   const readings = readPixKey(typed);
   if (readings.length === 0) return "Essa chave Pix não é válida. Confira os números e as letras.";
   const chosen = readings.length === 1 ? readings[0] : readings.find((reading) => reading.kind === kind);
-  return chosen ?? "Diga se esses números são um CPF ou um celular.";
+  return chosen ?? "Escolha qual é o tipo da sua chave.";
 }
 
 /** What POST /api/cards expects, or the first thing the person still has to fix. */

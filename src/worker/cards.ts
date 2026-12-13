@@ -358,7 +358,7 @@ export async function updateCardManifest(
     if (!(await getCardRowById(env, row.id))) throw new HttpError(404, "Cartão não encontrado.");
     throw new HttpError(
       409,
-      "Este cartão foi mudado em outro lugar enquanto você salvava. Nada foi trocado agora. Recarregue a página e tente de novo.",
+      "Este cartão foi mudado em outro lugar enquanto você salvava. O que você mudou ainda não foi salvo. Toque em salvar de novo.",
     );
   }
   return toPublicCard(await publishFresh(env, row.id, input.origin), input.origin);
