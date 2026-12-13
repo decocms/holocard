@@ -88,8 +88,11 @@ Lembrete: mantenha title e message distintos; message com 2 a 3 linhas sempre qu
   });
 }
 
+/** The name only: a JSON error quotes the start of the answer, which can repeat the person's words. */
+const errorName = (error: unknown) => (error instanceof Error ? error.name : "unknown");
+
 async function reportFallback(env: Env, stage: "create" | "revise", error: unknown): Promise<void> {
-  console.error(JSON.stringify({ event: "ai_fallback", stage, error: String(error) }));
+  console.error(JSON.stringify({ event: "ai_fallback", stage, error: errorName(error) }));
   await track(env, "ai_fallback", { dims: { stage } });
 }
 
@@ -122,10 +125,10 @@ async function runManifestModel(
 // nobody is still looking at the phone: give up and take the fallback.
 const DEADLINE_MS = 25_000;
 
-async function withDeadline<T>(answer: Promise<T>): Promise<T> {
+export async function withDeadline<T>(answer: Promise<T>, ms = DEADLINE_MS): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("the model took too long")), DEADLINE_MS);
+    timer = setTimeout(() => reject(new Error("the model took too long")), ms);
   });
   return Promise.race([answer, deadline]).finally(() => clearTimeout(timer));
 }
@@ -209,7 +212,7 @@ export async function moderate(
     if (typeof category === "string" && UNSAFE_CATEGORIES.includes(category)) return { blocked: category };
     throw new Error("Unexpected moderation answer");
   } catch (error) {
-    console.error(JSON.stringify({ event: "moderation_unavailable", error: String(error) }));
+    console.error(JSON.stringify({ event: "moderation_unavailable", error: errorName(error) }));
     return "unavailable";
   }
 }

@@ -14,6 +14,8 @@ interface __BaseEnv_Env {
 	DAILY_AI_LIMIT: "3000";
 	MODERATION_MODEL: "@cf/google/gemma-4-26b-a4b-it";
 	DAILY_MODERATION_LIMIT: "5000";
+	WHATSAPP_DAILY_CARDS: "3";
+	WHATSAPP_DAILY_REPLIES: "1000";
 	MCP_AUTH_TOKEN: string;
 	RATE_LIMIT_SALT: string;
 }
@@ -28,7 +30,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "PUBLIC_ORIGIN" | "CREATE_MODEL" | "REVISION_MODEL" | "DAILY_CREATE_LIMIT" | "DAILY_AI_LIMIT" | "MODERATION_MODEL" | "DAILY_MODERATION_LIMIT" | "MCP_AUTH_TOKEN" | "RATE_LIMIT_SALT">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "PUBLIC_ORIGIN" | "CREATE_MODEL" | "REVISION_MODEL" | "DAILY_CREATE_LIMIT" | "DAILY_AI_LIMIT" | "MODERATION_MODEL" | "DAILY_MODERATION_LIMIT" | "WHATSAPP_DAILY_CARDS" | "WHATSAPP_DAILY_REPLIES" | "MCP_AUTH_TOKEN" | "RATE_LIMIT_SALT">> {}
 }
 declare module "*.html" {
 	const value: string;

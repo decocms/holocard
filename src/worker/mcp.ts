@@ -337,7 +337,7 @@ async function downloadImage(urlValue: string): Promise<ArrayBuffer> {
   return readBounded(response.body, 8 * 1024 * 1024);
 }
 
-async function readBounded(stream: ReadableStream<Uint8Array>, limit: number): Promise<ArrayBuffer> {
+export async function readBounded(stream: ReadableStream<Uint8Array>, limit: number): Promise<ArrayBuffer> {
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -346,7 +346,10 @@ async function readBounded(stream: ReadableStream<Uint8Array>, limit: number): P
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > limit) throw new Error("Image must be 8 MB or smaller");
+      if (size > limit) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error("Image must be 8 MB or smaller");
+      }
       chunks.push(value);
     }
   } finally {

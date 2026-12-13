@@ -43,6 +43,7 @@ export function createEnv({ write = writeCard, moderate = approve as (call: AiCa
     first: async () => db.query(sql).get(...(args as never[])) ?? null,
     all: async () => ({ results: db.query(sql).all(...(args as never[])) }),
     run: async () => ({ meta: { changes: db.query(sql).run(...(args as never[])).changes } }),
+    runNow: () => db.query(sql).run(...(args as never[])),
   });
   const objects = new Map<string, unknown>();
   const aiCalls: AiCall[] = [];
@@ -54,14 +55,14 @@ export function createEnv({ write = writeCard, moderate = approve as (call: AiCa
     DAILY_AI_LIMIT: "3000",
     MODERATION_MODEL: "moderation-model",
     DAILY_MODERATION_LIMIT: "5000",
+    WHATSAPP_DAILY_CARDS: "3",
+    WHATSAPP_DAILY_REPLIES: "1000",
     MCP_AUTH_TOKEN: "test-token",
     DB: {
       prepare: (sql: string) => statement(sql),
-      batch: async (list: Array<{ run: () => Promise<unknown> }>) => {
-        const results = [];
-        for (const item of list) results.push(await item.run());
-        return results;
-      },
+      // One transaction, as in D1: a failed statement undoes the others.
+      batch: async (list: Array<{ runNow: () => unknown }>) =>
+        db.transaction(() => list.map((item) => item.runNow()))(),
     },
     CARDS: {
       put: async (key: string, value: unknown) => void objects.set(key, value),

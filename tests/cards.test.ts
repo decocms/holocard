@@ -29,6 +29,21 @@ describe("AI fallback", () => {
     expect(events(db, "ai_fallback")).toHaveLength(1);
   });
 
+  test("logs never quote the model's answer, which can repeat the person's words", async () => {
+    const lines: string[] = [];
+    const real = console.error;
+    console.error = (...parts: unknown[]) => void lines.push(parts.join(" "));
+    try {
+      const { env } = createEnv({ write: () => ({ response: "Querida" }), moderate: () => ({ response: "Querida" }) });
+      await createCard(env, input).catch(() => undefined);
+    } finally {
+      console.error = real;
+    }
+    expect(lines).toHaveLength(2);
+    expect(lines.join()).not.toContain("Querida");
+    expect(lines.join()).toContain("SyntaxError");
+  });
+
   test("does not wait forever for a model that never answers", async () => {
     const { env } = createEnv({ write: () => new Promise(() => undefined) as never });
     jest.useFakeTimers();
