@@ -338,7 +338,7 @@ export default {
 
 function noStoreJson(
   body: unknown,
-  status: 200 | 201 | 400 | 401 | 404 | 409 | 413 | 429 | 500 = 200,
+  status: 200 | 201 | HttpError["status"] = 200,
 ): Response {
   return Response.json(body, {
     status,

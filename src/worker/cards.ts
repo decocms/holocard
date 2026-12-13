@@ -20,7 +20,7 @@ interface CardRow {
 
 export class HttpError extends Error {
   constructor(
-    public readonly status: 400 | 401 | 404 | 409 | 413 | 429 | 500,
+    public readonly status: 400 | 401 | 404 | 409 | 413 | 429 | 500 | 503,
     message: string,
   ) {
     super(message);
@@ -177,6 +177,12 @@ export async function reviseCard(
 
   const current = CardManifestSchema.parse(JSON.parse(row.manifest_json));
   const manifest = await reviseManifest(env, current, input.instruction);
+  if (!manifest) {
+    throw new HttpError(
+      503,
+      "Não conseguimos reescrever agora. Seu cartão continua igual e o ajuste não foi gasto. Tente de novo mais tarde ou edite o texto direto no cartão.",
+    );
+  }
   const revisionNumber = row.revision_count + 1;
   const now = new Date().toISOString();
 

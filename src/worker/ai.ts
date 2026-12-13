@@ -1,4 +1,5 @@
 import { cardManifestJsonSchema, CardManifestSchema, type CardManifest } from "@/core/types";
+import { track } from "./track";
 
 const SYSTEM_PROMPT = `Você edita mensagens para cartões pessoais.
 Retorne somente o objeto solicitado pelo schema.
@@ -40,18 +41,19 @@ ${prompt}
 
 Lembrete: title curto e distinto; message com 2 a 3 linhas, sem repetir o title.`,
     },
-  ]).catch((error) => {
-    console.error(JSON.stringify({ event: "ai_create_fallback", error: String(error) }));
+  ]).catch(async (error) => {
+    await reportFallback(env, "create", error);
     return fallbackManifest(prompt);
   });
   return { ...manifest, signature: normalizedSignature };
 }
 
+/** Null when the model could not answer: the caller keeps the card and the revision. */
 export async function reviseManifest(
   env: Env,
   current: CardManifest,
   instruction: string,
-): Promise<CardManifest> {
+): Promise<CardManifest | null> {
   return runManifestModel(env, env.REVISION_MODEL, [
     { role: "system", content: SYSTEM_PROMPT },
     {
@@ -66,7 +68,15 @@ ${instruction}
 
 Lembrete: mantenha title e message distintos; message com 2 a 3 linhas sempre que o pedido permitir.`,
     },
-  ]);
+  ]).catch(async (error) => {
+    await reportFallback(env, "revise", error);
+    return null;
+  });
+}
+
+async function reportFallback(env: Env, stage: "create" | "revise", error: unknown): Promise<void> {
+  console.error(JSON.stringify({ event: "ai_fallback", stage, error: String(error) }));
+  await track(env, "ai_fallback", { dims: { stage } });
 }
 
 async function runManifestModel(
@@ -76,7 +86,8 @@ async function runManifestModel(
 ): Promise<CardManifest> {
   const output = await env.AI.run(model, {
     messages,
-    max_tokens: 420,
+    // The model reasons before answering and that counts here: too low cuts the JSON.
+    max_tokens: 1500,
     temperature: 0.45,
     response_format: {
       type: "json_schema",
