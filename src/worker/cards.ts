@@ -11,7 +11,7 @@ export const CARD_CACHE_CONTROL = "public, max-age=300, s-maxage=300";
 export const CARD_CACHE_NAME = "holocard-v2";
 
 // Addresses the site itself answers.
-const RESERVED_SLUGS = ["natal", "index", "api", "mcp", "media", "assets", "denunciar", "e"];
+const RESERVED_SLUGS = ["natal", "index", "api", "mcp", "media", "assets", "denunciar", "e", "termos", "privacidade", "reembolso"];
 
 interface CardRow {
   id: string;
@@ -25,11 +25,13 @@ interface CardRow {
   revision_count: number;
   created_at: string;
   updated_at: string;
+  /** 1 when an order of this card is paid. */
+  paid: number;
 }
 
 export class HttpError extends Error {
   constructor(
-    public readonly status: 400 | 401 | 404 | 409 | 413 | 422 | 429 | 500 | 503,
+    public readonly status: 400 | 401 | 402 | 404 | 409 | 413 | 422 | 429 | 500 | 503,
     message: string,
   ) {
     super(message);
@@ -252,6 +254,7 @@ export async function reviseCard(
       "Não conseguimos reescrever agora. Seu cartão continua igual e o ajuste não foi gasto. Tente de novo mais tarde ou edite o texto direto no cartão.",
     );
   }
+  manifest.finishes = current.finishes;
   await requireSafeContent(env, "revise", { text: publishedText(manifest) });
   const revisionNumber = row.revision_count + 1;
   const now = new Date().toISOString();
@@ -295,8 +298,14 @@ export async function updateCardManifest(
   const parsed = CardManifestSchema.safeParse(input.manifest);
   if (!parsed.success) throw new HttpError(400, "O cartão contém campos inválidos.");
   const manifest = parsed.data;
+  if (manifest.finishes?.length && !row.paid) {
+    throw new HttpError(402, "Os acabamentos extras são liberados depois do Pix.");
+  }
+  const current = CardManifestSchema.parse(JSON.parse(row.manifest_json));
+  // Left out (MCP, an editor from before this field) means unchanged.
+  manifest.finishes ??= current.finishes;
   const text = publishedText(manifest);
-  if (text !== publishedText(CardManifestSchema.parse(JSON.parse(row.manifest_json)))) {
+  if (text !== publishedText(current)) {
     await requireSafeContent(env, "update", { text });
   }
   const now = new Date().toISOString();
@@ -451,14 +460,14 @@ export async function getMedia(
 }
 
 export async function listCards(env: Env, origin: string): Promise<PublicCard[]> {
-  const result = await env.DB.prepare("SELECT * FROM cards ORDER BY updated_at DESC LIMIT 50").all<CardRow>();
-  return result.results.map((row) => toPublicCard(row, origin));
+  const rows = await selectCards(env, "ORDER BY updated_at DESC LIMIT 50");
+  return rows.map((row) => toPublicCard(row, origin));
 }
 
 export async function refreshCardHtml(env: Env, origin: string): Promise<{ refreshed: number }> {
-  const result = await env.DB.prepare("SELECT * FROM cards ORDER BY updated_at DESC LIMIT 500").all<CardRow>();
+  const rows = await selectCards(env, "ORDER BY updated_at DESC LIMIT 500");
   let refreshed = 0;
-  for (const row of result.results) {
+  for (const row of rows) {
     if (await publishCard(env, row, origin)) refreshed++;
   }
   return { refreshed };
@@ -469,10 +478,12 @@ export function resolveOrigin(request: Request, env: Env): string {
 }
 
 function toStoredCard(row: CardRow): StoredCard {
+  const manifest = CardManifestSchema.parse(JSON.parse(row.manifest_json));
+  if (!row.paid) delete manifest.finishes; // refunded: back to the free version
   return {
     id: row.id,
     slug: row.slug,
-    manifest: CardManifestSchema.parse(JSON.parse(row.manifest_json)),
+    manifest,
     photoKey: row.photo_key,
     socialKey: row.social_key,
     revisionCount: row.revision_count,
@@ -491,6 +502,7 @@ function toPublicCard(row: CardRow, origin: string): PublicCard {
     socialImageUrl: row.social_key
       ? `${origin}/media/${row.id}/social?v=${encodeURIComponent(row.updated_at)}`
       : photoUrl,
+    paid: Boolean(row.paid),
   };
 }
 
@@ -517,8 +529,8 @@ async function publishCard(env: Env, row: CardRow, origin: string): Promise<Card
 }
 
 /** Everything the public page is built from. */
-function pageSource({ manifest_json, slug, social_key, updated_at }: CardRow): string {
-  return JSON.stringify([manifest_json, slug, social_key, updated_at]);
+function pageSource({ manifest_json, slug, social_key, updated_at, paid }: CardRow): string {
+  return JSON.stringify([manifest_json, slug, social_key, updated_at, paid]);
 }
 
 /** Publishes the card as it is in the database now, not as it was before a slow check. */
@@ -527,6 +539,12 @@ async function publishFresh(env: Env, id: string, origin: string): Promise<CardR
   const published = row && (await publishCard(env, row, origin));
   if (!published) throw new HttpError(404, "Cartão não encontrado.");
   return published;
+}
+
+/** After a payment or a refund. False when the card no longer exists. */
+export async function republishCard(env: Env, id: string, origin: string): Promise<boolean> {
+  const row = await getCardRowById(env, id);
+  return row !== null && (await publishCard(env, row, origin)) !== null;
 }
 
 function generatedKeys(id: string): string[] {
@@ -547,6 +565,7 @@ async function writeCardHtml(env: Env, row: CardRow, origin: string): Promise<vo
     socialImageUrl: card.socialImageUrl,
     canonicalUrl: card.url,
     productUrl: origin,
+    paid: card.paid,
     actions: {
       createUrl: `${origin}/${card.manifest.accent === "natal" ? "natal" : ""}?de=cartao`,
       reportUrl: `${origin}/denunciar/${row.id}`,
@@ -561,23 +580,37 @@ async function writeCardHtml(env: Env, row: CardRow, origin: string): Promise<vo
   });
 }
 
+/** Every card read goes through here, so "paid" always comes from the orders. */
+async function selectCards(env: Env, tail: string, ...values: unknown[]): Promise<CardRow[]> {
+  const read = async (paid: string) =>
+    (await env.DB.prepare(`SELECT cards.*, ${paid} AS paid FROM cards ${tail}`).bind(...values).all<CardRow>())
+      .results;
+  try {
+    return await read("EXISTS (SELECT 1 FROM orders WHERE orders.card_id = cards.id AND orders.status = 'paid')");
+  } catch (error) {
+    // Code can reach production before migration 0007: cards must keep opening.
+    if (!String(error).includes("no such table: orders")) throw error;
+    return read("0");
+  }
+}
+
 async function getCardRowById(env: Env, id: string): Promise<CardRow | null> {
-  return env.DB.prepare("SELECT * FROM cards WHERE id = ?").bind(id).first<CardRow>();
+  return (await selectCards(env, "WHERE id = ?", id))[0] ?? null;
 }
 
 async function getCardRowBySlug(env: Env, slug: string): Promise<CardRow | null> {
-  return env.DB.prepare(
-    `SELECT cards.*
-     FROM cards
-     LEFT JOIN card_slug_aliases ON card_slug_aliases.card_id = cards.id
+  const [row] = await selectCards(
+    env,
+    `LEFT JOIN card_slug_aliases ON card_slug_aliases.card_id = cards.id
      WHERE cards.slug = ? OR card_slug_aliases.slug = ?
      LIMIT 1`,
-  )
-    .bind(slug, slug)
-    .first<CardRow>();
+    slug,
+    slug,
+  );
+  return row ?? null;
 }
 
-async function requireEditableCard(env: Env, id: string, editToken: string): Promise<CardRow> {
+export async function requireEditableCard(env: Env, id: string, editToken: string): Promise<CardRow> {
   const row = await getCardRowById(env, id);
   if (!row) throw new HttpError(404, "Cartão não encontrado.");
   if (!(await canEditCard(env, row, editToken))) {

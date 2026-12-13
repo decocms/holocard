@@ -65,15 +65,21 @@ export function reportPage(card: PublicCard, state: { sent?: boolean; error?: st
     <button>Enviar denúncia</button>
   </form>
   <p>Foi você quem fez o cartão? Dá para apagar na hora em <a href="/">holocard</a>, em “Abrir cartão”, com a sua senha.</p>`;
+  return plainPage("Denunciar cartão", body);
+}
+
+/** The shell of the small server-rendered pages. `body` is trusted markup. */
+export function plainPage(title: string, body: string): string {
   return `<!doctype html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Denunciar cartão · Holocard</title>
+  <title>${title} · Holocard</title>
   <style>
   body{max-width:560px;margin:0 auto;padding:32px 20px;color:oklch(.19 .025 345);background:white;font:1.05rem/1.5 ui-sans-serif,system-ui,sans-serif}
   h1{font-size:2rem;line-height:1.05;letter-spacing:-.03em}
+  h2{margin-top:32px;font-size:1.25rem;line-height:1.2}
   strong{overflow-wrap:anywhere}
   fieldset{display:grid;gap:4px;margin:24px 0;padding:0;border:0}
   legend{margin-bottom:8px;font-weight:700}

@@ -11,7 +11,11 @@
     "DAILY_CREATE_LIMIT": "20",
     "DAILY_AI_LIMIT": "3000",
     "MODERATION_MODEL": "@cf/google/gemma-4-26b-a4b-it",
-    "DAILY_MODERATION_LIMIT": "5000"
+    "DAILY_MODERATION_LIMIT": "5000",
+    // Shown on the terms, privacy and refund pages. Pix stays off while any is empty.
+    "SELLER_NAME": "DECO PLATAFORMA DIGITAL LTDA.",
+    "SELLER_CNPJ": "47.563.279/0001-85",
+    "SELLER_CONTACT": "support@decocms.com"
   },
   "assets": {
     "directory": "./dist",

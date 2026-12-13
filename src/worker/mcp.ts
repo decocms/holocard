@@ -14,6 +14,7 @@ import {
 } from "./cards";
 import { IMPROVE_TOOLS } from "./improve";
 import { MCP_APP_MIME, readResource, RESOURCES } from "./mcp-resources";
+import { checkOrder, listOrders, refundOrder } from "./pix";
 import { track } from "./track";
 
 interface JsonRpcRequest {
@@ -219,6 +220,36 @@ const tools: ToolDefinition[] = [
       });
       return { deleted: true, id };
     },
+  },
+  {
+    name: "list_orders",
+    description:
+      "List up to 50 Pix orders, paid ones first, then newest. Dates in ms; card_exists 0 means the card was deleted.",
+    inputSchema: objectSchema({ card_id: { type: "string", description: "Only the orders of this card." } }, []),
+    execute: (env, _request, input) =>
+      listOrders(env, input.card_id === undefined ? null : requiredString(input.card_id, "card_id", 64)),
+  },
+  {
+    name: "check_order",
+    description:
+      "Ask AbacatePay about an order when someone paid and the card did not change. A confirmed payment unlocks the card, with the same checks as the webhook.",
+    inputSchema: objectSchema({ id: { type: "string", description: "Order id from list_orders." } }, ["id"]),
+    execute: (env, request, input) =>
+      checkOrder(env, requiredString(input.id, "id", 64), resolveOrigin(request, env)),
+  },
+  {
+    name: "refund_order",
+    description:
+      "Return the whole Pix of a paid order. Moves real money and cannot be undone; the card goes back to the free version. Only call it after the owner approved this exact order.",
+    inputSchema: objectSchema(
+      {
+        id: { type: "string", description: "Order id from list_orders." },
+        confirm: { type: "boolean", enum: [true], description: "True only after the owner's explicit yes." },
+      },
+      ["id", "confirm"],
+    ),
+    execute: (env, request, input) =>
+      refundOrder(env, requiredString(input.id, "id", 64), input.confirm, resolveOrigin(request, env)),
   },
 ];
 

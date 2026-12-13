@@ -4,6 +4,9 @@ export const CARD_TEMPLATES = ["aurora", "confetti", "keepsake"] as const;
 export const CARD_ACCENTS = ["rose", "aqua", "sun", "violet", "mint", "natal", "custom"] as const;
 export const CARD_FRAMES = ["silver", "gold", "prism", "ink", "copper", "pearl"] as const;
 export const CARD_PATTERNS = ["none", "rays", "grid", "sparkles", "waves", "stars"] as const;
+/** Paid extras. They only show on a card whose Pix was confirmed. */
+export const CARD_FINISHES = ["snow", "frame"] as const;
+export const PRICE_CENTS = 990;
 
 export const CardManifestSchema = z.object({
   version: z.literal(1).default(1),
@@ -20,6 +23,8 @@ export const CardManifestSchema = z.object({
   photoHeight: z.number().int().min(42).max(68).default(56),
   photoPositionX: z.number().int().min(0).max(100).default(50),
   photoPositionY: z.number().int().min(0).max(100).default(50),
+  // Not in cardManifestJsonSchema: the model does not choose paid extras.
+  finishes: z.array(z.enum(CARD_FINISHES)).max(CARD_FINISHES.length).optional(),
 });
 
 export type CardManifest = z.infer<typeof CardManifestSchema>;
@@ -76,6 +81,8 @@ export interface PublicCard extends StoredCard {
   url: string;
   photoUrl: string;
   socialImageUrl: string;
+  /** No seal, and the paid finishes are available. */
+  paid: boolean;
 }
 
 /** The only events a browser may record through POST /e. The rest is server-side. */

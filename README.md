@@ -28,7 +28,7 @@ The model never writes HTML. It returns a small validated manifest; the fixed re
 - MCP tools for create, revise, get, list, and delete.
 - WCAG AA-oriented controls and a complete reduced-motion mode.
 
-Payments are intentionally deferred. Phase 2 will add AbacatePay checkout/webhooks; Phase 3 will add the WhatsApp flow.
+Pix for per-card extras is built in and off by default (see [Pix](#pix)). The WhatsApp flow comes later.
 
 ## Architecture
 
@@ -162,6 +162,9 @@ Available tools:
 - `update_card_slug` — changes the public URL while retaining the previous URL as a redirect.
 - `refresh_card_html` — rebuilds stored cards after a template update without consuming revisions.
 - `delete_card`
+- `list_orders` — up to 50 Pix orders, paid first; `card_id` narrows it to one card.
+- `check_order` — asks AbacatePay about an order whose webhook never arrived.
+- `refund_order` — returns a paid Pix in full (`confirm: true`) and puts the card back on the free version.
 
 ### Handling a report
 
@@ -183,20 +186,20 @@ MCP authentication fails closed when `MCP_AUTH_TOKEN` is missing. Query-string t
 
 This is a pet-project baseline, not an abuse-proof anonymous image host. Automatic moderation makes mistakes, so reports need someone reading them. If abuse shows up, add Turnstile and WAF rules.
 
-## Payment and WhatsApp roadmap
+## Pix
 
-### Phase 2 — AbacatePay
+R$ 9,90 once per card, through [AbacatePay](https://docs.abacatepay.com) API v2, removes the seal and unlocks two finishes (`snow`, `frame`). Everything else stays free. The price is `PRICE_CENTS` in `src/core/types.ts`; the browser never sends it.
 
-Add an explicit order state machine in D1:
+Pix is off, with no payment UI and no legal pages, until the three seller vars and both secrets are set:
 
-```text
-created → awaiting_payment → paid → fulfilled
-                      └────→ expired / refunded
-```
+1. Read and approve the texts in `src/worker/legal.ts`, then fill `SELLER_NAME`, `SELLER_CNPJ` and `SELLER_CONTACT` in `wrangler.jsonc`. The pages show them.
+2. Apply the migrations: `bun run db:remote`.
+3. Create a v2 webhook for `https://<your-domain>/api/pix/webhook` with `transparent.completed`, `transparent.refunded`, `transparent.disputed` and `transparent.lost`, and its own secret of 32+ characters.
+4. `wrangler secret put ABACATEPAY_WEBHOOK_SECRET`, then `wrangler secret put ABACATEPAY_API_KEY`. The key needs `TRANSPARENT:CREATE`, `TRANSPARENT:READ` and `REFUND:CREATE`.
 
-The verified AbacatePay webhook—not browser redirects and not the LLM—must be the payment authority. Webhook event IDs must be claimed idempotently before fulfillment. Confirm AbacatePay’s supported settlement currencies before promising a literal USD 1 charge; the BRL 5 Pix price is the safe initial product assumption.
+Only AbacatePay unlocks a card: a signed webhook or, if none arrived, their own answer when the server asks (before a replacement charge, or with `check_order`). Either way it must match the stored charge id, the order, the card, the amount, and `metadata.app = "holocard"`, so other products can share the account: their events get a 2xx and change nothing. Orders outlive deleted cards. A payment for a deleted card, or a second payment for the same card, posts to the `pagamentos` room so the owner can refund it.
 
-### Phase 3 — WhatsApp
+## WhatsApp roadmap
 
 Reuse Concierge’s Meta HMAC verification, immediate webhook acknowledgement, Queue jobs, and outbound client. Store order/payment state in D1 or a Durable Object, not KV. The conversation collects the photo and prompt, opens provider-hosted payment, waits for the verified payment webhook, then returns the Holocard URL.
 

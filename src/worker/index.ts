@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { CLIENT_EVENTS } from "@/core/types";
+import { CLIENT_EVENTS, PRICE_CENTS } from "@/core/types";
 import { requireMcpAuth } from "./auth";
 import {
   CARD_CACHE_CONTROL,
@@ -22,8 +22,10 @@ import {
   updateCardSlug,
   withCreateLimit,
 } from "./cards";
+import { legalPage } from "./legal";
 import { clientAddress } from "./limits";
 import { handleMcp } from "./mcp";
+import { pixEnabled, receivePixWebhook, startPix } from "./pix";
 import { recordReport, reportPage } from "./report";
 import { requestCountry, requestDims, track, visitorHash } from "./track";
 
@@ -208,6 +210,29 @@ app.delete("/api/cards/:id", async (context) => {
   return noStoreJson({ deleted: true });
 });
 
+app.get("/api/pix", (context) =>
+  noStoreJson(pixEnabled(context.env) ? { enabled: true, priceCents: PRICE_CENTS } : { enabled: false }),
+);
+
+app.post("/api/cards/:id/pix", async (context) => {
+  const editToken = context.req.header("x-edit-token");
+  if (!editToken) throw new HttpError(401, "Chave de edição ausente.");
+  return noStoreJson(
+    await startPix(context.env, context.req.raw, { id: context.req.param("id"), editToken }),
+  );
+});
+
+app.post("/api/pix/webhook", (context) =>
+  receivePixWebhook(context.env, context.req.raw, resolveOrigin(context.req.raw, context.env)),
+);
+
+// Only with Pix on: until then the site stays as it was, drafts included.
+for (const path of ["/termos", "/privacidade", "/reembolso"] as const) {
+  app.get(path, (context, next) =>
+    pixEnabled(context.env) ? plainHtml(legalPage(path, context.env)) : next(),
+  );
+}
+
 app.all("/mcp", (context) => handleMcp(context.req.raw, context.env));
 app.all("/mcp/*", (context) => handleMcp(context.req.raw, context.env));
 
@@ -250,7 +275,7 @@ app.post("/e", async (context) => {
 
 app.get("/denunciar/:id", async (context) => {
   const origin = resolveOrigin(context.req.raw, context.env);
-  return reportHtml(reportPage(await getPublicCardById(context.env, context.req.param("id"), origin)));
+  return plainHtml(reportPage(await getPublicCardById(context.env, context.req.param("id"), origin)));
 });
 
 app.post("/denunciar/:id", async (context) => {
@@ -261,9 +286,9 @@ app.post("/denunciar/:id", async (context) => {
     await recordReport(context.env, context.req.raw, card, reason);
   } catch (error) {
     if (!(error instanceof HttpError)) throw error;
-    return reportHtml(reportPage(card, { error: error.message }), error.status);
+    return plainHtml(reportPage(card, { error: error.message }), error.status);
   }
-  return reportHtml(reportPage(card, { sent: true }));
+  return plainHtml(reportPage(card, { sent: true }));
 });
 
 /** One pageview row with the full request/response dimensions attached. */
@@ -376,7 +401,7 @@ function eventSource(value: unknown): string | undefined {
   return ["home", "natal", "cartao", "editor"].find((source) => source === value);
 }
 
-function reportHtml(html: string, status = 200): Response {
+function plainHtml(html: string, status = 200): Response {
   return new Response(html, {
     status,
     headers: {

@@ -12,6 +12,8 @@ interface HoloCardProps {
   ) => void;
   onPhotoPositionChange?: (x: number, y: number) => void;
   className?: string;
+  /** No seal, and the paid finishes show. */
+  paid?: boolean;
 }
 
 type OrientationConstructor = typeof DeviceOrientationEvent & {
@@ -26,7 +28,9 @@ export function HoloCard({
   onFieldChange,
   onPhotoPositionChange,
   className = "",
+  paid = false,
 }: HoloCardProps) {
+  const finishes = paid ? (manifest.finishes ?? []) : [];
   const inputId = useId();
   const cardRef = useRef<HTMLLabelElement>(null);
   const photoDragRef = useRef({
@@ -339,6 +343,7 @@ export function HoloCard({
         data-accent={manifest.accent}
         data-frame={manifest.frame}
         data-pattern={manifest.pattern}
+        data-finishes={finishes.join(" ") || undefined}
         style={
           {
             "--photo-height": `${manifest.photoHeight}%`,
@@ -385,6 +390,7 @@ export function HoloCard({
                   </span>
                 ) : null}
               </span>
+              {finishes.includes("snow") ? <span className="holo-snow" aria-hidden="true" /> : null}
               <span className="holo-foil" aria-hidden="true" />
               <span className="holo-lines" aria-hidden="true" />
               <span className="holo-glare" aria-hidden="true" />
@@ -395,15 +401,18 @@ export function HoloCard({
               <span className="holo-back-foil" aria-hidden="true" />
               <span className="holo-back-glare" aria-hidden="true" />
               <span className="holo-back-logo">
-                holocard <span>✦</span>
+                {paid ? null : "holocard "}
+                <span>✦</span>
               </span>
             </span>
           </span>
         </span>
       </label>
-      <a className="holo-chip" href={productUrl} aria-label="Abrir a página do Holocard">
-        holocard ✦
-      </a>
+      {paid ? null : (
+        <a className="holo-chip" href={productUrl} aria-label="Abrir a página do Holocard">
+          holocard ✦
+        </a>
+      )}
     </div>
   );
 }

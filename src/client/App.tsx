@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   CARD_ACCENTS,
+  CARD_FINISHES,
   CARD_FRAMES,
   type CardManifest,
   CardManifestSchema,
@@ -50,6 +51,13 @@ interface CreatedCard extends PublicCard {
   editToken: string;
 }
 
+interface PixCharge {
+  brCode: string;
+  qr: string;
+  /** On this device's clock. */
+  deadline: number;
+}
+
 // "cartao": the visitor came from the link under a card someone sent them.
 const SOURCE = new URLSearchParams(location.search).get("de") === "cartao"
   ? "cartao"
@@ -92,6 +100,10 @@ const PATTERN_LABELS: Record<CardManifest["pattern"], string> = {
   waves: "Ondas",
   stars: "Estrelas",
 };
+const FINISH_LABELS: Record<(typeof CARD_FINISHES)[number], string> = {
+  snow: "Neve animada",
+  frame: "Moldura especial",
+};
 const SOCIAL_THEME_COLORS: Record<CardManifest["accent"], [string, string]> = {
   rose: ["oklch(0.49 0.19 353)", "oklch(0.38 0.12 204)"],
   aqua: ["oklch(0.5 0.13 205)", "oklch(0.4 0.14 255)"],
@@ -107,6 +119,7 @@ export default function App() {
   const startedRef = useRef(false);
   const editorRef = useRef<HTMLElement>(null);
   const openDialogRef = useRef<HTMLDialogElement>(null);
+  const pixDialogRef = useRef<HTMLDialogElement>(null);
   const slugInputRef = useRef<HTMLInputElement>(null);
   const draftManifestRef = useRef<CardManifest | null>(null);
   const [photo, setPhoto] = useState<Blob | null>(null);
@@ -124,11 +137,17 @@ export default function App() {
   const [revisionPrompt, setRevisionPrompt] = useState("");
   const [card, setCard] = useState<CreatedCard | null>(null);
   const [busy, setBusy] = useState<
-    "create" | "open" | "save" | "slug" | "password" | "revise" | "delete" | null
+    "create" | "open" | "save" | "slug" | "password" | "revise" | "delete" | "pix" | null
   >(null);
   const [isDirty, setIsDirty] = useState(false);
   const [error, setError] = useState("");
   const [announcement, setAnnouncement] = useState("");
+  /** Formatted price, or empty while Pix is off. */
+  const [price, setPrice] = useState("");
+  const [charge, setCharge] = useState<PixCharge | null>(null);
+  const [pixError, setPixError] = useState("");
+  const [pixCopied, setPixCopied] = useState(false);
+  const cardId = card?.id;
 
   useEffect(() => {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -142,6 +161,46 @@ export default function App() {
       localStorage.removeItem(STORAGE_KEY);
     }
   }, []);
+
+  useEffect(() => {
+    fetch("/api/pix")
+      .then(readJson)
+      .then((pix) => {
+        if (!pix.enabled || !pix.priceCents) return;
+        setPrice((pix.priceCents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
+      })
+      .catch(() => undefined);
+  }, []);
+
+  // The saved copy may be older than a payment or a refund.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the card or the switch changes.
+  useEffect(() => {
+    if (price && cardId) refreshPaid(cardId).catch(() => undefined);
+  }, [price, cardId]);
+
+  // Waits for the bank: every 5 seconds while the page is visible, until paid or expired.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: one timer per charge.
+  useEffect(() => {
+    if (!charge || !cardId) return;
+    let checking = false;
+    const check = async () => {
+      if (document.hidden || checking) return;
+      checking = true;
+      const expired = Date.now() > charge.deadline;
+      const published = await refreshPaid(cardId).catch(() => null);
+      checking = false;
+      if (!published?.paid && !expired) return;
+      clearInterval(timer);
+      setCharge((current) => (current === charge ? null : current));
+      if (!published?.paid) setPixError("Esse Pix venceu. Se você já pagou, espere um minuto e recarregue a página.");
+    };
+    const timer = setInterval(check, 5000);
+    document.addEventListener("visibilitychange", check); // back from the bank app
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [charge, cardId]);
 
   useEffect(() => {
     if (!isEditingSlug) return;
@@ -199,6 +258,7 @@ export default function App() {
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível criar o cartão.");
       const created = payload.card as CreatedCard;
+      setCharge(null);
       draftManifestRef.current = created.manifest;
       setCard(created);
       setIsDirty(false);
@@ -238,6 +298,7 @@ export default function App() {
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "URL ou senha incorretos.");
       const opened = payload.card as CreatedCard;
+      setCharge(null);
       draftManifestRef.current = opened.manifest;
       setCard(opened);
       setIsDirty(false);
@@ -277,15 +338,7 @@ export default function App() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
       setAnnouncement(`Revisão ${updated.revisionCount} publicada.`);
       try {
-        let sourcePhoto: Blob;
-        if (photo) {
-          sourcePhoto = photo;
-        } else {
-          const photoResponse = await fetch(updated.photoUrl);
-          if (!photoResponse.ok) throw new Error("Could not reload card photo");
-          sourcePhoto = await photoResponse.blob();
-        }
-        await uploadSocialPreview(updated, sourcePhoto);
+        await refreshSocialPreview(updated);
       } catch (cause) {
         console.warn("Could not refresh social preview after revision", cause);
       }
@@ -351,20 +404,70 @@ export default function App() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
 
       try {
-        let sourcePhoto: Blob;
-        if (photo) {
-          sourcePhoto = photo;
-        } else {
-          const photoResponse = await fetch(updated.photoUrl);
-          if (!photoResponse.ok) throw new Error("Could not reload card photo");
-          sourcePhoto = await photoResponse.blob();
-        }
-        await uploadSocialPreview(updated, sourcePhoto);
+        await refreshSocialPreview(updated);
       } catch (cause) {
         console.warn("Could not refresh social preview after direct edit", cause);
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível salvar as mudanças.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function refreshSocialPreview(target: CreatedCard) {
+    // Not the photo in the form: that one may already be for the next card.
+    const response = await fetch(target.photoUrl);
+    if (!response.ok) throw new Error("Could not reload card photo");
+    await uploadSocialPreview(target, await response.blob());
+  }
+
+  /** Asks the server; nothing in the browser decides what is paid. */
+  async function refreshPaid(id: string): Promise<PublicCard | null> {
+    const response = await fetch(`/api/cards/${id}`);
+    if (!response.ok) return null;
+    const published = (await readJson(response)).card as PublicCard;
+    const { paid } = published;
+    if (!paid && draftManifestRef.current?.finishes) {
+      draftManifestRef.current = { ...draftManifestRef.current, finishes: undefined };
+    }
+    setCard((current) =>
+      current?.id === id
+        ? { ...current, paid, manifest: paid ? current.manifest : { ...current.manifest, finishes: undefined } }
+        : current,
+    );
+    // Without a signature the link preview shows the seal in its place.
+    if (paid && card?.id === id && !card.paid && !published.manifest.signature) {
+      refreshSocialPreview({ ...published, editToken: card.editToken })
+        .then(() => {
+          const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as CreatedCard | null;
+          if (saved?.id === id) localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...saved, paid }));
+        })
+        .catch(() => undefined); // not saved as paid: the next visit tries again
+    }
+    return published;
+  }
+
+  async function openPix() {
+    if (!card) return;
+    setPixError("");
+    setPixCopied(false);
+    if (!pixDialogRef.current?.open) pixDialogRef.current?.showModal();
+    if (charge) return;
+    setBusy("pix");
+    try {
+      const response = await fetch(`/api/cards/${card.id}/pix`, {
+        method: "POST",
+        headers: { "x-edit-token": card.editToken },
+      });
+      const payload = await readJson(response);
+      if (!response.ok) throw new Error(payload.error ?? "O Pix não respondeu. Tente de novo.");
+      if (payload.paid) await refreshPaid(card.id);
+      else if (payload.brCode && payload.qr && payload.expiresInMs) {
+        setCharge({ brCode: payload.brCode, qr: payload.qr, deadline: Date.now() + payload.expiresInMs });
+      }
+    } catch (cause) {
+      setPixError(cause instanceof Error ? cause.message : "O Pix não respondeu. Tente de novo.");
     } finally {
       setBusy(null);
     }
@@ -422,7 +525,9 @@ export default function App() {
   }
 
   async function deleteCard() {
-    if (!card || !confirm("Apagar este cartão e a foto permanentemente?")) return;
+    if (!card) return;
+    const extras = card.paid ? " Os extras que você pagou também se perdem." : "";
+    if (!confirm(`Apagar este cartão e a foto permanentemente?${extras}`)) return;
     setBusy("delete");
     setError("");
     try {
@@ -433,6 +538,7 @@ export default function App() {
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível apagar.");
       setCard(null);
+      setCharge(null);
       draftManifestRef.current = null;
       setIsDirty(false);
       localStorage.removeItem(STORAGE_KEY);
@@ -510,6 +616,74 @@ export default function App() {
             {busy === "open" ? "Abrindo…" : "Abrir editor"}
           </button>
         </form>
+      </dialog>
+
+      <dialog className="open-card-dialog" ref={pixDialogRef} aria-labelledby="pix-title">
+        <div className="pix-panel">
+          <div className="dialog-heading">
+            <div>
+              <p>Pix de {price}</p>
+              <h2 id="pix-title">{card?.paid ? "Pix confirmado!" : "Deixe o cartão sem o selo."}</h2>
+            </div>
+            <button
+              className="dialog-close"
+              type="button"
+              aria-label="Fechar"
+              onClick={() => pixDialogRef.current?.close()}
+            >
+              ×
+            </button>
+          </div>
+          {card?.paid ? (
+            <>
+              <p role="status">
+                O selo saiu e os acabamentos estão liberados neste cartão. Quem abriu o link há pouco
+                pode levar até 5 minutos para ver a mudança.
+              </p>
+              <button className="primary-button wide" type="button" onClick={() => pixDialogRef.current?.close()}>
+                Escolher os acabamentos
+              </button>
+            </>
+          ) : charge ? (
+            <>
+              <img className="pix-qr" src={charge.qr} alt="QR code do Pix" />
+              <button
+                className="primary-button wide"
+                type="button"
+                onClick={async () => {
+                  await navigator.clipboard.writeText(charge.brCode).then(
+                    () => setPixCopied(true),
+                    () => setPixError("Não deu para copiar. Toque no código e copie por lá."),
+                  );
+                }}
+              >
+                {pixCopied ? "Copiado! Agora cole no app do banco" : "Copiar código do Pix"}
+              </button>
+              <input
+                className="pix-code"
+                readOnly
+                aria-label="Código do Pix copia e cola"
+                value={charge.brCode}
+                onFocus={(event) => event.target.select()}
+              />
+              <p className="pix-wait" role="status">
+                Esperando o pagamento. A confirmação aparece aqui sozinha.
+              </p>
+            </>
+          ) : busy === "pix" ? (
+            <p role="status">Gerando seu Pix…</p>
+          ) : null}
+          {pixError && !card?.paid ? (
+            <p className="dialog-error" role="alert">
+              {pixError}
+            </p>
+          ) : null}
+          {pixError && !charge && !card?.paid && busy !== "pix" ? (
+            <button className="primary-button wide" type="button" onClick={openPix}>
+              Gerar outro Pix
+            </button>
+          ) : null}
+        </div>
       </dialog>
 
       <main>
@@ -708,6 +882,7 @@ export default function App() {
                 <HoloCard
                   manifest={card.manifest}
                   photoUrl={card.photoUrl}
+                  paid={card.paid}
                   editable
                   onFieldChange={updateTextField}
                   onPhotoPositionChange={(x, y) =>
@@ -867,6 +1042,56 @@ export default function App() {
                 </div>
                 </div>
 
+                {card.paid ? (
+                  <div className="control-group">
+                    <span className="control-title">Acabamentos extras</span>
+                    <div className="visual-options">
+                      {CARD_FINISHES.map((finish) => {
+                        const chosen = card.manifest.finishes ?? [];
+                        const selected = chosen.includes(finish);
+                        return (
+                          <label key={finish} className="finish-option" data-selected={selected}>
+                            <input
+                              type="checkbox"
+                              checked={selected}
+                              onChange={() =>
+                                updateManifest({
+                                  finishes: CARD_FINISHES.filter((item) =>
+                                    item === finish ? !selected : chosen.includes(item),
+                                  ),
+                                })
+                              }
+                            />
+                            <span>{FINISH_LABELS[finish]}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : price ? (
+                  <div className="control-group pix-offer">
+                    <span className="control-title">Extras deste cartão</span>
+                    <p>
+                      Sem o selo “holocard ✦”, com neve animada e moldura especial. {price}, uma vez só.
+                      Seu cartão continua grátis se você não quiser.
+                    </p>
+                    <button className="primary-button" type="button" onClick={openPix} disabled={busy !== null}>
+                      Liberar com Pix
+                    </button>
+                    <small>
+                      Veja os{" "}
+                      <a href="/termos" target="_blank" rel="noopener">
+                        termos
+                      </a>{" "}
+                      e o{" "}
+                      <a href="/reembolso" target="_blank" rel="noopener">
+                        reembolso em até 7 dias
+                      </a>
+                      .
+                    </small>
+                  </div>
+                ) : null}
+
                 <div className="control-group publish-controls">
                   <span className="control-title">Link publicado</span>
                   {isEditingSlug ? (
@@ -1008,9 +1233,24 @@ export default function App() {
       </main>
 
       <footer>
+        <a
+          className="deco-link"
+          href="https://decocms.com/?utm_source=holocard&utm_medium=footer&utm_campaign=holocard"
+          target="_blank"
+          rel="noopener"
+        >
+          construído com carinho pelo time <b>decocms.com</b> <i aria-hidden="true">→</i>
+        </a>
         <span className="brand-mark">
           holocard <span>✦</span>
         </span>
+        {price ? (
+          <nav className="legal-links" aria-label="Informações legais">
+            <a href="/termos">Termos</a>
+            <a href="/privacidade">Privacidade</a>
+            <a href="/reembolso">Reembolso</a>
+          </nav>
+        ) : null}
         <a href="https://poke-holo.simey.me/" target="_blank" rel="noreferrer">
           Efeito baseado no trabalho de poke-holo
         </a>
@@ -1023,6 +1263,12 @@ interface ApiPayload {
   error?: string;
   card?: unknown;
   deleted?: boolean;
+  enabled?: boolean;
+  priceCents?: number;
+  paid?: boolean;
+  brCode?: string;
+  qr?: string;
+  expiresInMs?: number;
 }
 
 async function readJson(response: Response): Promise<ApiPayload> {
@@ -1049,7 +1295,7 @@ async function optimizePhoto(file: File): Promise<Blob> {
   return blob;
 }
 
-async function createSocialPreview(photo: Blob, manifest: CardManifest): Promise<Blob> {
+async function createSocialPreview(photo: Blob, { manifest, paid }: CreatedCard): Promise<Blob> {
   const bitmap = await createImageBitmap(photo);
   const canvas = document.createElement("canvas");
   canvas.width = 1200;
@@ -1097,7 +1343,7 @@ async function createSocialPreview(photo: Blob, manifest: CardManifest): Promise
   drawWrapped(context, manifest.message, 625, titleY + 58, 430, 42, 4);
   context.fillStyle = "oklch(0.38 0.07 345)";
   context.font = "700 25px system-ui";
-  context.fillText(manifest.signature || "holocard ✦", 625, 510, 430);
+  context.fillText(manifest.signature || (paid ? "" : "holocard ✦"), 625, 510, 430);
 
   bitmap.close();
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
@@ -1106,7 +1352,7 @@ async function createSocialPreview(photo: Blob, manifest: CardManifest): Promise
 }
 
 async function uploadSocialPreview(card: CreatedCard, photo: Blob): Promise<void> {
-  const social = await createSocialPreview(photo, card.manifest);
+  const social = await createSocialPreview(photo, card);
   const response = await fetch(`/api/cards/${card.id}/social`, {
     method: "PUT",
     headers: { "x-edit-token": card.editToken, "content-type": "image/jpeg" },
