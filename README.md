@@ -207,7 +207,9 @@ Only AbacatePay unlocks a card: a signed webhook or, if none arrived, their own 
 `/caixinha` is the same creator for doormen, cleaners, waste collectors, mail carriers and others who ask for a year-end tip. The published card gets a "Copiar Pix" button, a QR code and the name the payer should see. It is free, with no paid extras.
 
 - The code is a static BR Code with no amount, built in `src/core/brcode.ts` with the person's key. Money goes straight to them: no AbacatePay, no totals, no way to know who paid or to refund.
-- The key lives in the manifest (`pix`), so it is deleted with the card. It stays out of events, logs, tags, share text, revision history, the AI calls and MCP answers. Only the edit token (or the password) changes it.
+- The key lives in the manifest (`pix`), so it is deleted with the card. It stays out of events, logs, tags, share text, revision history, the AI calls and MCP answers. Changing it takes an edit token. MCP edits and AI rewrites never do, but the MCP owner can still reach one: `set_card_password`, then opening the card on the site with that password.
+- A new key can take up to 5 minutes to replace the old one in every edge cache.
+- The address always ends in characters drawn by the server, also after a change, so nobody can take the link of a deleted caixinha and collect through it.
 - The QR is drawn once, when the card is published, by [uqr](https://github.com/unjs/uqr) (MIT, no dependencies).
 - The automatic check gets an extra rule for these cards only, so an honest request passes and a scam does not. Nobody verifies who owns the key: the card and the terms say so.
 

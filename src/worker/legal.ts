@@ -57,7 +57,7 @@ const PAGES: Record<LegalPath, (seller: string, contact: string) => string> = {
   <h2>O que guardamos enquanto o cartão existir</h2>
   <ul>
     <li>A foto, a imagem de prévia, o texto que você escreveu, os pedidos de ajuste e as versões do cartão.</li>
-    <li>Na caixinha, a chave Pix e o nome de quem recebe. Se você trocar a chave, a antiga sai do site.</li>
+    <li>Na caixinha, a chave Pix e o nome de quem recebe. Se você trocar a chave, a antiga ainda pode aparecer por até 5 minutos, e até 30 dias nas cópias de segurança do banco de dados.</li>
     <li>As chaves de edição e a senha, se você criar uma, transformadas em código. Não guardamos a senha em texto.</li>
   </ul>
   <h2>O que guardamos por 90 dias</h2>
