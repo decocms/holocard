@@ -108,7 +108,7 @@ const tools: ToolDefinition[] = [
   },
   {
     name: "update_card",
-    description: "Save direct text and design edits without consuming an AI revision. The Pix of a caixinha stays as it is: only the person can change it, on the site.",
+    description: "Save direct text and design edits without consuming an AI revision. The Pix key of a caixinha never changes here: that takes the edit token or the password, on the site.",
     inputSchema: objectSchema(
       {
         id: { type: "string" },

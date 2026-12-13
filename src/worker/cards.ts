@@ -320,7 +320,7 @@ export async function updateCardManifest(
   if (!input.ownerOverride && !(await canEditCard(env, row, input.editToken ?? null))) {
     throw new HttpError(401, INVALID_KEY);
   }
-  // Only who holds the card may touch the Pix key, not the MCP owner or an agent.
+  // An edit over MCP never carries a new Pix key: that takes an edit token.
   const sent = input.ownerOverride ? { ...(input.manifest as object), pix: undefined } : input.manifest;
   const parsed = CardManifestSchema.safeParse(sent);
   if (!parsed.success) {
@@ -348,9 +348,19 @@ export async function updateCardManifest(
   }
   const now = new Date().toISOString();
   // The manifest is replaced whole, so what goes public is exactly what was approved.
-  await env.DB.prepare("UPDATE cards SET manifest_json = ?, updated_at = ? WHERE id = ?")
-    .bind(JSON.stringify(manifest), now, row.id)
+  // The check above can take seconds: a change saved meanwhile, such as a new Pix key, must win.
+  const result = await env.DB.prepare(
+    "UPDATE cards SET manifest_json = ?, updated_at = ? WHERE id = ? AND manifest_json = ?",
+  )
+    .bind(JSON.stringify(manifest), now, row.id, row.manifest_json)
     .run();
+  if (result.meta.changes !== 1) {
+    if (!(await getCardRowById(env, row.id))) throw new HttpError(404, "Cartão não encontrado.");
+    throw new HttpError(
+      409,
+      "Este cartão foi mudado em outro lugar enquanto você salvava. Nada foi trocado agora. Recarregue a página e tente de novo.",
+    );
+  }
   return toPublicCard(await publishFresh(env, row.id, input.origin), input.origin);
 }
 
@@ -369,14 +379,23 @@ export async function updateCardSlug(
   if (!input.ownerOverride && !(await canEditCard(env, row, input.editToken ?? null))) {
     throw new HttpError(401, INVALID_KEY);
   }
-  const nextSlug = slugify(input.slug);
-  if (nextSlug === row.slug) return toPublicCard(row, input.origin);
+  let words = slugify(input.slug);
+  if (words === row.slug) return toPublicCard(row, input.origin);
+  let nextSlug = words;
+  const caixinha = isCaixinha(row);
+  if (caixinha) {
+    // Nobody picks the whole address of a page that collects money: otherwise the link of a
+    // deleted caixinha, which people already trust, could be taken to receive in its place.
+    const ending = row.slug.match(/-[0-9a-f]{8}$/)?.[0];
+    if (ending && words.endsWith(ending)) words = words.slice(0, -ending.length);
+    nextSlug = `${words}-${crypto.randomUUID().slice(0, 8)}`;
+  }
   if (RESERVED_SLUGS.includes(nextSlug)) {
     throw new HttpError(409, "Esse endereço é do próprio site. Escolha outro.");
   }
   await requireSafeContent(env, "slug", {
-    text: nextSlug.replaceAll("-", " "),
-    caixinha: isCaixinha(row),
+    text: words.replaceAll("-", " "),
+    caixinha,
   });
 
   const existingCard = await env.DB.prepare("SELECT id FROM cards WHERE slug = ? AND id != ?")

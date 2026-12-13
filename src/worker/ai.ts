@@ -115,7 +115,8 @@ async function runManifestModel(
     },
   }));
 
-  return CardManifestSchema.parse(extractModelValue(output));
+  // Whatever the model says, a Pix key only comes from the person.
+  return CardManifestSchema.omit({ pix: true }).parse(extractModelValue(output));
 }
 
 // The models usually answer in seconds but can queue for over a minute. Past this,
