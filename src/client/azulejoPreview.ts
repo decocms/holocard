@@ -5,7 +5,6 @@ import type { CardManifest } from "@/core/types";
 
 const TILE = 126; // 630 / 5
 const LEFT = -30; // ten tiles over 1200, cut at both ends
-const PHOTO = { x: LEFT + TILE, width: 4 * TILE };
 const WORDS = { x: LEFT + 5 * TILE, y: TILE, width: 4 * TILE, height: 3 * TILE, padding: 30 };
 const ROOM = WORDS.width - 2 * WORDS.padding;
 // The keywords of the width axis, the only ones a canvas takes everywhere.
@@ -59,15 +58,18 @@ export async function drawAzulejoPreview(
   }
   context.drawImage(tiles, LEFT, 0, 10 * TILE, 5 * TILE);
 
-  const scale = Math.max(PHOTO.width / photo.width, 630 / photo.height);
+  // A wide photo also takes the first column: fewer people cut at its ends.
+  const wide = photo.width > photo.height * 1.6;
+  const frame = wide ? { x: LEFT, width: 5 * TILE } : { x: LEFT + TILE, width: 4 * TILE };
+  const scale = Math.max(frame.width / photo.width, 630 / photo.height);
   const [width, height] = [photo.width * scale, photo.height * scale];
   context.save();
   context.beginPath();
-  context.rect(PHOTO.x, 0, PHOTO.width, 630);
+  context.rect(frame.x, 0, frame.width, 630);
   context.clip();
   context.drawImage(
     photo,
-    PHOTO.x + (PHOTO.width - width) * (manifest.photoPositionX / 100),
+    frame.x + (frame.width - width) * (manifest.photoPositionX / 100),
     (630 - height) * (manifest.photoPositionY / 100),
     width,
     height,

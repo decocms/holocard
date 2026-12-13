@@ -224,9 +224,16 @@ export function azulejoStrips(look: Look, sealed: boolean): { left: string; righ
   return { left: strip(LEFT, 5), right: sealed ? right.replace("</svg>", seal) : right };
 }
 
-/** The card snaps the height of the photo to whole tiles: 3, 4 or 5 of the 7 rows. */
+/**
+ * The card snaps the height of the photo to whole tiles: 3, 4 or 5 of the 7 rows. Until the
+ * person picks one, a wide photo gets 3, so that fewer people are cut at its ends.
+ */
 export const photoRows = ({ photoHeight }: Pick<CardManifest, "photoHeight">): number =>
   photoHeight < 50 ? 3 : photoHeight > 62 ? 5 : 4;
+
+/** For the script that fits the card, which is who sees the size of the photo. */
+export const askedRows = (manifest: Pick<CardManifest, "photoHeight">): number | "auto" =>
+  manifest.photoHeight === 56 ? "auto" : photoRows(manifest);
 
 /** The job on a caixinha says who is asking. On the other cards the title says it all. */
 export const showsOccasion = ({ accent, pix }: Pick<CardManifest, "accent" | "pix">): boolean =>
@@ -298,13 +305,13 @@ export const AZULEJO_STYLES = String.raw`
 .azu-signature{padding-top:6px;font-size:calc(21.75px*var(--m,1));font-weight:800;line-height:1.2;overflow-wrap:anywhere}
 .azu-copy [contenteditable="true"]{outline:none;cursor:text;transition:background 150ms ease}
 .azu-copy [contenteditable="true"]:hover{background:oklch(1 0 0/.5)}
-.azu-copy [contenteditable="true"]:focus{background:white;box-shadow:0 0 0 5px white,0 0 0 8px var(--dark)}
+.azu-copy [contenteditable="true"]:focus{background:white;outline:3px solid var(--dark);outline-offset:1px}
 .azu-copy [contenteditable="true"]:empty::before{content:attr(data-placeholder);opacity:.75}
 .azu .holo-chip{top:auto;right:0;bottom:0;z-index:5;display:flex;align-items:flex-end;justify-content:center;box-sizing:border-box;width:100px;height:100px;min-height:0;padding:0 0 9px;border:0;border-radius:0;background:none;box-shadow:none;color:var(--pale);font-size:17px;font-stretch:88%;font-weight:750;letter-spacing:-.03em;line-height:1;backdrop-filter:none}
 .azu .holo-chip:focus-visible{outline:4px solid var(--pale);outline-offset:-6px}
 .azu .holo-snow{z-index:2}
 .azu-glare{position:absolute;inset:0;z-index:6;background:radial-gradient(circle at var(--mx) var(--my),oklch(1 0 0/.5),transparent 46%);mix-blend-mode:soft-light;opacity:var(--active);pointer-events:none}
-.azu-frame{position:absolute;inset:0;z-index:5;padding:15px;pointer-events:none;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.holo-card[data-finishes~="frame"] .azu-foil>.azu{transform:translate(calc(var(--scale)*15px),calc(var(--scale)*21px)) scale(calc(var(--scale)*.94));border-radius:6px}
 .azu-foil{--x:calc(var(--posx) + var(--drift));background:linear-gradient(112deg,transparent 41%,oklch(1 0 0/.95) 50%,transparent 59%) calc(100% - var(--x)) 0/330% 100%,repeating-linear-gradient(115deg,oklch(.5 .12 290/.22) 0 9px,transparent 26px 48px,oklch(1 0 0/.5) 60px,transparent 72px 92px,oklch(.5 .12 290/.22) 101px) calc(var(--x)*-1) 0/202px 100%,repeating-linear-gradient(162deg,oklch(.8 .19 350) 0,oklch(.86 .16 50) 45px,oklch(.93 .17 102) 90px,oklch(.87 .19 150) 135px,oklch(.84 .14 205) 180px,oklch(.73 .17 280) 230px,oklch(.75 .21 325) 280px,oklch(.8 .19 350) 320px) 0 var(--x)/100% 1100px,oklch(.9 .05 100)}
 .azu-foil::before{position:absolute;inset:0;background:radial-gradient(circle,white 0 1.3px,transparent 2.1px) 0 0/19px 23px,radial-gradient(circle,white 0 1.8px,transparent 2.6px) 9px 13px/31px 29px;content:"";mask:linear-gradient(70deg,transparent 20%,#000 40% 60%,transparent 80%) var(--x) 0/260% 100%;-webkit-mask:linear-gradient(70deg,transparent 20%,#000 40% 60%,transparent 80%) var(--x) 0/260% 100%}
 .azu-cover{position:absolute;inset:0;background:var(--cover)}
@@ -384,7 +391,8 @@ export const AZULEJO_SCRIPT = String.raw`
     const free = () => copy.clientHeight - 45 - parts.reduce((sum, part) => sum + part.offsetHeight, 0);
     const steps = [[1, 1.4, 60], [1, 1.2, 45], [1, 1, 0], [.92, .95, 0], [.84, .92, 0], [.76, .9, 0]];
     const last = [[.7, .85, 0], [.62, .8, 0], [.55, .75, 0], [.5, .7, 0], [.46, .65, 0], [.42, .6, 0]];
-    const asked = Number(card.dataset.rows) || 4;
+    const photo = card.querySelector(".holo-photo");
+    const asked = Number(card.dataset.rows) || (photo.naturalWidth > photo.naturalHeight * 1.6 ? 3 : 4);
     for (let rows = asked; rows >= 3; rows--) {
       set("--rows", rows);
       for (const [t, m, spare] of rows > 3 ? steps : [...steps, ...last]) {
@@ -401,8 +409,14 @@ export const AZULEJO_SCRIPT = String.raw`
     const observer = new ResizeObserver(() => scale(card));
     observer.observe(card);
     fit(card);
+    const photo = card.querySelector(".holo-photo");
+    const onLoad = () => fit(card);
+    photo.addEventListener("load", onLoad);
     document.fonts?.load("880 65px Anybody", card.querySelector(".azu-copy")?.textContent || " ").then(() => fit(card), () => {});
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      photo.removeEventListener("load", onLoad);
+    };
   };
   window.azulejo = { lines, fit, mount };
   const published = document.querySelector(".holo-stage--standalone .holo-card");

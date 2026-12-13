@@ -1,5 +1,6 @@
 import { renderSVG } from "uqr";
 import {
+  askedRows,
   AZULEJO_SCRIPT,
   AZULEJO_STYLES,
   azulejoColors,
@@ -573,9 +574,9 @@ function renderAzulejo(
   const colors = Object.entries(azulejoVars(manifest)).map(([name, value]) => `${name}:${value}`).join(";");
   return `<div class="holo-stage holo-stage--azulejo holo-stage--standalone">
   <input class="holo-flip-toggle" id="holo-flip" type="checkbox" aria-label="Virar o cartão" />
-  <label class="holo-card" for="holo-flip" data-template="azulejo" data-accent="${manifest.accent}"${finishes.length ? ` data-finishes="${finishes.join(" ")}"` : ""} data-rows="${rows}" style="--rows:${rows};--photo-x:${manifest.photoPositionX}%;--photo-y:${manifest.photoPositionY}%;${colors}">
+  <label class="holo-card" for="holo-flip" data-template="azulejo" data-accent="${manifest.accent}"${finishes.length ? ` data-finishes="${finishes.join(" ")}"` : ""} data-rows="${askedRows(manifest)}" style="--rows:${rows};--photo-x:${manifest.photoPositionX}%;--photo-y:${manifest.photoPositionY}%;${colors}">
     <span class="holo-flipper">
-      <span class="holo-face holo-face--front">
+      <span class="holo-face holo-face--front${finishes.includes("frame") ? " azu-foil" : ""}">
         <span class="azu">
           <span class="azu-left azu-foil" aria-hidden="true">${left}</span>
           <span class="azu-photo"><img class="holo-photo" src="${escapeHtml(photoUrl)}" alt="" /></span>
@@ -587,7 +588,6 @@ function renderAzulejo(
             <span class="azu-message">${escapeHtml(manifest.message)}</span>
             ${manifest.signature ? `<span class="azu-signature">${escapeHtml(manifest.signature)}</span>` : ""}
           </span>
-          ${finishes.includes("frame") ? `<span class="azu-frame azu-foil" aria-hidden="true"></span>` : ""}
           <span class="azu-glare" aria-hidden="true"></span>
           ${paid ? "" : `<a class="holo-chip" href="${escapeHtml(productUrl)}" aria-label="holocard, abrir o site">holocard</a>`}
         </span>

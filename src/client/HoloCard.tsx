@@ -1,5 +1,6 @@
 import { type CSSProperties, useEffect, useId, useLayoutEffect, useRef } from "react";
 import {
+  askedRows,
   azulejoStrips,
   azulejoVars,
   photoRows,
@@ -61,7 +62,7 @@ export function MiniCard({ manifest, photoUrl }: { manifest: CardManifest; photo
   useLayoutEffect(() => (ref.current ? window.azulejo?.mount(ref.current) : undefined), [manifest.title]);
   return (
     <span className="holo-stage holo-stage--azulejo mini" aria-hidden="true">
-      <span ref={ref} className="holo-card" data-template="azulejo" style={azulejoStyle(manifest)}>
+      <span ref={ref} className="holo-card" data-template="azulejo" data-rows="auto" style={azulejoStyle(manifest)}>
         <AzulejoFront
           manifest={manifest}
           photo={
@@ -422,7 +423,7 @@ export function HoloCard({
 
   const azulejoFaces = () => (
     <>
-      <span className="holo-face holo-face--front">
+      <span className={`holo-face holo-face--front${finishes.includes("frame") ? " azu-foil" : ""}`}>
         <AzulejoFront
           manifest={manifest}
           paid={paid}
@@ -451,7 +452,6 @@ export function HoloCard({
               </span>
             ) : null}
           </span>
-          {finishes.includes("frame") ? <span className="azu-frame azu-foil" aria-hidden="true" /> : null}
           <span className="azu-glare" aria-hidden="true" />
           {paid ? null : (
             <span className="holo-chip" aria-hidden="true">
@@ -485,7 +485,7 @@ export function HoloCard({
         data-frame={manifest.frame}
         data-pattern={manifest.pattern}
         data-finishes={finishes.join(" ") || undefined}
-        data-rows={photoRows(manifest)}
+        data-rows={azulejo ? askedRows(manifest) : undefined}
         style={
           {
             ...(azulejo && azulejoStyle(manifest)),

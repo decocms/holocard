@@ -12,7 +12,7 @@ import {
   type PublicCard,
 } from "@/core/types";
 import { formatPixKey, PIX_KEY_LABELS, storedPixKey } from "@/core/brcode";
-import { azulejoPatterns, azulejoVars, photoRows } from "@/core/azulejo";
+import { askedRows, azulejoPatterns, azulejoVars, photoRows } from "@/core/azulejo";
 import { caixinhaShareText } from "@/core/caixinha";
 import { whatsappUrl } from "@/core/card";
 import { type Prefill, readPrefill } from "@/core/prefill";
@@ -1232,7 +1232,11 @@ export default function App() {
                   <div className="control-label">
                     <span>Altura da foto</span>
                     <output>
-                      {azulejo ? Math.round((photoRows(card.manifest) / 7) * 100) : card.manifest.photoHeight}%
+                      {!azulejo
+                        ? `${card.manifest.photoHeight}%`
+                        : askedRows(card.manifest) === "auto"
+                          ? "Automática"
+                          : `${Math.round((photoRows(card.manifest) / 7) * 100)}%`}
                     </output>
                   </div>
                   <input
