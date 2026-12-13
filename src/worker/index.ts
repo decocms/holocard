@@ -13,6 +13,7 @@ import {
   getMedia,
   getPublicCardById,
   HttpError,
+  isPermanentKey,
   requireJpeg,
   resolveOrigin,
   reviseCard,
@@ -112,6 +113,17 @@ app.get("/api/cards/:id", async (context) => {
   );
   return noStoreJson({ card });
 });
+
+/** Lets the site keep a key that never expires instead of the 30-day one of a password. */
+app.get("/api/cards/:id/key", async (context) =>
+  noStoreJson({
+    permanent: await isPermanentKey(
+      context.env,
+      context.req.param("id"),
+      context.req.header("x-edit-token") ?? "",
+    ),
+  }),
+);
 
 app.put("/api/cards/:id/social", async (context) => {
   const contentType = context.req.header("content-type")?.split(";")[0];
