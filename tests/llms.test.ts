@@ -39,6 +39,17 @@ describe("llms.txt", () => {
     });
   });
 
+  test("the JavaScript one-liner leaves nothing a chat app cuts off", () => {
+    const [, find = "", flags] = doc.match(/encodeURIComponent\(value\)\.replace\(\/(.+?)\/(g), \(c\) => "%" \+ c\.charCodeAt\(0\)\.toString\(16\)\.toUpperCase\(\)\)/) ?? [];
+    const phrase = "Vó (a *melhor*) d'água! 🎄";
+    const encoded = encodeURIComponent(phrase).replace(
+      new RegExp(find, flags),
+      (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
+    expect(encoded).toMatch(/^[\w.~%-]+$/);
+    expect(readPrefill(`#frase=${encoded}`)?.message).toBe(phrase);
+  });
+
   test("the example requests create and delete a card, with no browser headers", async () => {
     const { env, db } = createEnv();
     const example = doc.match(/^curl https:\/\/holocard\.page\/api\/cards [\s\S]*?\n```/m)?.[0] ?? "";
@@ -82,6 +93,20 @@ describe("llms.txt", () => {
     expect([deleted.status, await deleted.json()]).toEqual([200, { deleted: true }]);
     expect((await remove(card.editToken)).status).toBe(404);
   });
+});
+
+test("a JSON body is a clear 400, not a failure of ours", async () => {
+  const response = await worker.fetch(
+    new Request("https://holocard.test/api/cards", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ theme: "natal", message: "Oi" }),
+    }),
+    createEnv().env,
+    context,
+  );
+  expect(response.status).toBe(400);
+  expect(((await response.json()) as { error: string }).error).toContain("multipart/form-data");
 });
 
 describe("prefilled link", () => {

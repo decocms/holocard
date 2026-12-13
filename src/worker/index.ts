@@ -46,7 +46,9 @@ app.get("/api/health", (context) =>
 );
 
 app.post("/api/cards", async (context) => {
-  const form = await context.req.formData();
+  const form = await context.req.formData().catch(() => {
+    throw new HttpError(400, "Envie o cartão como multipart/form-data, com a foto em JPG.");
+  });
   const photo = form.get("photo");
   const signature = form.get("signature");
   const password = form.get("password");
