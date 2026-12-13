@@ -31,12 +31,30 @@ const SAMPLE_MANIFEST: CardManifest = {
   photoPositionY: 50,
 };
 
+// natal.html marks the document; everything else is the same app.
+const CHRISTMAS = document.documentElement.dataset.season === "natal";
+
+const CHRISTMAS_MANIFEST: CardManifest = {
+  ...SAMPLE_MANIFEST,
+  accent: "natal",
+  frame: "gold",
+  pattern: "stars",
+  title: "Guarda um lugar na mesa",
+  message: "A gente chega dia 24, com a rabanada e as histórias de sempre. Que saudade de vocês!",
+  signature: "Com amor, Ju",
+  occasion: "Feliz Natal",
+};
+
 interface CreatedCard extends PublicCard {
   editToken: string;
 }
 
 // "cartao": the visitor came from the link under a card someone sent them.
-const SOURCE = new URLSearchParams(location.search).get("de") === "cartao" ? "cartao" : "home";
+const SOURCE = new URLSearchParams(location.search).get("de") === "cartao"
+  ? "cartao"
+  : CHRISTMAS
+    ? "natal"
+    : "home";
 
 function sendEvent(name: string, from = SOURCE) {
   navigator.sendBeacon?.("/e", JSON.stringify({ name, path: location.pathname, from }));
@@ -54,6 +72,7 @@ const THEME_LABELS: Record<CardManifest["accent"], string> = {
   sun: "Dourado",
   violet: "Violeta",
   mint: "Menta",
+  natal: "Natal",
   custom: "Personalizada",
 };
 const FRAME_LABELS: Record<CardManifest["frame"], string> = {
@@ -78,6 +97,7 @@ const SOCIAL_THEME_COLORS: Record<CardManifest["accent"], [string, string]> = {
   sun: ["oklch(0.56 0.14 76)", "oklch(0.45 0.14 25)"],
   violet: ["oklch(0.49 0.17 305)", "oklch(0.42 0.14 265)"],
   mint: ["oklch(0.48 0.12 160)", "oklch(0.4 0.11 200)"],
+  natal: ["oklch(0.5 0.19 27)", "oklch(0.36 0.1 155)"],
   custom: ["#e72e83", "#3a1328"],
 };
 
@@ -173,6 +193,7 @@ export default function App() {
       data.set("password", password);
       data.set("consent", "yes");
       data.set("from", SOURCE);
+      if (CHRISTMAS) data.set("theme", "natal");
       const response = await fetch("/api/cards", { method: "POST", body: data });
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível criar o cartão.");
@@ -482,27 +503,34 @@ export default function App() {
       <main>
         <section className="hero">
           <div className="hero-copy">
-            <h1>
-              Toda ocasião 🩷 merece um holocard <span>✦</span>
-            </h1>
+            {CHRISTMAS ? (
+              <h1>
+                Mande um cartão de Natal que brilha <span>✦</span>
+              </h1>
+            ) : (
+              <h1>
+                Toda ocasião 🩷 merece um holocard <span>✦</span>
+              </h1>
+            )}
             <p className="hero-body">
-              Surpreenda quem você gosta com um cartão feito só para ela. Conte a ocasião e o
-              holocard monta a mensagem, o visual e o link para você enviar.
+              {CHRISTMAS
+                ? "Sua foto, suas palavras, direto no zap da família. Quem recebe abre no celular, mexe o aparelho e vê o cartão brilhar."
+                : "Surpreenda quem você gosta com um cartão feito só para ela. Conte a ocasião e o holocard monta a mensagem, o visual e o link para você enviar."}
             </p>
             <div className="hero-actions">
               <button className="primary-button" type="button" onClick={scrollToCreator}>
-                Fazer um cartão
+                {CHRISTMAS ? "Fazer meu cartão de Natal" : "Fazer um cartão"}
               </button>
               <a className="text-link" href="#como-funciona">
                 Como funciona
               </a>
             </div>
             <p className="hero-trust">
-              Não precisa criar conta. Você pode pedir 2 ajustes e apagar o cartão quando quiser.
+              {CHRISTMAS ? "É grátis e não" : "Não"} precisa criar conta. Você pode pedir 2 ajustes e apagar o cartão quando quiser.
             </p>
           </div>
           <section className="hero-card" aria-label="Exemplo interativo de holocard">
-            <HoloCard manifest={SAMPLE_MANIFEST} photoUrl={SAMPLE_PHOTO} />
+            <HoloCard manifest={CHRISTMAS ? CHRISTMAS_MANIFEST : SAMPLE_MANIFEST} photoUrl={SAMPLE_PHOTO} />
             <p>Mexa o cursor para ver a luz mudar.</p>
           </section>
         </section>
@@ -561,7 +589,11 @@ export default function App() {
                 value={prompt}
                 maxLength={800}
                 rows={10}
-                placeholder="Ex.: A Tally faz aniversário. Somos amigas desde a escola. Quero desejar um ano leve."
+                placeholder={
+                  CHRISTMAS
+                    ? "Ex.: Feliz Natal, vó! A gente chega dia 24. As crianças já perguntaram da rabanada."
+                    : "Ex.: A Tally faz aniversário. Somos amigas desde a escola. Quero desejar um ano leve."
+                }
                 onChange={(event) => {
                   markStarted();
                   setPrompt(event.target.value);

@@ -25,5 +25,7 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    // Same app on both pages; natal.html carries its own link preview and season.
+    rolldownOptions: { input: ["index.html", "natal.html"] },
   },
 });

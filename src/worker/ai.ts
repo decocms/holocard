@@ -17,6 +17,7 @@ Escolha aurora para uso geral, confetti para celebrações animadas e keepsake p
 Use frame silver por padrão, gold para celebrações formais, prism para mensagens animadas, ink para um visual sóbrio, copper para calor e pearl para delicadeza.
 Use pattern sparkles para celebrações, waves para mensagens íntimas, stars para mensagens noturnas, rays para uso geral e none quando o pedido for minimalista.
 Use customColor "#e72e83" e não escolha accent custom; essa opção pertence ao editor.
+Em cartões de Natal, use accent natal, frame gold, pattern stars e occasion "Feliz Natal". Não use accent natal em outras ocasiões.
 occasion é uma etiqueta curta, como "Feliz aniversário", "Para vocês dois" ou "Obrigado por tudo"; nunca use o nome do template.
 photoHeight deve ser 56. photoPositionX e photoPositionY devem ser 50.
 Coloque o nome de quem envia apenas em signature e não o repita no fim da mensagem.
@@ -27,6 +28,7 @@ export async function createManifest(
   env: Env,
   prompt: string,
   signature = "",
+  christmas = false,
 ): Promise<CardManifest> {
   const normalizedSignature = signature.trim().slice(0, 60);
   const manifest = await runManifestModel(env, env.CREATE_MODEL, [
@@ -46,8 +48,19 @@ Lembrete: title curto e distinto; message com 2 a 3 linhas, sem repetir o title.
     await reportFallback(env, "create", error);
     return fallbackManifest(prompt);
   });
-  return { ...manifest, signature: normalizedSignature };
+  return {
+    ...(christmas ? { ...manifest, ...CHRISTMAS_LOOK } : manifest),
+    signature: normalizedSignature,
+  };
 }
+
+/** Cards started on /natal always get it, whatever the model answers. */
+const CHRISTMAS_LOOK = {
+  accent: "natal",
+  frame: "gold",
+  pattern: "stars",
+  occasion: "Feliz Natal",
+} as const;
 
 /** Null when the model could not answer: the caller keeps the card and the revision. */
 export async function reviseManifest(
@@ -223,6 +236,8 @@ function fallbackManifest(prompt: string): CardManifest {
   const celebratory = /anivers|parab[eé]ns|formatura|conquista|festa|celebr/i.test(clean);
   const intimate = /casamento|amor|saudade|mem[oó]ria|obrigad|carinho/i.test(clean);
 
+  const christmas = /(?<![-\p{L}])natal\b|natalin[oa]|noel\b|boas festas|\bceia\b|pres[eé]pio|rabanada/iu.test(clean);
+
   return CardManifestSchema.parse({
     version: 1,
     locale: "pt-BR",
@@ -235,6 +250,7 @@ function fallbackManifest(prompt: string): CardManifest {
     message,
     signature: "",
     occasion: celebratory ? "Parabéns!" : intimate ? "Com carinho" : "Para você",
+    ...(christmas ? CHRISTMAS_LOOK : {}),
     photoHeight: 56,
     photoPositionX: 50,
     photoPositionY: 50,

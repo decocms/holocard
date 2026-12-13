@@ -10,6 +10,9 @@ import { clientAddress, consumeLimit } from "./limits";
 export const CARD_CACHE_CONTROL = "public, max-age=300, s-maxage=300";
 export const CARD_CACHE_NAME = "holocard-v2";
 
+// Addresses the site itself answers.
+const RESERVED_SLUGS = ["natal", "index", "api", "mcp", "media", "assets", "denunciar", "e"];
+
 interface CardRow {
   id: string;
   slug: string;
@@ -106,12 +109,14 @@ export async function createCard(
     origin: string;
     /** Where the creation started, for the funnel. */
     from?: string;
+    /** Started on /natal: the card gets the Christmas look. */
+    christmas?: boolean;
   },
 ): Promise<PublicCard & { editToken: string }> {
   if (!input.consent) {
     throw new HttpError(400, "Confirme que você é maior de 18 e pode publicar esta foto.");
   }
-  const manifest = await createManifest(env, input.prompt, input.signature);
+  const manifest = await createManifest(env, input.prompt, input.signature, input.christmas);
   await requireSafeContent(env, "create", {
     text: publishedText(manifest),
     image: { bytes: input.photo, contentType: input.contentType },
@@ -309,6 +314,9 @@ export async function updateCardSlug(
   }
   const nextSlug = slugify(input.slug);
   if (nextSlug === row.slug) return toPublicCard(row, input.origin);
+  if (RESERVED_SLUGS.includes(nextSlug)) {
+    throw new HttpError(409, "Esse endereço é do próprio site. Escolha outro.");
+  }
 
   const existingCard = await env.DB.prepare("SELECT id FROM cards WHERE slug = ? AND id != ?")
     .bind(nextSlug, row.id)
@@ -490,7 +498,7 @@ async function writeCardHtml(env: Env, row: CardRow, origin: string): Promise<vo
     canonicalUrl: card.url,
     productUrl: origin,
     actions: {
-      createUrl: `${origin}/?de=cartao`,
+      createUrl: `${origin}/${card.manifest.accent === "natal" ? "natal" : ""}?de=cartao`,
       reportUrl: `${origin}/denunciar/${row.id}`,
     },
   });

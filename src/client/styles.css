@@ -5,6 +5,7 @@
   --muted: oklch(0.47 0.035 345);
   --primary: oklch(0.64 0.22 353);
   --primary-dark: oklch(0.49 0.19 353);
+  --primary-hover: oklch(0.43 0.19 353);
   --accent: oklch(0.79 0.13 196);
   --line: oklch(0.88 0.018 345);
   --error: oklch(0.48 0.19 28);
@@ -13,6 +14,21 @@
   font-family: "Atkinson Hyperlegible Next Variable", ui-sans-serif, system-ui, sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+}
+
+[data-season="natal"] {
+  --surface: oklch(0.965 0.02 155);
+  --ink: oklch(0.24 0.06 155);
+  --muted: oklch(0.45 0.045 155);
+  --primary: oklch(0.55 0.2 27);
+  --primary-dark: oklch(0.48 0.18 27);
+  --primary-hover: oklch(0.42 0.16 27);
+  --accent: oklch(0.8 0.14 85);
+  --line: oklch(0.88 0.025 155);
+}
+
+[data-season="natal"] .hero-card {
+  background: oklch(0.36 0.1 155);
 }
 
 * {
@@ -121,7 +137,7 @@ select:focus-visible {
 
 .header-cta:hover,
 .primary-button:hover {
-  background: oklch(0.43 0.19 353);
+  background: var(--primary-hover);
   transform: translateY(-2px);
 }
 
@@ -976,6 +992,10 @@ select:focus-visible {
 
 .theme-swatch[data-accent="violet"] {
   --swatch: oklch(0.65 0.2 305);
+}
+
+.theme-swatch[data-accent="natal"] {
+  --swatch: linear-gradient(135deg, oklch(0.55 0.2 27) 50%, oklch(0.42 0.11 155) 50%);
 }
 
 .theme-swatch[data-accent="mint"] {

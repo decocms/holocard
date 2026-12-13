@@ -119,3 +119,39 @@ describe("reports", () => {
     expect(JSON.stringify(stored)).not.toContain("ignore");
   });
 });
+
+describe("Christmas", () => {
+  const manifestOf = (app: ReturnType<typeof client>) =>
+    JSON.parse((app.db.query("SELECT manifest_json AS m FROM cards").get() as { m: string }).m);
+
+  test("a card started on /natal is a Christmas card even when the text does not say so", async () => {
+    const app = client();
+    const card = await create(app, { theme: "natal" });
+    expect(manifestOf(app)).toMatchObject({ accent: "natal", frame: "gold", occasion: "Feliz Natal" });
+    expect(app.objects.get(`cards/${card.id}/index.html`)).toContain("https://holocard.test/natal?de=cartao");
+  });
+
+  test("without AI the words decide", async () => {
+    const offline = { write: () => ({}) as never };
+    const occasion = async (prompt: string) => {
+      const app = client(createEnv(offline));
+      await create(app, { prompt });
+      return manifestOf(app).occasion;
+    };
+    expect(await occasion("Feliz Natal para toda a família")).toBe("Feliz Natal");
+    expect(await occasion("O Papai Noel já passou aí?")).toBe("Feliz Natal");
+    expect(await occasion("Boas festas, com muito amor")).toBe("Feliz Natal");
+    expect(await occasion("Parabéns pelo fim do pré-natal")).toBe("Parabéns!");
+  });
+
+  test("a card cannot take the address of the page", async () => {
+    const app = client();
+    const { id, editToken } = await create(app);
+    const response = await app.request(`/api/cards/${id}/slug`, {
+      method: "PUT",
+      headers: { "x-edit-token": editToken },
+      body: JSON.stringify({ slug: "Natal" }),
+    });
+    expect(response.status).toBe(409);
+  });
+});

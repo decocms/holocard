@@ -69,6 +69,7 @@ app.post("/api/cards", async (context) => {
     contentType,
     origin: resolveOrigin(context.req.raw, context.env),
     from: eventSource(form.get("from")),
+    christmas: form.get("theme") === "natal",
   });
   return noStoreJson({ card }, 201);
 });
@@ -292,6 +293,15 @@ async function trackPageview(
   });
 }
 
+for (const path of ["/", "/natal"]) {
+  app.get(path, async (context) => {
+    const request = context.req.raw;
+    const response = await context.env.ASSETS.fetch(request);
+    context.executionCtx.waitUntil(trackPageview(context.env, request, path, response));
+    return response;
+  });
+}
+
 app.get("/:slug", async (context) => {
   const slug = context.req.param("slug");
   if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(slug)) return context.notFound();
@@ -340,12 +350,6 @@ app.get("/:slug", async (context) => {
   return response;
 });
 
-app.get("/", async (context) => {
-  const request = context.req.raw;
-  const response = await context.env.ASSETS.fetch(request);
-  context.executionCtx.waitUntil(trackPageview(context.env, request, "/", response));
-  return response;
-});
 
 app.all("*", (context) => context.env.ASSETS.fetch(context.req.raw));
 

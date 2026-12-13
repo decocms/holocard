@@ -11,6 +11,9 @@ export const CARD_STYLES = String.raw`
 .holo-card[data-accent="sun"]{--accent:var(--holo-sun);--theme-soft:oklch(.94 .07 86);--holo-paper:oklch(.985 .02 88);--holo-back-a:oklch(.47 .13 76);--holo-back-b:oklch(.16 .035 70)}
 .holo-card[data-accent="violet"]{--accent:var(--holo-violet);--theme-soft:oklch(.92 .065 305);--holo-paper:oklch(.98 .018 305);--holo-back-a:oklch(.38 .14 305);--holo-back-b:oklch(.14 .035 310)}
 .holo-card[data-accent="mint"]{--accent:var(--holo-mint);--theme-soft:oklch(.92 .055 160);--holo-paper:oklch(.98 .018 160);--holo-back-a:oklch(.39 .11 160);--holo-back-b:oklch(.14 .035 170)}
+.holo-card[data-accent="natal"]{--accent:oklch(.55 .2 27);--holo-aqua:oklch(.6 .13 155);--theme-soft:oklch(.93 .055 88);--holo-paper:oklch(.985 .018 88);--holo-back-a:oklch(.46 .18 27);--holo-back-b:oklch(.22 .07 155)}
+.holo-card[data-accent="natal"] .holo-occasion{color:oklch(.46 .18 27)}
+.holo-card[data-accent="natal"] .holo-title{color:oklch(.3 .085 155)}
 .holo-card[data-accent="custom"]{--accent:var(--custom-color);--theme-soft:color-mix(in oklch,var(--custom-color) 24%,white);--holo-paper:color-mix(in oklch,var(--custom-color) 10%,white);--holo-back-a:color-mix(in oklch,var(--custom-color) 58%,black);--holo-back-b:color-mix(in oklch,var(--custom-color) 18%,black)}
 .holo-card{--holo:repeating-linear-gradient(125deg,oklch(.76 .18 25/.58) 0%,oklch(.88 .15 88/.58) 8%,oklch(.85 .17 145/.58) 16%,oklch(.85 .13 195/.58) 24%,oklch(.72 .16 265/.58) 32%,oklch(.76 .2 320/.58) 40%,oklch(.76 .18 25/.58) 48%)}
 .holo-flipper{position:relative;display:block;width:100%;height:100%;padding:var(--frame-width);border-radius:clamp(22px,5vw,32px);transform-style:preserve-3d;transition:transform 1s cubic-bezier(.22,.9,.24,1);background:linear-gradient(145deg,oklch(.88 .018 345),white 18%,oklch(.75 .025 345) 42%,white 57%,oklch(.8 .02 345) 78%,white),var(--holo);background-blend-mode:overlay;background-size:100% 100%,300% 300%;background-position:0 0,var(--posx) var(--posy);box-shadow:0 45px 90px -34px oklch(.04 .02 345/.8),0 14px 34px -18px oklch(.04 .02 345/.55)}
@@ -484,7 +487,7 @@ export function renderCardDocument(
   <link rel="manifest" href="${escapeHtml(`${assetOrigin}/site.webmanifest`)}" />
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(description)}" />
-  <meta name="theme-color" content="#2b1521" />
+  <meta name="theme-color" content="${manifest.accent === "natal" ? "#06241a" : "#2b1521"}" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="${escapeHtml(title)}" />
   <meta property="og:description" content="${escapeHtml(description)}" />
@@ -505,6 +508,7 @@ export function renderCardDocument(
   body[data-accent="sun"]{--reveal-a:oklch(.5 .15 76);--reveal-b:oklch(.15 .035 65);background:radial-gradient(circle at 18% 12%,oklch(.56 .14 76),transparent 34%),radial-gradient(circle at 82% 82%,oklch(.46 .14 25),transparent 38%),oklch(.14 .035 65)}
   body[data-accent="violet"]{--reveal-a:oklch(.43 .17 305);--reveal-b:oklch(.13 .03 310);background:radial-gradient(circle at 18% 12%,oklch(.49 .17 305),transparent 34%),radial-gradient(circle at 82% 82%,oklch(.43 .14 265),transparent 38%),oklch(.13 .03 310)}
   body[data-accent="mint"]{--reveal-a:oklch(.43 .12 160);--reveal-b:oklch(.13 .03 175);background:radial-gradient(circle at 18% 12%,oklch(.48 .12 160),transparent 34%),radial-gradient(circle at 82% 82%,oklch(.42 .11 200),transparent 38%),oklch(.13 .03 175)}
+  body[data-accent="natal"]{--reveal-a:oklch(.5 .19 27);--reveal-b:oklch(.22 .07 155);background:radial-gradient(circle at 18% 12%,oklch(.5 .19 27),transparent 36%),radial-gradient(circle at 84% 84%,oklch(.6 .13 82),transparent 34%),oklch(.22 .07 155)}
   body[data-accent="custom"]{--reveal-a:color-mix(in oklch,var(--custom-color) 58%,black);--reveal-b:color-mix(in oklch,var(--custom-color) 16%,black);background:radial-gradient(circle at 18% 12%,color-mix(in oklch,var(--custom-color) 72%,white),transparent 34%),radial-gradient(circle at 82% 82%,color-mix(in oklch,var(--custom-color) 54%,black),transparent 38%),color-mix(in oklch,var(--custom-color) 14%,black)}
   .page{position:fixed;inset:0;box-sizing:border-box;display:grid;place-items:center;width:100%;height:var(--app-height,100svh);overflow:hidden;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
   .page:has(.card-actions){grid-template-rows:minmax(0,1fr) auto;gap:12px}

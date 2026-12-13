@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const CARD_TEMPLATES = ["aurora", "confetti", "keepsake"] as const;
-export const CARD_ACCENTS = ["rose", "aqua", "sun", "violet", "mint", "custom"] as const;
+export const CARD_ACCENTS = ["rose", "aqua", "sun", "violet", "mint", "natal", "custom"] as const;
 export const CARD_FRAMES = ["silver", "gold", "prism", "ink", "copper", "pearl"] as const;
 export const CARD_PATTERNS = ["none", "rays", "grid", "sparkles", "waves", "stars"] as const;
 
