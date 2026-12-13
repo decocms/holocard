@@ -85,6 +85,9 @@ export interface PublicCard extends StoredCard {
   paid: boolean;
 }
 
+/** The site matches this text to offer the way back in. */
+export const INVALID_KEY = "Seu acesso a este cartão venceu. Abra de novo com o link e a senha.";
+
 /** The only events a browser may record through POST /e. The rest is server-side. */
 export const CLIENT_EVENTS = [
   "creator_start",

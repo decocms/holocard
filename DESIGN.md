@@ -2,7 +2,7 @@
 
 ## Direction
 
-Holocard should feel like a small foil keepsake being opened in bright afternoon light: personal, physical, and immediately shareable. The marketing surface uses a committed color strategy; the creator becomes quieter so the photo and preview stay dominant.
+Holocard should feel like a small foil keepsake being opened in bright afternoon light: personal, physical, and immediately shareable. The page is one deep color, the color of the chosen theme, and the card is the brightest thing on it.
 
 Anchor references:
 - Simon Goellner’s poke-holo interaction for light-following material behavior, reimplemented without Pokémon trade dress.
@@ -26,7 +26,7 @@ Use OKLCH tokens.
 }
 ```
 
-Primary magenta carries calls to action and one large hero field. Cyan is a distinct reflected-light accent, not a second CTA color. Use white or near-white text on saturated primary fills.
+These tokens dress the white panels (editor, dialogs). The page itself takes its color from the theme (`page` in `src/core/themes.ts`), up to the browser bars on a phone. Text on it is white, at 7:1 or more in every theme (a test checks it). Yellow `#ffd84d` carries the one call to action; WhatsApp green appears only after the card exists.
 
 ## Typography
 
@@ -46,7 +46,7 @@ Primary magenta carries calls to action and one large hero field. Cyan is a dist
 
 ## Layout
 
-The landing hero pairs decisive Portuguese copy with one oversized interactive sample card. The creator is a single guided flow: photo, message, preview, publish. On mobile the preview appears before secondary explanation and remains large enough to tilt comfortably.
+One screen: headline, photo, message, and theme on one side, the live card on the other. On a phone the card comes right below the headline, with the controls under it. The preview is laid out at the published size and scaled down, so lines break where they will break for the person who opens it. After publishing, the same place shows the card and one dominant WhatsApp button; every other control stays folded under “Ajustar”.
 
 The public card route is single-purpose: one centered card, the recipient message, and, only after it is opened, the WhatsApp button with two quiet links below (make another, report). Nothing competes with the gift before that.
 

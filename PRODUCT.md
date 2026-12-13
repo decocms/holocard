@@ -16,9 +16,9 @@ The secondary audience is developers and AI-agent users who want an open, reusab
 
 ## Product Purpose
 
-Holocard turns one photo and one prompt into a polished, interactive holographic card with a durable, shareable URL. Success means a first-time visitor can create, preview, publish, and share a card in minutes without learning design tools.
+Holocard turns one photo and one phrase into a polished, interactive holographic card with a durable, shareable URL. Success means a first-time visitor can create, preview, publish, and share a card in minutes without learning design tools.
 
-The open-source core provides deterministic templates, a standalone HTML renderer, examples, and an agent skill. The managed Cloudflare application adds hosted uploads, text refinement, revisions, storage, share metadata, and an MCP control plane.
+The open-source core provides deterministic templates, a standalone HTML renderer, examples, and an agent skill. The managed Cloudflare application adds hosted uploads, optional AI revisions, storage, share metadata, and an MCP control plane.
 
 ## Positioning
 
@@ -26,8 +26,8 @@ Holocard makes a personal photo feel like a living collectible—not another gen
 
 ## Conversion & proof
 
-- Primary CTA: create a card.
-- Secondary CTA: open a finished example.
+- Primary CTA: create a card. The first screen is the creator itself, with the card at its side.
+- Secondary CTA: open a card already made.
 - The line a visitor should remember after 10 seconds: “Uma foto. Um brilho. Um presente que abre no navegador.”
 - Belief ladder: the result is visibly special; creating it is simple; the message remains personal; the link is easy to share; the creator remains in control.
 - Proof on hand: working interactive example cards, the live creator, and transparent open-source templates. Do not fabricate testimonials or usage counts.

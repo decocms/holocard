@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createEnv, events, PHOTO } from "./harness";
 
-import { CLIENT_EVENTS } from "../src/core/types";
+import { CLIENT_EVENTS, INVALID_KEY } from "../src/core/types";
 
 const { default: worker } = await import("../src/worker/index");
 
@@ -295,5 +295,36 @@ describe("visitor limits", () => {
     for (const slug of ["um", "dois", "tres"]) expect((await move(slug)).status).toBe(200);
     expect((await move("quatro")).status).toBe(503);
     await create(app);
+  });
+
+  test("only the creation key is permanent; a password gives a 30-day one that ends with a clear way back", async () => {
+    const app = client();
+    const { id, slug, editToken } = await create(app);
+    const permanent = async (key: string, card = id) => {
+      const response = await app.request(`/api/cards/${card}/key`, { headers: { "x-edit-token": key } });
+      return ((await response.json()) as { permanent: boolean }).permanent;
+    };
+    const opened = await app.request("/api/cards/open", {
+      method: "POST",
+      body: JSON.stringify({ url: `https://holocard.test/${slug}`, password: "senha-de-teste" }),
+    });
+    const session = ((await opened.json()) as { card: { editToken: string } }).card.editToken;
+    expect(await permanent(editToken)).toBe(true);
+    expect(await permanent(session)).toBe(false);
+    expect(await permanent("errada")).toBe(false);
+    expect(await permanent(editToken, "nao-existe")).toBe(false);
+
+    const move = (key: string, to: string) =>
+      app.request(`/api/cards/${id}/slug`, {
+        method: "PUT",
+        headers: { "x-edit-token": key },
+        body: JSON.stringify({ slug: to }),
+      });
+    expect((await move(session, "antes")).status).toBe(200);
+    await app.env.DB.prepare("UPDATE editor_sessions SET expires_at = '2020-01-01T00:00:00.000Z'").run();
+    const expired = await move(session, "depois");
+    expect(expired.status).toBe(401);
+    expect(((await expired.json()) as { error: string }).error).toBe(INVALID_KEY);
+    expect((await move(editToken, "depois")).status).toBe(200);
   });
 });

@@ -1,6 +1,7 @@
 import { track } from "./track";
 import { renderCardDocument, slugify } from "@/core/card";
-import { type CardManifest, CardManifestSchema, type PublicCard, type StoredCard } from "@/core/types";
+import type { CardTheme } from "@/core/themes";
+import { type CardManifest, CardManifestSchema, INVALID_KEY, type PublicCard, type StoredCard } from "@/core/types";
 import { createManifest, moderate, type PublishedContent, reviseManifest } from "./ai";
 import { hashPassword, passwordMatches, randomToken, sha256, tokenMatches } from "./auth";
 import { clientAddress, consumeLimit, refundLimit } from "./limits";
@@ -125,7 +126,8 @@ export async function createCard(
   input: {
     prompt: string;
     signature?: string;
-    password: string;
+    /** Without one, only the edit token returned here can change the card. */
+    password?: string;
     /** The person said they are an adult and may publish this photo. */
     consent: boolean;
     /** JPEG only: other formats can carry frames the photo check never sees. */
@@ -135,13 +137,18 @@ export async function createCard(
     from?: string;
     /** Started on /natal: the card gets the Christmas look. */
     christmas?: boolean;
+    /** Words and look already chosen by the person: published as they are, no text model. */
+    manifest?: CardManifest;
+    /** For the funnel. */
+    theme?: CardTheme;
   },
 ): Promise<PublicCard & { editToken: string }> {
   if (!input.consent) {
     throw new HttpError(400, "Confirme que você é maior de 18 e pode publicar esta foto.");
   }
   requireJpeg(input.photo);
-  const manifest = await createManifest(env, input.prompt, input.signature, input.christmas);
+  const manifest =
+    input.manifest ?? (await createManifest(env, input.prompt, input.signature, input.christmas));
   await requireSafeContent(env, "create", {
     text: publishedText(manifest),
     image: input.photo,
@@ -149,7 +156,7 @@ export async function createCard(
   const id = crypto.randomUUID();
   const editToken = randomToken();
   const editTokenHash = await sha256(editToken);
-  const passwordRecord = await hashPassword(input.password);
+  const passwordRecord = await hashPassword(input.password || randomToken());
   // The random ending keeps a family card from being found by guessing "feliz-natal".
   const slug = `${slugify(manifest.title)}-${crypto.randomUUID().slice(0, 8)}`;
   const photoKey = `cards/${id}/photo.jpg`;
@@ -189,7 +196,9 @@ export async function createCard(
     const row = await getCardRowById(env, id);
     if (!row) throw new Error("Card insert did not persist");
     await publishCard(env, row, input.origin);
-    await track(env, "card_created", { dims: { from: input.from ?? "unknown" } });
+    await track(env, "card_created", {
+      dims: { from: input.from ?? "unknown", ...(input.theme && { theme: input.theme }) },
+    });
     return { ...toPublicCard(row, input.origin), editToken };
   } catch (error) {
     await removeCard(env, id, photoKey);
@@ -242,7 +251,7 @@ export async function reviseCard(
   const row = await getCardRowById(env, input.id);
   if (!row) throw new HttpError(404, "Cartão não encontrado.");
   if (!input.ownerOverride && !(await canEditCard(env, row, input.editToken ?? null))) {
-    throw new HttpError(401, "Chave de edição inválida.");
+    throw new HttpError(401, INVALID_KEY);
   }
   if (row.revision_count >= 2) throw new HttpError(409, "Este cartão já usou as duas revisões.");
 
@@ -293,7 +302,7 @@ export async function updateCardManifest(
   const row = await getCardRowById(env, input.id);
   if (!row) throw new HttpError(404, "Cartão não encontrado.");
   if (!input.ownerOverride && !(await canEditCard(env, row, input.editToken ?? null))) {
-    throw new HttpError(401, "Chave de edição inválida.");
+    throw new HttpError(401, INVALID_KEY);
   }
   const parsed = CardManifestSchema.safeParse(input.manifest);
   if (!parsed.success) throw new HttpError(400, "O cartão contém campos inválidos.");
@@ -329,7 +338,7 @@ export async function updateCardSlug(
   const row = await getCardRowById(env, input.id);
   if (!row) throw new HttpError(404, "Cartão não encontrado.");
   if (!input.ownerOverride && !(await canEditCard(env, row, input.editToken ?? null))) {
-    throw new HttpError(401, "Chave de edição inválida.");
+    throw new HttpError(401, INVALID_KEY);
   }
   const nextSlug = slugify(input.slug);
   if (nextSlug === row.slug) return toPublicCard(row, input.origin);
@@ -384,7 +393,7 @@ export async function updateCardPassword(
   const row = await getCardRowById(env, input.id);
   if (!row) throw new HttpError(404, "Cartão não encontrado.");
   if (!input.ownerOverride && !(await canEditCard(env, row, input.editToken ?? null))) {
-    throw new HttpError(401, "Chave de edição inválida.");
+    throw new HttpError(401, INVALID_KEY);
   }
   if (input.password.length < 8 || input.password.length > 128) {
     throw new HttpError(400, "A senha deve ter entre 8 e 128 caracteres.");
@@ -402,7 +411,7 @@ export async function deleteCard(
   const row = await getCardRowById(env, input.id);
   if (!row) throw new HttpError(404, "Cartão não encontrado.");
   if (!input.ownerOverride && !(await canEditCard(env, row, input.editToken ?? null))) {
-    throw new HttpError(401, "Chave de edição inválida.");
+    throw new HttpError(401, INVALID_KEY);
   }
   await removeCard(env, row.id, row.photo_key);
   await purgeCardCache(input.origin, row.slug);
@@ -412,6 +421,12 @@ export async function getPublicCardById(env: Env, id: string, origin: string): P
   const row = await getCardRowById(env, id);
   if (!row) throw new HttpError(404, "Cartão não encontrado.");
   return toPublicCard(row, origin);
+}
+
+/** True for the key given at creation, which never expires. False for a 30-day one. */
+export async function isPermanentKey(env: Env, id: string, editToken: string): Promise<boolean> {
+  const row = await getCardRowById(env, id);
+  return row !== null && (await tokenMatches(editToken, row.edit_token_hash));
 }
 
 export async function unlockCard(
@@ -614,7 +629,7 @@ export async function requireEditableCard(env: Env, id: string, editToken: strin
   const row = await getCardRowById(env, id);
   if (!row) throw new HttpError(404, "Cartão não encontrado.");
   if (!(await canEditCard(env, row, editToken))) {
-    throw new HttpError(401, "Chave de edição inválida.");
+    throw new HttpError(401, INVALID_KEY);
   }
   return row;
 }

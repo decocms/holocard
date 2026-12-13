@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   CARD_ACCENTS,
   CARD_FINISHES,
@@ -8,48 +8,17 @@ import {
   CARD_PATTERNS,
   CARD_TEMPLATES,
   type ClientEvent,
+  INVALID_KEY,
   type PublicCard,
 } from "@/core/types";
 import { whatsappUrl } from "@/core/card";
+import { CARD_THEMES, type CardTheme, themedManifest } from "@/core/themes";
 import { HoloCard } from "./HoloCard";
+import { type CreatedCard, keepPixVisit, pixVisit, savedCards, storeCards } from "./saved";
 
-const SAMPLE_PHOTO =
-  "https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=1000&q=85";
+const SAMPLE_PHOTO = "/exemplo.jpg";
 
-const SAMPLE_MANIFEST: CardManifest = {
-  version: 1,
-  locale: "pt-BR",
-  template: "aurora",
-  accent: "rose",
-  customColor: "#e72e83",
-  frame: "prism",
-  pattern: "waves",
-  title: "Essa foto é muito a gente",
-  message: "Todo mundo junto, ninguém olhando para a câmera. Tem a nossa cara.",
-  signature: "Com carinho, Gui",
-  occasion: "Vale guardar",
-  photoHeight: 49,
-  photoPositionX: 50,
-  photoPositionY: 50,
-};
-
-// natal.html marks the document; everything else is the same app.
-const CHRISTMAS = document.documentElement.dataset.season === "natal";
-
-const CHRISTMAS_MANIFEST: CardManifest = {
-  ...SAMPLE_MANIFEST,
-  accent: "natal",
-  frame: "gold",
-  pattern: "stars",
-  title: "Guarda um lugar na mesa",
-  message: "A gente chega dia 24, com a rabanada e as histórias de sempre. Que saudade de vocês!",
-  signature: "Com amor, Ju",
-  occasion: "Feliz Natal",
-};
-
-interface CreatedCard extends PublicCard {
-  editToken: string;
-}
+const THEMES = Object.entries(CARD_THEMES) as Array<[CardTheme, (typeof CARD_THEMES)[CardTheme]]>;
 
 interface PixCharge {
   brCode: string;
@@ -61,7 +30,7 @@ interface PixCharge {
 // "cartao": the visitor came from the link under a card someone sent them.
 const SOURCE = new URLSearchParams(location.search).get("de") === "cartao"
   ? "cartao"
-  : CHRISTMAS
+  : location.pathname.startsWith("/natal")
     ? "natal"
     : "home";
 
@@ -69,13 +38,15 @@ function sendEvent(name: ClientEvent, from = SOURCE) {
   navigator.sendBeacon?.("/e", JSON.stringify({ name, path: location.pathname, from }));
 }
 
-const STORAGE_KEY = "holocard:last-card";
+const LINK_COPIED = "Link copiado";
+const KEEP_ACCESS =
+  "Sem senha, só este navegador edita ou apaga o cartão, e ele pode perder esse acesso sozinho. No iPhone, depois de 7 dias sem visitar o site.";
 const TEMPLATE_LABELS: Record<CardManifest["template"], string> = {
   aurora: "Aurora",
   confetti: "Confete",
   keepsake: "Lembrança",
 };
-const THEME_LABELS: Record<CardManifest["accent"], string> = {
+const ACCENT_LABELS: Record<CardManifest["accent"], string> = {
   rose: "Rosa",
   aqua: "Azul",
   sun: "Dourado",
@@ -115,18 +86,23 @@ const SOCIAL_THEME_COLORS: Record<CardManifest["accent"], [string, string]> = {
 };
 
 export default function App() {
-  const creatorRef = useRef<HTMLElement>(null);
   const startedRef = useRef(false);
-  const editorRef = useRef<HTMLElement>(null);
+  const resultRef = useRef<HTMLElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const adjustRef = useRef<HTMLDetailsElement>(null);
   const openDialogRef = useRef<HTMLDialogElement>(null);
   const pixDialogRef = useRef<HTMLDialogElement>(null);
   const slugInputRef = useRef<HTMLInputElement>(null);
-  const draftManifestRef = useRef<CardManifest | null>(null);
+  // Back from a Pix in a tab the phone had dropped, or null.
+  const [returning] = useState(pixVisit);
+  const draftManifestRef = useRef<CardManifest | null>(returning?.card.manifest ?? null);
+  const sealGoneRef = useRef("");
   const [photo, setPhoto] = useState<Blob | null>(null);
   const [photoPreview, setPhotoPreview] = useState("");
-  const [prompt, setPrompt] = useState("");
+  const [theme, setTheme] = useState<CardTheme>("natal");
+  const [message, setMessage] = useState("");
+  const [title, setTitle] = useState("");
   const [signature, setSignature] = useState("");
-  const [password, setPassword] = useState("");
   const [consent, setConsent] = useState(false);
   const [existingUrl, setExistingUrl] = useState("");
   const [existingPassword, setExistingPassword] = useState("");
@@ -135,7 +111,13 @@ export default function App() {
   const [isEditingSlug, setIsEditingSlug] = useState(false);
   const [openError, setOpenError] = useState("");
   const [revisionPrompt, setRevisionPrompt] = useState("");
-  const [card, setCard] = useState<CreatedCard | null>(null);
+  const [card, setCard] = useState<CreatedCard | null>(returning?.card ?? null);
+  const [saved, setSaved] = useState(savedCards);
+  /** The browser refused to save the cards: their keys go away with the page. */
+  const [keysUnsaved, setKeysUnsaved] = useState(
+    () => returning !== null && !savedCards().some(({ id }) => id === returning.card.id),
+  );
+  const [adjusting, setAdjusting] = useState(false);
   const [busy, setBusy] = useState<
     "create" | "open" | "save" | "slug" | "password" | "revise" | "delete" | "pix" | null
   >(null);
@@ -147,20 +129,30 @@ export default function App() {
   const [charge, setCharge] = useState<PixCharge | null>(null);
   const [pixError, setPixError] = useState("");
   const [pixCopied, setPixCopied] = useState(false);
+  const [pixStarted, setPixStarted] = useState(returning !== null);
+  const [pixOpen, setPixOpen] = useState(returning?.open ?? false);
+  const [pixDeadline, setPixDeadline] = useState(returning?.deadline);
   const cardId = card?.id;
 
+  const preview = themedManifest(theme, {
+    message: message.trim() || CARD_THEMES[theme].example,
+    title,
+    signature,
+  });
+  const accent = (card?.manifest ?? preview).accent;
+  const page = (THEMES.find(([, look]) => look.accent === accent)?.[1] ?? CARD_THEMES[theme]).page;
+
+  // The page color follows the card, up to the bars around the page on a phone.
+  useLayoutEffect(() => {
+    document.documentElement.style.setProperty("--page", page);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", page);
+  }, [page]);
+
   useEffect(() => {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (!saved) return;
-    try {
-      const restored = JSON.parse(saved) as CreatedCard;
-      const manifest = CardManifestSchema.parse(restored.manifest);
-      draftManifestRef.current = manifest;
-      setCard({ ...restored, manifest });
-    } catch {
-      localStorage.removeItem(STORAGE_KEY);
-    }
-  }, []);
+    if (!cardId) return;
+    window.scrollTo({ top: 0 });
+    resultRef.current?.focus({ preventScroll: true });
+  }, [cardId]);
 
   useEffect(() => {
     fetch("/api/pix")
@@ -173,10 +165,24 @@ export default function App() {
   }, []);
 
   // The saved copy may be older than a payment or a refund.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the card or the switch changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the card changes.
   useEffect(() => {
-    if (price && cardId) refreshPaid(cardId).catch(() => undefined);
-  }, [price, cardId]);
+    if (cardId) refreshPaid(cardId).catch(() => undefined);
+  }, [cardId]);
+
+  useEffect(() => {
+    keepPixVisit(card && pixStarted ? { card, open: pixOpen, deadline: pixDeadline } : null);
+  }, [card, pixStarted, pixOpen, pixDeadline]);
+
+  // Picks the Pix up where it was. The server answers with the same code, or with the payment.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the page learns Pix is on.
+  useEffect(() => {
+    if (!price || !card || !pixStarted) return;
+    if (pixOpen) {
+      pixDialogRef.current?.showModal();
+      if (pixDeadline || !card.noPassword) requestPix();
+    } else if (pixDeadline && pixDeadline > Date.now() + 90_000) requestPix();
+  }, [price]);
 
   // Waits for the bank: every 5 seconds while the page is visible, until paid or expired.
   // biome-ignore lint/correctness/useExhaustiveDependencies: one timer per charge.
@@ -202,6 +208,20 @@ export default function App() {
     };
   }, [charge, cardId]);
 
+  // A payment can still be confirmed after an error. Stops after 5 minutes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: one timer per error.
+  useEffect(() => {
+    if (!pixError || charge || !cardId) return;
+    let checks = 60;
+    const timer = setInterval(async () => {
+      if (document.hidden) return;
+      if (checks-- <= 0) return clearInterval(timer);
+      const published = await refreshPaid(cardId).catch(() => null);
+      if (published?.paid) clearInterval(timer);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [pixError, charge, cardId]);
+
   useEffect(() => {
     if (!isEditingSlug) return;
     const frame = requestAnimationFrame(() => {
@@ -211,8 +231,38 @@ export default function App() {
     return () => cancelAnimationFrame(frame);
   }, [isEditingSlug]);
 
-  function scrollToCreator() {
-    creatorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  /** Puts a card on screen. Null goes back to making a new one. */
+  function showCard(next: CreatedCard | null) {
+    draftManifestRef.current = next?.manifest ?? null;
+    setCard(next);
+    setIsDirty(false);
+    setAdjusting(false);
+    setIsEditingSlug(false);
+    setRevisionPrompt("");
+    setEditorPassword("");
+    setCharge(null);
+    setPixError("");
+    setPixStarted(false);
+    setPixOpen(false);
+    setPixDeadline(undefined);
+    setError("");
+    setAnnouncement("");
+  }
+
+  function canLeaveCard() {
+    return !isDirty || confirm("Sair sem salvar o que você mudou?");
+  }
+
+  function remember(next: CreatedCard) {
+    const cards = [next, ...savedCards().filter(({ id }) => id !== next.id)];
+    setKeysUnsaved(!storeCards(cards));
+    setSaved(cards);
+  }
+
+  function forget(id: string) {
+    const cards = savedCards().filter((item) => item.id !== id);
+    setKeysUnsaved(!storeCards(cards));
+    setSaved(cards);
   }
 
   function markStarted() {
@@ -240,34 +290,32 @@ export default function App() {
     event.preventDefault();
     setError("");
     if (!photo) return setError("Escolha uma foto primeiro.");
-    if (prompt.trim().length < 8) return setError("Conte um pouco mais sobre a mensagem.");
-    if (password.length < 8) return setError("Crie uma senha com pelo menos 8 caracteres.");
+    if (!message.trim()) return setError("Escreva a sua frase.");
     if (!consent) return setError("Confirme que você é maior de 18 e pode publicar esta foto.");
 
     setBusy("create");
     try {
       const data = new FormData();
       data.set("photo", photo, "photo.jpg");
-      data.set("prompt", prompt.trim());
-      data.set("signature", signature.trim());
-      data.set("password", password);
+      data.set("theme", theme);
+      data.set("message", preview.message);
+      data.set("title", preview.title);
+      data.set("signature", preview.signature);
       data.set("consent", "yes");
       data.set("from", SOURCE);
-      if (CHRISTMAS) data.set("theme", "natal");
       const response = await fetch("/api/cards", { method: "POST", body: data });
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível criar o cartão.");
-      const created = payload.card as CreatedCard;
-      setCharge(null);
-      draftManifestRef.current = created.manifest;
-      setCard(created);
-      setIsDirty(false);
-      setPassword("");
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(created));
+      const created = { ...(payload.card as CreatedCard), noPassword: true };
+      remember(created);
+      showCard(created);
       setAnnouncement("Cartão publicado.");
-      requestAnimationFrame(() => {
-        editorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      });
+      setPhoto(null);
+      URL.revokeObjectURL(photoPreview);
+      setPhotoPreview("");
+      setMessage("");
+      setTitle("");
+      setConsent(false);
 
       try {
         await uploadSocialPreview(created, photo);
@@ -284,6 +332,8 @@ export default function App() {
   async function openExistingCard(event: React.FormEvent) {
     event.preventDefault();
     setOpenError("");
+    const renewing = card !== null && existingUrl.trim() === card.url;
+    if (!renewing && !canLeaveCard()) return;
     if (existingPassword.length < 8) {
       setOpenError("A senha precisa ter pelo menos 8 caracteres.");
       return;
@@ -298,16 +348,22 @@ export default function App() {
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "URL ou senha incorretos.");
       const opened = payload.card as CreatedCard;
-      setCharge(null);
-      draftManifestRef.current = opened.manifest;
-      setCard(opened);
-      setIsDirty(false);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(opened));
+      const known = savedCards().find(({ id }) => id === opened.id);
+      if (known) {
+        const check = await fetch(`/api/cards/${opened.id}/key`, { headers: { "x-edit-token": known.editToken } });
+        if (!check.ok) throw new Error("Não deu para abrir agora. Tente de novo.");
+        if ((await readJson(check)).permanent) opened.editToken = known.editToken;
+      }
+      remember(opened);
+      if (renewing && opened.id === card.id) {
+        // Same card, new key: what was being edited stays on screen.
+        setCard((current) => current && { ...opened, manifest: isDirty ? current.manifest : opened.manifest });
+        if (!isDirty) draftManifestRef.current = opened.manifest;
+        setError("");
+        setPixError("");
+      } else showCard(opened);
       setExistingPassword("");
       openDialogRef.current?.close();
-      requestAnimationFrame(() => {
-        editorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      });
     } catch (cause) {
       setOpenError(cause instanceof Error ? cause.message : "URL ou senha incorretos.");
     } finally {
@@ -330,12 +386,12 @@ export default function App() {
       });
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível revisar.");
-      const updated = { ...(payload.card as PublicCard), editToken: card.editToken } as CreatedCard;
+      const updated: CreatedCard = { ...card, ...(payload.card as PublicCard) };
       draftManifestRef.current = updated.manifest;
       setCard(updated);
       setIsDirty(false);
       setRevisionPrompt("");
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      remember(updated);
       setAnnouncement(`Revisão ${updated.revisionCount} publicada.`);
       try {
         await refreshSocialPreview(updated);
@@ -390,7 +446,7 @@ export default function App() {
       });
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível salvar as mudanças.");
-      const updated = { ...(payload.card as PublicCard), editToken: card.editToken } as CreatedCard;
+      const updated: CreatedCard = { ...card, ...(payload.card as PublicCard) };
       if (draftManifestRef.current === sent) {
         draftManifestRef.current = updated.manifest;
         setCard(updated);
@@ -401,7 +457,7 @@ export default function App() {
         setCard((current) => current && { ...updated, manifest: current.manifest });
         setAnnouncement("Mudanças salvas. Falta salvar o que você escreveu depois.");
       }
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      remember(updated);
 
       try {
         await refreshSocialPreview(updated);
@@ -437,23 +493,35 @@ export default function App() {
         : current,
     );
     // Without a signature the link preview shows the seal in its place.
-    if (paid && card?.id === id && !card.paid && !published.manifest.signature) {
+    if (paid && card?.id === id && !card.paid && !published.manifest.signature && sealGoneRef.current !== id) {
+      sealGoneRef.current = id;
       refreshSocialPreview({ ...published, editToken: card.editToken })
         .then(() => {
-          const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as CreatedCard | null;
-          if (saved?.id === id) localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...saved, paid }));
+          const stored = savedCards().find((item) => item.id === id);
+          if (stored) remember({ ...stored, paid });
         })
         .catch(() => undefined); // not saved as paid: the next visit tries again
     }
     return published;
   }
 
-  async function openPix() {
+  function openPix() {
     if (!card) return;
+    setPixStarted(true);
+    setPixOpen(true);
     setPixError("");
     setPixCopied(false);
-    if (!pixDialogRef.current?.open) pixDialogRef.current?.showModal();
-    if (charge) return;
+    setError("");
+    pixDialogRef.current?.showModal();
+    // Without a password, the window asks for one first.
+    if (!charge && (pixDeadline || !card.noPassword)) requestPix();
+  }
+
+  async function requestPix() {
+    if (!card) return;
+    setError("");
+    setPixError("");
+    setPixCopied(false);
     setBusy("pix");
     try {
       const response = await fetch(`/api/cards/${card.id}/pix`, {
@@ -464,7 +532,9 @@ export default function App() {
       if (!response.ok) throw new Error(payload.error ?? "O Pix não respondeu. Tente de novo.");
       if (payload.paid) await refreshPaid(card.id);
       else if (payload.brCode && payload.qr && payload.expiresInMs) {
-        setCharge({ brCode: payload.brCode, qr: payload.qr, deadline: Date.now() + payload.expiresInMs });
+        const deadline = Date.now() + payload.expiresInMs;
+        setCharge({ brCode: payload.brCode, qr: payload.qr, deadline });
+        setPixDeadline(deadline);
       }
     } catch (cause) {
       setPixError(cause instanceof Error ? cause.message : "O Pix não respondeu. Tente de novo.");
@@ -473,7 +543,7 @@ export default function App() {
     }
   }
 
-  async function saveEditorPassword(event: React.FormEvent) {
+  async function saveEditorPassword(event: React.FormEvent, next?: () => Promise<void>) {
     event.preventDefault();
     if (!card || editorPassword.length < 8) {
       setError("A senha precisa ter pelo menos 8 caracteres.");
@@ -490,11 +560,25 @@ export default function App() {
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível salvar a senha.");
       setEditorPassword("");
-      setAnnouncement("Senha de edição salva.");
+      setCard((current) => current && { ...current, noPassword: undefined });
+      const stored = savedCards().find(({ id }) => id === card.id);
+      if (stored) remember({ ...stored, noPassword: undefined });
+      setAnnouncement("Senha salva.");
+      await next?.();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível salvar a senha.");
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function copyLink() {
+    if (!card) return;
+    try {
+      await navigator.clipboard.writeText(card.url);
+      setAnnouncement(LINK_COPIED);
+    } catch {
+      setError(`Não deu para copiar. O link é ${card.url}`);
     }
   }
 
@@ -511,9 +595,9 @@ export default function App() {
       });
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível mudar a URL.");
-      const updated = { ...(payload.card as PublicCard), editToken: card.editToken } as CreatedCard;
+      const updated: CreatedCard = { ...card, ...(payload.card as PublicCard) };
       setCard((current) => current && { ...updated, manifest: current.manifest });
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      remember(updated);
       setSlugDraft(updated.slug);
       setIsEditingSlug(false);
       setAnnouncement("URL atualizada.");
@@ -536,12 +620,12 @@ export default function App() {
         headers: { "x-edit-token": card.editToken },
       });
       const payload = await readJson(response);
-      if (!response.ok) throw new Error(payload.error ?? "Não foi possível apagar.");
-      setCard(null);
-      setCharge(null);
-      draftManifestRef.current = null;
-      setIsDirty(false);
-      localStorage.removeItem(STORAGE_KEY);
+      // Already gone is as good as deleted: it must not stay in the list.
+      if (!response.ok && response.status !== 404) {
+        throw new Error(payload.error ?? "Não foi possível apagar.");
+      }
+      forget(card.id);
+      showCard(null);
       setAnnouncement("Cartão e foto apagados.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível apagar.");
@@ -550,35 +634,64 @@ export default function App() {
     }
   }
 
+  const passwordForm = (submit: string, next?: () => Promise<void>) => (
+    <form className="revision" onSubmit={(event) => saveEditorPassword(event, next)}>
+      <label>
+        <span>Nova senha</span>
+        <input
+          type="password"
+          minLength={8}
+          maxLength={128}
+          autoComplete="new-password"
+          placeholder="Mínimo de 8 caracteres"
+          value={editorPassword}
+          onChange={(event) => setEditorPassword(event.target.value)}
+        />
+      </label>
+      <button type="submit" disabled={busy !== null || editorPassword.length < 8}>
+        {busy === "password" ? "Salvando…" : submit}
+      </button>
+    </form>
+  );
+
+  const openWithPassword = (className?: string) => (
+    <button
+      className={className}
+      type="button"
+      onClick={() => {
+        pixDialogRef.current?.close();
+        setExistingUrl(card?.url ?? "");
+        setOpenError("");
+        openDialogRef.current?.showModal();
+      }}
+    >
+      Abrir com a senha
+    </button>
+  );
+
   return (
     <>
       <header className="site-header">
-        <a className="wordmark" href="/" aria-label="holocard, página inicial">
+        <a className="wordmark" href="/" aria-label="holocard, página inicial" onClick={() => keepPixVisit(null)}>
           holocard <span>✦</span>
         </a>
-        <div className="header-actions">
-          <button
-            className="header-open"
-            type="button"
-            onClick={() => {
-              setOpenError("");
-              openDialogRef.current?.showModal();
-            }}
-          >
-            Abrir cartão
-          </button>
-          <button className="header-cta" type="button" onClick={scrollToCreator}>
-            Fazer cartão
-          </button>
-        </div>
+        <button
+          className="header-open"
+          type="button"
+          onClick={() => {
+            setOpenError("");
+            openDialogRef.current?.showModal();
+          }}
+        >
+          {saved.length > 0 ? "Meus cartões" : "Abrir cartão"}
+        </button>
       </header>
 
-      <dialog className="open-card-dialog" ref={openDialogRef}>
+      <dialog className="open-card-dialog" ref={openDialogRef} aria-labelledby="open-title">
         <form onSubmit={openExistingCard}>
           <div className="dialog-heading">
             <div>
-              <p>Continuar editando</p>
-              <h2>Abra um cartão existente.</h2>
+              <h2 id="open-title">{saved.length > 0 ? "Meus cartões" : "Abrir cartão"}</h2>
             </div>
             <button
               className="dialog-close"
@@ -589,8 +702,35 @@ export default function App() {
               ×
             </button>
           </div>
+          {saved.length > 0 ? (
+            <>
+              <ul className="saved-cards">
+                {saved.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={() => {
+                        openDialogRef.current?.close();
+                        if (item.id !== card?.id && canLeaveCard()) showCard(item);
+                      }}
+                    >
+                      <img src={item.photoUrl} alt="" loading="lazy" />
+                      <span>
+                        <strong>{item.manifest.title}</strong>
+                        {item.manifest.message}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <p className="dialog-note">Feito em outro aparelho? Abra com o link e a senha.</p>
+            </>
+          ) : (
+            <p className="dialog-note">Use o link e a senha do cartão.</p>
+          )}
           <label className="field">
-            <span>URL do cartão</span>
+            <span>Link do cartão</span>
             <input
               type="url"
               required
@@ -613,12 +753,12 @@ export default function App() {
           </label>
           {openError ? <p className="dialog-error">{openError}</p> : null}
           <button className="primary-button wide" type="submit" disabled={busy !== null}>
-            {busy === "open" ? "Abrindo…" : "Abrir editor"}
+            {busy === "open" ? "Abrindo…" : "Abrir"}
           </button>
         </form>
       </dialog>
 
-      <dialog className="open-card-dialog" ref={pixDialogRef} aria-labelledby="pix-title">
+      <dialog className="open-card-dialog" ref={pixDialogRef} aria-labelledby="pix-title" onClose={() => setPixOpen(false)}>
         <div className="pix-panel">
           <div className="dialog-heading">
             <div>
@@ -640,7 +780,20 @@ export default function App() {
                 O selo saiu e os acabamentos estão liberados neste cartão. Quem abriu o link há pouco
                 pode levar até 5 minutos para ver a mudança.
               </p>
-              <button className="primary-button wide" type="button" onClick={() => pixDialogRef.current?.close()}>
+              {card.noPassword ? (
+                <>
+                  <p>{KEEP_ACCESS}</p>
+                  {passwordForm("Salvar senha")}
+                </>
+              ) : null}
+              <button
+                className="primary-button wide"
+                type="button"
+                onClick={() => {
+                  pixDialogRef.current?.close();
+                  if (adjustRef.current) adjustRef.current.open = true;
+                }}
+              >
                 Escolher os acabamentos
               </button>
             </>
@@ -672,228 +825,166 @@ export default function App() {
             </>
           ) : busy === "pix" ? (
             <p role="status">Gerando seu Pix…</p>
+          ) : card?.noPassword && !pixDeadline && !pixError ? (
+            <>
+              <p>
+                <strong>Antes de pagar, crie uma senha.</strong> {KEEP_ACCESS}
+              </p>
+              {passwordForm("Salvar e ir para o Pix", requestPix)}
+              <button className="skip-button" type="button" onClick={requestPix} disabled={busy !== null}>
+                Pular e ir para o Pix
+              </button>
+            </>
           ) : null}
+          {error ? (
+            <p className="dialog-error" role="alert">
+              {error}
+            </p>
+          ) : null}
+          {card?.paid ? null : (
+            <small>
+              Também libera neve animada e moldura especial neste cartão, uma vez só. Veja os{" "}
+              <a href="/termos" target="_blank" rel="noopener">
+                termos
+              </a>{" "}
+              e o{" "}
+              <a href="/reembolso" target="_blank" rel="noopener">
+                reembolso em até 7 dias
+              </a>
+              .
+            </small>
+          )}
           {pixError && !card?.paid ? (
             <p className="dialog-error" role="alert">
               {pixError}
             </p>
           ) : null}
           {pixError && !charge && !card?.paid && busy !== "pix" ? (
-            <button className="primary-button wide" type="button" onClick={openPix}>
-              Gerar outro Pix
-            </button>
+            pixError === INVALID_KEY ? (
+              openWithPassword("primary-button wide")
+            ) : (
+              <button className="primary-button wide" type="button" onClick={requestPix}>
+                Tentar de novo
+              </button>
+            )
           ) : null}
         </div>
       </dialog>
 
       <main>
-        <section className="hero">
-          <div className="hero-copy">
-            {CHRISTMAS ? (
-              <h1>
-                Mande um cartão de Natal que brilha <span>✦</span>
-              </h1>
-            ) : (
-              <h1>
-                Toda ocasião 🩷 merece um holocard <span>✦</span>
-              </h1>
-            )}
-            <p className="hero-body">
-              {CHRISTMAS
-                ? "Sua foto, suas palavras, direto no zap da família. Quem recebe abre no celular, mexe o aparelho e vê o cartão brilhar."
-                : "Surpreenda quem você gosta com um cartão feito só para ela. Conte a ocasião e o holocard monta a mensagem, o visual e o link para você enviar."}
-            </p>
-            <div className="hero-actions">
-              <button className="primary-button" type="button" onClick={scrollToCreator}>
-                {CHRISTMAS ? "Fazer meu cartão de Natal" : "Fazer um cartão"}
-              </button>
-              <a className="text-link" href="#como-funciona">
-                Como funciona
-              </a>
-            </div>
-            <p className="hero-trust">
-              {CHRISTMAS ? "É grátis e não" : "Não"} precisa criar conta. Você pode pedir 2 ajustes e apagar o cartão quando quiser.
-            </p>
-          </div>
-          <section className="hero-card" aria-label="Exemplo interativo de holocard">
-            <HoloCard manifest={CHRISTMAS ? CHRISTMAS_MANIFEST : SAMPLE_MANIFEST} photoUrl={SAMPLE_PHOTO} />
-            <p>Mexa o cursor para ver a luz mudar.</p>
-          </section>
-        </section>
-
-        <section className="how" id="como-funciona">
-          <div>
-            <span>1</span>
-            <h3>Escolha a foto</h3>
-            <p>Ela é reduzida no seu próprio navegador antes do envio.</p>
-          </div>
-          <div>
-            <span>2</span>
-            <h3>Escreva do seu jeito</h3>
-            <p>O texto é revisado sem trocar nomes nem inventar detalhes.</p>
-          </div>
-          <div>
-            <span>3</span>
-            <h3>Mande o link</h3>
-            <p>A pessoa abre no celular e vê o cartão na hora.</p>
-          </div>
-        </section>
-
-        <section className="creator" ref={creatorRef}>
-          <div className="creator-intro">
-            <p>Agora é a sua vez</p>
-            <h2>Escolha uma foto e escreva como você falaria.</h2>
-            <p>
-              Pode mandar o texto do jeito que vier, em qualquer idioma. O holocard corrige a
-              escrita e organiza a mensagem sem inventar nomes ou fatos.
-            </p>
-          </div>
-
-          <form className="creator-intake" onSubmit={createCard}>
-            <div className="field intake-photo">
-              <span>Foto</span>
-              <label className={`photo-input ${photoPreview ? "has-photo" : ""}`}>
-                {photoPreview ? (
-                  <img src={photoPreview} alt="Prévia da foto escolhida" />
-                ) : (
-                  <span>
-                    <strong>Adicionar uma foto</strong>
-                    JPG, PNG ou WebP · até 8 MB
-                  </span>
-                )}
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={(event) => choosePhoto(event.target.files?.[0])}
-                />
-              </label>
+        {card ? (
+          <section
+            key={card.id}
+            className="screen is-result"
+            ref={resultRef}
+            tabIndex={-1}
+            aria-labelledby="result-title"
+          >
+            <div className="screen-copy">
+              <h1 id="result-title">Seu cartão está pronto.</h1>
             </div>
 
-            <label className="field intake-message">
-              <span>O que você quer falar para essa pessoa?</span>
-              <textarea
-                value={prompt}
-                maxLength={800}
-                rows={10}
-                placeholder={
-                  CHRISTMAS
-                    ? "Ex.: Feliz Natal, vó! A gente chega dia 24. As crianças já perguntaram da rabanada."
-                    : "Ex.: A Tally faz aniversário. Somos amigas desde a escola. Quero desejar um ano leve."
-                }
-                onChange={(event) => {
-                  markStarted();
-                  setPrompt(event.target.value);
-                }}
-              />
-              <small>{prompt.length}/800</small>
-            </label>
-
-            <div className="intake-side">
-              <label className="field">
-                <span>Quem assina? (opcional)</span>
-                <input
-                  value={signature}
-                  maxLength={60}
-                  placeholder="Ex.: Com carinho, Ju"
-                  onChange={(event) => setSignature(event.target.value)}
-                />
-                <small>{signature.length}/60</small>
-              </label>
-              <label className="field">
-                <span>Senha para editar depois</span>
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  maxLength={128}
-                  autoComplete="new-password"
-                  placeholder="Mínimo de 8 caracteres"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
-                <small>Você vai usar essa senha para editar ou apagar o cartão.</small>
-              </label>
-              <label className="consent">
-                <input
-                  type="checkbox"
-                  required
-                  checked={consent}
-                  onChange={(event) => setConsent(event.target.checked)}
-                />
-                <span>Sou maior de 18 e posso publicar esta foto.</span>
-              </label>
-              <button className="primary-button wide" type="submit" disabled={busy !== null}>
-                {busy === "create" ? "Montando o cartão…" : "Fazer meu holocard"}
-              </button>
-              <p className="privacy-note">A foto fica pública para quem tiver o link. Antes, uma IA confere a foto e o texto.</p>
-            </div>
-          </form>
-          {!card && error ? <p className="error-message">{error}</p> : null}
-        </section>
-
-        <section className="editor" ref={editorRef} aria-labelledby="editor-title">
-          <div className="editor-intro">
-            <p>Editor</p>
-            <h2 id="editor-title">Deixe o cartão do seu jeito.</h2>
-            <p>Clique no texto para escrever. Os controles mudam a foto e a cor na hora.</p>
-          </div>
-
-          {card ? (
-            <div className="share-bar">
-              {busy === "create" || busy === "save" || busy === "revise" ? (
-                <span className="whatsapp-button" aria-disabled="true">
-                  {busy === "revise" ? "Ajustando o texto…" : "Preparando o link…"}
-                </span>
-              ) : isDirty && !error ? (
-                <button className="whatsapp-button" type="button" onClick={saveCard}>
-                  Salvar para mandar no WhatsApp
-                </button>
-              ) : (
-                <a
-                  className="whatsapp-button"
-                  href={whatsappUrl(
-                    `Fiz um cartão para você ✨ Abre no celular e mexe o aparelho que ele brilha: ${card.url}`,
-                  )}
-                  target="_blank"
-                  rel="noopener"
-                  onClick={() => sendEvent("share_whatsapp", "editor")}
-                >
-                  {isDirty ? "Mandar a última versão salva" : "Mandar no WhatsApp"}
-                </a>
-              )}
-              <a className="text-link" href={card.url} target="_blank" rel="noreferrer">
-                Ver o cartão
-              </a>
-              {isDirty && error ? (
-                <p className="share-error" role="alert">
-                  {error} O que você mudou ainda não está no cartão.{" "}
-                  <button type="button" onClick={saveCard} disabled={busy !== null}>
-                    Salvar de novo
-                  </button>
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-
-          {card ? (
-            // The revision replaces the text, so nothing here can be edited until it arrives.
-            <div className="editor-workspace" inert={busy === "revise"}>
-              <div className="editor-preview" aria-live="polite">
+            <div className={`screen-card${adjusting ? " is-adjusting" : ""}`} ref={cardRef}>
+              {/* The revision replaces the text, so nothing here can be edited until it arrives. */}
+              <div inert={busy === "revise"}>
                 <HoloCard
                   manifest={card.manifest}
                   photoUrl={card.photoUrl}
                   paid={card.paid}
-                  editable
+                  editable={adjusting}
                   onFieldChange={updateTextField}
                   onPhotoPositionChange={(x, y) =>
                     updateManifest({ photoPositionX: x, photoPositionY: y })
                   }
-                  className="editor-holocard"
                 />
-                <p>Clique diretamente no título, na mensagem ou na assinatura para editar.</p>
+              </div>
+              {adjusting ? <p>Toque no texto para escrever. Arraste a foto para reposicionar.</p> : null}
+            </div>
+
+            <div className="screen-controls">
+              <div className="share-bar">
+                {busy === "create" || busy === "save" || busy === "revise" ? (
+                  <span className="whatsapp-button" aria-disabled="true">
+                    {busy === "revise" ? "Ajustando o texto…" : "Preparando o link…"}
+                  </span>
+                ) : isDirty && !error ? (
+                  <button className="whatsapp-button" type="button" onClick={saveCard}>
+                    Salvar para mandar no WhatsApp
+                  </button>
+                ) : (
+                  <a
+                    className="whatsapp-button"
+                    href={whatsappUrl(
+                      `Fiz um cartão para você ✨ Abre no celular e mexe o aparelho que ele brilha: ${card.url}`,
+                    )}
+                    target="_blank"
+                    rel="noopener"
+                    onClick={() => sendEvent("share_whatsapp", "editor")}
+                  >
+                    {isDirty ? "Mandar a última versão salva" : "Mandar no WhatsApp"}
+                  </a>
+                )}
+                <button className="text-link" type="button" onClick={copyLink}>
+                  {announcement === LINK_COPIED ? LINK_COPIED : "Copiar link"}
+                </button>
+                <a className="text-link" href={card.url} target="_blank" rel="noreferrer">
+                  Ver o cartão
+                </a>
+                <button
+                  className="text-link"
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => {
+                    if (canLeaveCard()) showCard(null);
+                  }}
+                >
+                  Fazer outro
+                </button>
+                {price && !card.paid ? (
+                  <button className="seal-link" type="button" onClick={openPix} disabled={busy !== null}>
+                    {charge ? "Ver o Pix que está esperando" : `Tirar o selo “holocard ✦” por ${price}`}
+                  </button>
+                ) : null}
               </div>
 
-              <aside className="editor-controls" aria-label="Controles do cartão">
+              {error ? (
+                <p className="error-message" role="alert">
+                  {error}
+                  {error === INVALID_KEY ? <> {openWithPassword()}</> : isDirty ? (
+                    <>
+                      {" "}
+                      O que você mudou ainda não está no cartão.{" "}
+                      <button type="button" onClick={saveCard} disabled={busy !== null}>
+                        Salvar de novo
+                      </button>
+                    </>
+                  ) : null}
+                </p>
+              ) : null}
+
+              {/* A lost key is certain here, so the form is already open. */}
+              <details className="drawer" open={(card.noPassword && keysUnsaved) || undefined}>
+                <summary>{card.noPassword ? "Criar uma senha" : "Trocar a senha"}</summary>
+                <div className="drawer-panel">{passwordForm("Salvar senha")}</div>
+              </details>
+              <p className="screen-note">
+                {!card.noPassword
+                  ? "Com o link e a senha, você edita este cartão em qualquer aparelho."
+                  : keysUnsaved
+                    ? "Este navegador não deixou guardar o cartão. Crie uma senha antes de sair desta página, ou você não vai mais conseguir editar nem apagar."
+                    : KEEP_ACCESS}
+              </p>
+
+              <details
+                className="drawer"
+                ref={adjustRef}
+                onToggle={(event) => {
+                  setAdjusting(event.currentTarget.open);
+                  if (event.currentTarget.open) cardRef.current?.scrollIntoView({ block: "nearest" });
+                }}
+              >
+                <summary>Ajustar</summary>
+                <div className="editor-controls drawer-panel" inert={busy === "revise"}>
                 <div className="editor-savebar">
                   <label className="template-select">
                     <span>Modelo</span>
@@ -967,7 +1058,7 @@ export default function App() {
                           checked={card.manifest.accent === accent}
                           onChange={() => updateManifest({ accent })}
                         />
-                        <span className="sr-only">{THEME_LABELS[accent]}</span>
+                        <span className="sr-only">{ACCENT_LABELS[accent]}</span>
                       </label>
                     ))}
                       <label
@@ -1093,7 +1184,7 @@ export default function App() {
                 ) : null}
 
                 <div className="control-group publish-controls">
-                  <span className="control-title">Link publicado</span>
+                  <span className="control-title">Endereço do cartão</span>
                   {isEditingSlug ? (
                     <form className="slug-editor" onSubmit={saveSlug}>
                       <label>
@@ -1140,15 +1231,6 @@ export default function App() {
                       </button>
                     </div>
                   )}
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await navigator.clipboard.writeText(card.url);
-                      setAnnouncement("Link copiado.");
-                    }}
-                  >
-                    Copiar link
-                  </button>
                 </div>
 
                 <details className="editor-disclosure">
@@ -1176,60 +1258,139 @@ export default function App() {
                 </form>
                 </details>
 
-                <details className="editor-disclosure">
-                  <summary>Senha de edição</summary>
-                <form className="revision password-control" onSubmit={saveEditorPassword}>
-                  <label>
-                    <span>Nova senha</span>
-                    <input
-                      type="password"
-                      minLength={8}
-                      maxLength={128}
-                      autoComplete="new-password"
-                      placeholder="Nova senha, mínimo de 8 caracteres"
-                      value={editorPassword}
-                      onChange={(event) => setEditorPassword(event.target.value)}
-                    />
-                  </label>
-                  <small>Use essa senha para reabrir o editor em outro aparelho.</small>
-                  <button
-                    type="submit"
-                    disabled={busy !== null || editorPassword.length < 8}
-                  >
-                    {busy === "password" ? "Salvando…" : "Salvar senha"}
-                  </button>
-                </form>
-                </details>
-
                 <button className="delete-button" type="button" onClick={deleteCard} disabled={busy !== null}>
                   {busy === "delete" ? "Apagando…" : "Apagar cartão e foto"}
                 </button>
-              </aside>
+                </div>
+              </details>
             </div>
-          ) : (
-            <div className="editor-empty">
-              <div className="empty-shine" aria-hidden="true" />
-              <strong>O editor abre depois que você criar o cartão.</strong>
-              <p>A prévia grande e os controles vão aparecer neste espaço.</p>
+          </section>
+        ) : (
+          <form className="screen" onSubmit={createCard} noValidate inert={busy === "create"}>
+            <div className="screen-copy">
+              <h1>
+                Faça um cartão <br />
+                de {theme === "natal" ? "Natal" : CARD_THEMES[theme].label.toLowerCase()} que brilha.
+              </h1>
+              <p>Sua foto, sua frase, direto no zap. É grátis.</p>
             </div>
-          )}
-          {card && error ? <p className="error-message">{error}</p> : null}
-          <p className="sr-only" aria-live="polite">
-            {announcement}
-          </p>
-        </section>
 
-        <section className="open-source">
-          <p>Código aberto</p>
-          <h2>O código do cartão é open source.</h2>
-          <p>
-            Os modelos, o gerador e as instruções para agentes ficam no repositório. Dá para criar
-            um HTML no seu computador sem enviar a foto para o holocard.
-          </p>
-          <a href="https://github.com/decocms/holocard" target="_blank" rel="noreferrer">
-            Abrir no GitHub
-          </a>
-        </section>
+            <div className="screen-card">
+              <HoloCard
+                manifest={preview}
+                photoUrl={photoPreview || SAMPLE_PHOTO}
+                photoInputId={photo ? undefined : "photo"}
+              />
+              {photo ? null : (
+                <span className="photo-hint" aria-hidden="true">
+                  Foto de exemplo.
+                  <br />
+                  Ponha a sua.
+                </span>
+              )}
+            </div>
+
+            <div className="screen-controls">
+              <label className="photo-input">
+                {photoPreview ? <img src={photoPreview} alt="" /> : null}
+                <strong>{photo ? "Trocar a foto" : "Escolher a foto"}</strong>
+                <input
+                  id="photo"
+                  type="file"
+                  aria-label={photo ? "Trocar a foto" : "Escolher a foto"}
+                  aria-describedby="photo-help"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(event) => {
+                    choosePhoto(event.target.files?.[0]);
+                    event.target.value = "";
+                  }}
+                />
+                <small id="photo-help">
+                  {photo ? "O enquadramento dá para ajustar depois." : "JPG, PNG ou WebP, até 8 MB"}
+                </small>
+              </label>
+
+              <label className="field">
+                <span>Sua frase</span>
+                <textarea
+                  value={message}
+                  maxLength={320}
+                  rows={2}
+                  placeholder={CARD_THEMES[theme].example}
+                  onChange={(event) => {
+                    markStarted();
+                    setMessage(event.target.value);
+                  }}
+                />
+                {message.length > 240 ? <small>{message.length}/320</small> : null}
+              </label>
+
+              <fieldset className="themes">
+                <legend>Tema</legend>
+                {THEMES.map(([id, look]) => (
+                  <label key={id} className="theme-chip" style={{ background: look.page }}>
+                    <input
+                      className="theme-radio"
+                      type="radio"
+                      name="theme"
+                      value={id}
+                      checked={theme === id}
+                      onChange={() => setTheme(id)}
+                    />
+                    {look.label}
+                  </label>
+                ))}
+              </fieldset>
+
+              <details className="drawer">
+                <summary>Assinar e trocar o título (opcional)</summary>
+                <div className="drawer-fields">
+                  <label className="field">
+                    <span>Quem assina</span>
+                    <input
+                      value={signature}
+                      maxLength={60}
+                      placeholder="Ex.: Com carinho, Ju"
+                      onChange={(event) => setSignature(event.target.value)}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Título</span>
+                    <input
+                      value={title}
+                      maxLength={60}
+                      placeholder={CARD_THEMES[theme].title}
+                      onChange={(event) => setTitle(event.target.value)}
+                    />
+                  </label>
+                </div>
+              </details>
+
+              <label className="consent">
+                <input
+                  type="checkbox"
+                  checked={consent}
+                  onChange={(event) => setConsent(event.target.checked)}
+                />
+                <span>Sou maior de 18 e posso publicar esta foto.</span>
+              </label>
+              {error ? (
+                <p className="error-message" role="alert">
+                  {error}
+                </p>
+              ) : null}
+              <button className="primary-button wide" type="submit" disabled={busy !== null}>
+                {busy === "create" ? "Criando o cartão…" : "Criar meu cartão"}
+              </button>
+              <p className="screen-note">
+                A foto fica pública para quem tiver o link. Antes, uma IA confere a foto e o texto.
+              </p>
+            </div>
+          </form>
+        )}
+        <p className="sr-only" aria-live="polite">
+          {announcement}
+        </p>
       </main>
 
       <footer>
@@ -1241,9 +1402,6 @@ export default function App() {
         >
           construído com carinho pelo time <b>decocms.com</b> <i aria-hidden="true">→</i>
         </a>
-        <span className="brand-mark">
-          holocard <span>✦</span>
-        </span>
         {price ? (
           <nav className="legal-links" aria-label="Informações legais">
             <a href="/termos">Termos</a>
@@ -1251,6 +1409,9 @@ export default function App() {
             <a href="/reembolso">Reembolso</a>
           </nav>
         ) : null}
+        <a href="https://github.com/decocms/holocard" target="_blank" rel="noreferrer">
+          Código aberto no GitHub
+        </a>
         <a href="https://poke-holo.simey.me/" target="_blank" rel="noreferrer">
           Efeito baseado no trabalho de poke-holo
         </a>
@@ -1269,6 +1430,7 @@ interface ApiPayload {
   brCode?: string;
   qr?: string;
   expiresInMs?: number;
+  permanent?: boolean;
 }
 
 async function readJson(response: Response): Promise<ApiPayload> {
