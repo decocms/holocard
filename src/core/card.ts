@@ -511,8 +511,8 @@ export function renderCardDocument(
   body[data-accent="natal"]{--reveal-a:oklch(.5 .19 27);--reveal-b:oklch(.22 .07 155);background:radial-gradient(circle at 18% 12%,oklch(.5 .19 27),transparent 36%),radial-gradient(circle at 84% 84%,oklch(.6 .13 82),transparent 34%),oklch(.22 .07 155)}
   body[data-accent="custom"]{--reveal-a:color-mix(in oklch,var(--custom-color) 58%,black);--reveal-b:color-mix(in oklch,var(--custom-color) 16%,black);background:radial-gradient(circle at 18% 12%,color-mix(in oklch,var(--custom-color) 72%,white),transparent 34%),radial-gradient(circle at 82% 82%,color-mix(in oklch,var(--custom-color) 54%,black),transparent 38%),color-mix(in oklch,var(--custom-color) 14%,black)}
   .page{position:fixed;inset:0;box-sizing:border-box;display:grid;place-items:center;width:100%;height:var(--app-height,100svh);overflow:hidden;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
-  .page:has(.card-actions){grid-template-rows:minmax(0,1fr) auto;gap:12px}
-  .card-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 20px;width:min(100%,400px);visibility:hidden}
+  .page:has(.card-actions){grid-template:minmax(0,1fr) auto/minmax(0,1fr);gap:12px}
+  .card-actions{position:relative;z-index:1;display:flex;flex-wrap:wrap;justify-content:center;gap:4px 20px;width:min(100%,400px);visibility:hidden}
   .holo-published-card[data-revealed="true"] ~ .card-actions{visibility:visible}
   .card-actions a{display:inline-flex;align-items:center;min-height:44px;color:white;font-size:.95rem;font-weight:700;text-underline-offset:4px}
   .card-actions a:focus-visible{outline:3px solid white;outline-offset:3px}
