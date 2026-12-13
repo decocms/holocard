@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { brText, storedPixKey } from "./brcode";
 
 export const CARD_TEMPLATES = ["aurora", "confetti", "keepsake"] as const;
 export const CARD_ACCENTS = ["rose", "aqua", "sun", "violet", "mint", "natal", "custom"] as const;
@@ -25,6 +26,14 @@ export const CardManifestSchema = z.object({
   photoPositionY: z.number().int().min(0).max(100).default(50),
   // Not in cardManifestJsonSchema: the model does not choose paid extras.
   finishes: z.array(z.enum(CARD_FINISHES)).max(CARD_FINISHES.length).optional(),
+  // Only on a caixinha. Not in cardManifestJsonSchema either: no model sees or writes a Pix key.
+  pix: z
+    .object({
+      key: z.string().refine((key) => storedPixKey(key) !== undefined),
+      /** Who the payer should see in the bank app. */
+      name: z.string().trim().min(1).max(60).refine((name) => brText(name, 25) !== ""),
+    })
+    .optional(),
 });
 
 export type CardManifest = z.infer<typeof CardManifestSchema>;
@@ -95,6 +104,7 @@ export const CLIENT_EVENTS = [
   "card_open",
   "card_cta_click",
   "report_click",
+  "pix_copy",
 ] as const;
 
 export type ClientEvent = (typeof CLIENT_EVENTS)[number];
