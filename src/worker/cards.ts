@@ -12,7 +12,7 @@ export const CARD_CACHE_CONTROL = "public, max-age=300, s-maxage=300";
 export const CARD_CACHE_NAME = "holocard-v2";
 
 // Addresses the site itself answers.
-const RESERVED_SLUGS = ["natal", "index", "api", "mcp", "media", "assets", "denunciar", "e", "termos", "privacidade", "reembolso"];
+const RESERVED_SLUGS = ["natal", "index", "api", "mcp", "media", "assets", "denunciar", "e", "caixinha", "termos", "privacidade", "reembolso"];
 
 interface CardRow {
   id: string;
@@ -109,8 +109,17 @@ async function requireSafeContent(
   );
 }
 
-function publishedText({ occasion, title, message, signature }: CardManifest): string {
-  return [occasion, title, message, signature].filter(Boolean).join("\n");
+function publishedText({ occasion, title, message, signature, pix }: CardManifest): string {
+  return [occasion, title, message, signature, pix?.name].filter(Boolean).join("\n");
+}
+
+/** The history never holds a Pix key, so a key the person replaced is gone from the site. */
+function historyJson(manifest: CardManifest): string {
+  return JSON.stringify({ ...manifest, pix: undefined });
+}
+
+function isCaixinha(row: CardRow): boolean {
+  return Boolean(CardManifestSchema.parse(JSON.parse(row.manifest_json)).pix);
 }
 
 /** Looks at the bytes: names and content-type headers are only claims. */
@@ -140,7 +149,7 @@ export async function createCard(
     /** Words and look already chosen by the person: published as they are, no text model. */
     manifest?: CardManifest;
     /** For the funnel. */
-    theme?: CardTheme;
+    theme?: CardTheme | "caixinha";
   },
 ): Promise<PublicCard & { editToken: string }> {
   if (!input.consent) {
@@ -152,6 +161,7 @@ export async function createCard(
   await requireSafeContent(env, "create", {
     text: publishedText(manifest),
     image: input.photo,
+    caixinha: Boolean(manifest.pix),
   });
   const id = crypto.randomUUID();
   const editToken = randomToken();
@@ -191,7 +201,7 @@ export async function createCard(
         `INSERT INTO card_revisions
           (card_id, revision_number, instruction, manifest_json, created_at)
          VALUES (?, 0, ?, ?, ?)`,
-      ).bind(id, input.prompt, JSON.stringify(manifest), now),
+      ).bind(id, input.prompt, historyJson(manifest), now),
     ]);
     const row = await getCardRowById(env, id);
     if (!row) throw new Error("Card insert did not persist");
@@ -218,7 +228,7 @@ export async function setSocialImage(
     ? await getCardRowById(env, id)
     : await requireEditableCard(env, id, editToken);
   if (!row) throw new HttpError(404, "Cartão não encontrado.");
-  await requireSafeContent(env, "social", { image });
+  await requireSafeContent(env, "social", { image, caixinha: isCaixinha(row) });
   const socialKey = `cards/${id}/social.jpg`;
   await env.CARDS.put(socialKey, image, {
     httpMetadata: {
@@ -264,7 +274,13 @@ export async function reviseCard(
     );
   }
   manifest.finishes = current.finishes;
-  await requireSafeContent(env, "revise", { text: publishedText(manifest) });
+  manifest.pix = current.pix;
+  // On a caixinha these are who asks and their job: only the person changes them.
+  if (current.pix) Object.assign(manifest, { title: current.title, occasion: current.occasion });
+  await requireSafeContent(env, "revise", {
+    text: publishedText(manifest),
+    caixinha: Boolean(manifest.pix),
+  });
   const revisionNumber = row.revision_count + 1;
   const now = new Date().toISOString();
 
@@ -284,7 +300,7 @@ export async function reviseCard(
       (card_id, revision_number, instruction, manifest_json, created_at)
      SELECT id, ?, ?, ?, ? FROM cards WHERE id = ?`,
   )
-    .bind(revisionNumber, input.instruction, JSON.stringify(manifest), now, row.id)
+    .bind(revisionNumber, input.instruction, historyJson(manifest), now, row.id)
     .run();
   return toPublicCard(await publishFresh(env, row.id, input.origin), input.origin);
 }
@@ -304,8 +320,17 @@ export async function updateCardManifest(
   if (!input.ownerOverride && !(await canEditCard(env, row, input.editToken ?? null))) {
     throw new HttpError(401, INVALID_KEY);
   }
-  const parsed = CardManifestSchema.safeParse(input.manifest);
-  if (!parsed.success) throw new HttpError(400, "O cartão contém campos inválidos.");
+  // Only who holds the card may touch the Pix key, not the MCP owner or an agent.
+  const sent = input.ownerOverride ? { ...(input.manifest as object), pix: undefined } : input.manifest;
+  const parsed = CardManifestSchema.safeParse(sent);
+  if (!parsed.success) {
+    throw new HttpError(
+      400,
+      parsed.error.issues[0]?.path[0] === "pix"
+        ? "Confira a chave Pix e o nome de quem recebe."
+        : "O cartão contém campos inválidos.",
+    );
+  }
   const manifest = parsed.data;
   if (manifest.finishes?.length && !row.paid) {
     throw new HttpError(402, "Os acabamentos extras são liberados depois do Pix.");
@@ -313,9 +338,13 @@ export async function updateCardManifest(
   const current = CardManifestSchema.parse(JSON.parse(row.manifest_json));
   // Left out (MCP, an editor from before this field) means unchanged.
   manifest.finishes ??= current.finishes;
+  if (manifest.pix && !current.pix) {
+    throw new HttpError(400, "Para receber Pix, faça uma caixinha nova em holocard.page/caixinha.");
+  }
+  manifest.pix ??= current.pix;
   const text = publishedText(manifest);
   if (text !== publishedText(current)) {
-    await requireSafeContent(env, "update", { text });
+    await requireSafeContent(env, "update", { text, caixinha: Boolean(manifest.pix) });
   }
   const now = new Date().toISOString();
   // The manifest is replaced whole, so what goes public is exactly what was approved.
@@ -345,7 +374,10 @@ export async function updateCardSlug(
   if (RESERVED_SLUGS.includes(nextSlug)) {
     throw new HttpError(409, "Esse endereço é do próprio site. Escolha outro.");
   }
-  await requireSafeContent(env, "slug", { text: nextSlug.replaceAll("-", " ") });
+  await requireSafeContent(env, "slug", {
+    text: nextSlug.replaceAll("-", " "),
+    caixinha: isCaixinha(row),
+  });
 
   const existingCard = await env.DB.prepare("SELECT id FROM cards WHERE slug = ? AND id != ?")
     .bind(nextSlug, row.id)
@@ -575,6 +607,7 @@ async function removeCard(env: Env, id: string, photoKey: string): Promise<void>
 
 async function writeCardHtml(env: Env, row: CardRow, origin: string): Promise<void> {
   const card = toPublicCard(row, origin);
+  const page = card.manifest.pix ? "caixinha" : card.manifest.accent === "natal" ? "natal" : "";
   const html = renderCardDocument(card.manifest, {
     photoUrl: card.photoUrl,
     socialImageUrl: card.socialImageUrl,
@@ -582,7 +615,7 @@ async function writeCardHtml(env: Env, row: CardRow, origin: string): Promise<vo
     productUrl: origin,
     paid: card.paid,
     actions: {
-      createUrl: `${origin}/${card.manifest.accent === "natal" ? "natal" : ""}?de=cartao`,
+      createUrl: `${origin}/${page}?de=cartao`,
       reportUrl: `${origin}/denunciar/${row.id}`,
     },
   });

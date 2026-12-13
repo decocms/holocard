@@ -108,7 +108,7 @@ const tools: ToolDefinition[] = [
   },
   {
     name: "update_card",
-    description: "Save direct text and design edits without consuming an AI revision.",
+    description: "Save direct text and design edits without consuming an AI revision. The Pix of a caixinha stays as it is: only the person can change it, on the site.",
     inputSchema: objectSchema(
       {
         id: { type: "string" },
@@ -313,7 +313,7 @@ async function dispatch(
           ? (params.arguments as Record<string, unknown>)
           : {};
       await track(env, "mcp_tool_call", { dims: { tool: name } });
-      const output = await tool.execute(env, request, input);
+      const output = withoutPixKeys(await tool.execute(env, request, input));
       return {
         content: [{ type: "text", text: JSON.stringify(output, null, 2) }],
         structuredContent: output,
@@ -335,6 +335,13 @@ async function dispatch(
     default:
       throw new Error(`Method not found: ${method}`);
   }
+}
+
+/** Answers end up in agent transcripts, and a Pix key can be someone's CPF. */
+function withoutPixKeys(output: unknown): unknown {
+  return JSON.parse(
+    JSON.stringify(output ?? null, (name, value) => (name === "pix" && value?.key ? { name: value.name } : value)),
+  );
 }
 
 function objectSchema(properties: Record<string, unknown>, required: string[]) {

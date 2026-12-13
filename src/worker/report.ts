@@ -15,6 +15,12 @@ const REASONS: Record<string, string> = {
   ofensa: "Ofende, ameaça ou expõe alguém",
   golpe: "Parece golpe ou propaganda",
 };
+/** A caixinha asks for money, so the first doubt is who is asking. */
+const CAIXINHA_REASONS: Record<string, string> = {
+  falso: "Não é essa pessoa, ou o Pix é de outra pessoa",
+  ...REASONS,
+};
+const reasonsFor = (card: PublicCard) => (card.manifest.pix ? CAIXINHA_REASONS : REASONS);
 
 export async function recordReport(
   env: Env,
@@ -22,7 +28,8 @@ export async function recordReport(
   card: PublicCard,
   reason: unknown,
 ): Promise<void> {
-  const label = typeof reason === "string" && Object.hasOwn(REASONS, reason) ? REASONS[reason] : null;
+  const reasons = reasonsFor(card);
+  const label = typeof reason === "string" && Object.hasOwn(reasons, reason) ? reasons[reason] : null;
   if (!label) throw new HttpError(400, "Escolha um motivo.");
   const key = await sha256(
     `${env.RATE_LIMIT_SALT ?? "holocard-local"}:report:${clientAddress(request)}`,
@@ -48,6 +55,7 @@ export function reportPage(card: PublicCard, state: { sent?: boolean; error?: st
   const body = state.sent
     ? `<h1>Denúncia recebida.</h1>
   <p>Quem cuida do site vai olhar o cartão e apagar se for o caso. Você não precisa fazer mais nada.</p>
+  ${card.manifest.pix ? "<p>Já pagou e acha que foi golpe? Fale com o seu banco o quanto antes e peça a devolução do Pix. O holocard não recebe esse dinheiro e não consegue devolver.</p>" : ""}
   <p><a href="/">Ir para o holocard</a></p>`
     : `<h1>Denunciar este cartão</h1>
   <p>Cartão: <strong>${escapeHtml(card.url.replace(/^https?:\/\//, ""))}</strong></p>
@@ -55,7 +63,7 @@ export function reportPage(card: PublicCard, state: { sent?: boolean; error?: st
   <form method="post">
     <fieldset>
       <legend>Qual é o problema?</legend>
-      ${Object.entries(REASONS)
+      ${Object.entries(reasonsFor(card))
         .map(
           ([value, label]) =>
             `<label><input type="radio" name="reason" value="${value}" required /> ${label}</label>`,
