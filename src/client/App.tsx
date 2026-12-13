@@ -261,9 +261,14 @@ export default function App() {
     if (!nextLink || busy) return;
     const { link: next, duringCreation } = nextLink;
     setNextLink(null);
-    // A card just published, or being paid, stays on screen. The note under it says where the link went.
-    const stay = duringCreation || (card !== null && isPaying({ card, open: pixOpen, deadline: pixDeadline }));
-    if (!card) setError("");
+    // A card just published, being paid, or that the browser could not save stays on screen.
+    // The note under it says where the link went.
+    const stay =
+      duringCreation ||
+      (card !== null && (keysUnsaved || isPaying({ card, open: pixOpen, deadline: pixDeadline })));
+    if (!card) {
+      if (!duringCreation) setError(""); // a refused card still has to say why
+    }
     else if (!stay && canLeaveCard()) showCard(null);
     setLink(next);
     setTheme(next.theme ?? "natal");
@@ -1004,7 +1009,7 @@ export default function App() {
               </div>
 
               {link ? (
-                <p className="screen-note">Um cartão novo chegou pelo link. Toque em “Fazer outro” para ver.</p>
+                <p className="screen-note" role="status">Um cartão novo chegou pelo link. Toque em “Fazer outro” para ver.</p>
               ) : null}
 
               {error ? (

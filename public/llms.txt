@@ -4,7 +4,7 @@
 
 You are probably an agent helping a person (your human) make a card for someone. There are two ways:
 
-- A. Preview link (default): you write the words, your human opens the link, sees the card, adds the photo and publishes. Nothing is stored on our side before that.
+- A. Preview link (default): you write the words, your human opens the link, sees the card, adds the photo and publishes. The words and the photo are not stored on our side before that.
 - B. Publish for them: only when you have the photo file AND your human explicitly agreed to publish it.
 
 When in doubt, use A. Talk to your human in their own language; the words on the card are in pt-BR unless they ask otherwise.
