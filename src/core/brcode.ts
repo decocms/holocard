@@ -20,14 +20,15 @@ export const PIX_KEY_LABELS: Record<PixKeyKind, string> = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const EMAIL = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
 /** Only mobile numbers can be a key. The first two digits are the area codes that exist. */
-const PHONE = /^(?:\+?55|0)?((?:1[1-9]|2[12478]|3[1-578]|4[1-9]|5[1345]|6[1-9]|7[134579]|8[1-9]|9[1-9])9\d{8})$/;
+const PHONE = /^(?:\+?55)?0?((?:1[1-9]|2[12478]|3[1-578]|4[1-9]|5[1345]|6[1-9]|7[134579]|8[1-9]|9[1-9])9\d{8})$/;
 
 /**
  * Every valid reading of what the person typed. None: not a Pix key. Two: 11 digits that
  * are both a valid CPF and a possible phone, and only the person knows which one it is.
  */
 export function readPixKey(typed: string): PixKey[] {
-  const text = typed.trim().toLowerCase();
+  // Keys copied from chats and contacts bring invisible marks and other kinds of hyphen.
+  const text = typed.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/[\p{Pd}\u2212]/gu, "-").trim().toLowerCase();
   if (UUID.test(text)) return [{ kind: "random", key: text }];
   if (text.includes("@")) return text.length <= 77 && EMAIL.test(text) ? [{ kind: "email", key: text }] : [];
 

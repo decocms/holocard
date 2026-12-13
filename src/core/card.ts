@@ -391,6 +391,7 @@ const CAIXINHA_STYLES = `
   .page{position:relative;height:auto;min-height:var(--app-height,100vh);overflow:clip;--card-width:min(100vw - 24px,560px,max(300px,(var(--app-height,100vh) - 170px)*5/7))}
   .page.page:has(.card-actions){grid-template:auto auto 1fr/minmax(0,1fr);align-items:start;justify-content:center;gap:14px}
   .holo-stage--standalone{touch-action:pan-y}
+  .holo-copy{overscroll-behavior:auto}
   .pix-box{position:relative;z-index:1;display:grid;gap:12px;box-sizing:border-box;width:min(100%,420px);padding:18px;border-radius:22px;background:white;color:oklch(.19 .025 345);font-size:1.02rem;line-height:1.4;visibility:hidden}
   .holo-published-card[data-revealed="true"] ~ .pix-box{visibility:visible}
   .pix-box :is(h2,p,figure,ol){margin:0}
