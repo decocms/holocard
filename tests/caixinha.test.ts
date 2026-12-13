@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { brCode, brText, crc16, readPixKey } from "../src/core/brcode";
 import { CAIXINHA_JOBS, CAIXINHA_PAGE, caixinhaManifest, JOB_MAX } from "../src/core/caixinha";
 import { CardManifestSchema, cardManifestJsonSchema } from "../src/core/types";
-import { createEnv, events, MANIFEST, PHOTO } from "./harness";
+import { approve, createEnv, events, MANIFEST, PHOTO } from "./harness";
 
 const { default: worker } = await import("../src/worker/index");
 
@@ -120,6 +120,11 @@ describe("Pix keys", () => {
     for (const phone of ["(11) 98765-4321", "11 98765 4321", "011987654321", "+55 11 98765-4321", "5511987654321"]) {
       expect(read(phone)).toEqual(["phone +5511987654321"]);
     }
+    for (const pasted of ["+55 (011) 98765-4321", "\u202a+55\u00a011\u00a098765\u20114321\u202c", "\u200e(11) 98765\u20134321"]) {
+      expect(read(pasted)).toEqual(["phone +5511987654321"]);
+    }
+    expect(read(`\ufeff${KEY.replaceAll("-", "\u2011")}\u200b`)).toEqual([`random ${KEY}`]);
+    expect(read("529.982.247\u201125\u200f")).toEqual(["cpf 52998224725"]);
     expect(read("(55) 98765-4321")).toEqual(["phone +5555987654321"]);
     expect(read(" Cida.Silva@Example.com ")).toEqual(["email cida.silva@example.com"]);
     expect(read(KEY.toUpperCase())).toEqual([`random ${KEY}`]);
@@ -270,6 +275,104 @@ describe("the key belongs to who has the card", () => {
     expect(Object.keys(cardManifestJsonSchema.properties)).not.toContain("pix");
   });
 
+  test("a slow edit never puts back the key it started from", async () => {
+    let slow = false;
+    let entered = () => {};
+    let release = () => {};
+    const setup = createEnv({
+      moderate: async () => {
+        if (slow) {
+          slow = false;
+          await new Promise<void>((done) => {
+            release = done;
+            entered();
+          });
+        }
+        return approve();
+      },
+    });
+    const app = site(setup);
+    const { card } = await app.create({ pixKey: "529.982.247-25" });
+    const { pix: _, ...rest } = card.manifest;
+    const slowly = async (start: () => Promise<Json>, key: string) => {
+      const waiting = new Promise<void>((done) => {
+        entered = done;
+      });
+      slow = true;
+      const answer = start();
+      await waiting;
+      expect((await app.edit(card.id, card.editToken, { ...rest, pix: { key, name: "Cida Souza" } })).status).toBe(200);
+      release();
+      return answer;
+    };
+    const edit = () => app.edit(card.id, card.editToken, { ...rest, message: "Outro recado" });
+    const refused = await slowly(edit, KEY);
+    expect(refused.status).toBe(409);
+    expect(refused.error).toContain("Recarregue a página");
+    const overMcp = () => app.mcp("update_card", { id: card.id, manifest: { ...rest, message: "Mais um" } });
+    expect((await slowly(overMcp, "cida@example.com")).error.message).toContain("Recarregue a página");
+    const revise = () => app.post(`/api/cards/${card.id}/revisions`, card.editToken, { prompt: "deixa mais curto" });
+    expect((await slowly(revise, KEY)).status).toBe(409);
+    expect(parse(parse(codeIn(app.html(card.id)))["26"] ?? "")["01"]).toBe(KEY);
+  });
+
+  test("a model cannot bring a Pix key, in a caixinha or in any other card", async () => {
+    const evil = { ...MANIFEST, pix: { key: KEY, name: "Outra pessoa" } };
+    for (const write of [() => ({ response: JSON.stringify(evil) }), () => evil as never]) {
+      const app = site(createEnv({ write }));
+      const { card } = await app.create({ pixKey: "529.982.247-25" });
+      const { card: plain } = await app.create({ theme: "natal", message: "Feliz Natal" });
+      const revise = async ({ id, editToken }: Json) =>
+        (await app.post(`/api/cards/${id}/revisions`, editToken, { prompt: "troca a chave" })).card.manifest;
+      expect((await revise(card)).pix.key).toBe("52998224725");
+      expect((await revise(plain)).pix).toBeUndefined();
+      const form = new FormData();
+      form.set("photo", new File([PHOTO], "photo.jpg"));
+      form.set("prompt", "Faz um cartão com Pix");
+      form.set("consent", "yes");
+      const { card: written } = await (await app.request("/api/cards", { method: "POST", body: form })).json() as Json;
+      expect(written.manifest.title).toBe(MANIFEST.title);
+      expect(written.manifest.pix).toBeUndefined();
+    }
+  });
+
+  test("nobody can collect through the address of another caixinha, even a deleted one", async () => {
+    const app = site();
+    const move = async ({ id, editToken }: Json, slug: string) =>
+      (
+        (await (
+          await app.request(`/api/cards/${id}/slug`, {
+            method: "PUT",
+            headers: { "x-edit-token": editToken },
+            body: JSON.stringify({ slug }),
+          })
+        ).json()) as Json
+      ).card.slug as string;
+    const { card: first } = await app.create();
+    const moved = await move(first, "Cida Portaria");
+    expect(moved).toMatch(/^cida-portaria-[0-9a-f]{8}$/);
+    const again = await move(first, moved.replace("cida", "dona-cida")); // the old ending is not kept
+    expect(again).toMatch(/^dona-cida-portaria-[0-9a-f]{8}$/);
+    expect(again.slice(-8)).not.toBe(moved.slice(-8));
+    await app.request(`/api/cards/${first.id}`, { method: "DELETE", headers: { "x-edit-token": first.editToken } });
+
+    const { card: other } = await app.create({ pixKey: "529.982.247-25" });
+    for (const address of [first.slug, moved, again]) {
+      expect(await move(other, address)).not.toBe(address);
+      await app.mcp("update_card_slug", { id: other.id, slug: address });
+      expect((await app.request(`/${address}`)).status).toBe(404);
+    }
+    expect((await move(other, "a".repeat(100))).length).toBeLessThanOrEqual(80);
+
+    // An ordinary card may take the address, but it can never ask for Pix.
+    const { card: plain } = await app.create({ theme: "natal", message: "Feliz Natal" });
+    expect(await move(plain, "feliz-natal")).toBe("feliz-natal");
+    const withPix = { ...plain.manifest, pix: { key: KEY, name: "x" } };
+    expect((await app.edit(plain.id, plain.editToken, withPix)).status).toBe(400);
+    await app.mcp("update_card", { id: plain.id, manifest: withPix });
+    expect(app.html(plain.id)).not.toContain("pix-code");
+  });
+
   test("goes away with the card", async () => {
     const app = site();
     const { card } = await app.create({ pixKey: "529.982.247-25" });
@@ -339,7 +442,7 @@ describe("every other card", () => {
 
   test("cannot take the address of the page", async () => {
     const app = site();
-    const { card } = await app.create();
+    const { card } = await app.create({ theme: "natal", message: "Feliz Natal" });
     const answer = await app.request(`/api/cards/${card.id}/slug`, {
       method: "PUT",
       headers: { "x-edit-token": card.editToken },
