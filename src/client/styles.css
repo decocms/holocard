@@ -894,6 +894,28 @@ main {
   padding: 28px;
 }
 
+.pix-panel .revision {
+  padding: 0;
+  border-top: 0;
+}
+
+.drawer-panel > .revision {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.skip-button {
+  justify-self: start;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
 .pix-panel p {
   margin: 0;
   line-height: 1.5;

@@ -8,21 +8,17 @@ import {
   CARD_PATTERNS,
   CARD_TEMPLATES,
   type ClientEvent,
+  INVALID_KEY,
   type PublicCard,
 } from "@/core/types";
 import { whatsappUrl } from "@/core/card";
 import { CARD_THEMES, type CardTheme, themedManifest } from "@/core/themes";
 import { HoloCard } from "./HoloCard";
+import { type CreatedCard, keepPixVisit, pixVisit, savedCards, storeCards } from "./saved";
 
 const SAMPLE_PHOTO = "/exemplo.jpg";
 
 const THEMES = Object.entries(CARD_THEMES) as Array<[CardTheme, (typeof CARD_THEMES)[CardTheme]]>;
-
-interface CreatedCard extends PublicCard {
-  editToken: string;
-  /** Made here without a password: this browser has the only key. */
-  noPassword?: boolean;
-}
 
 interface PixCharge {
   brCode: string;
@@ -42,40 +38,9 @@ function sendEvent(name: ClientEvent, from = SOURCE) {
   navigator.sendBeacon?.("/e", JSON.stringify({ name, path: location.pathname, from }));
 }
 
-const STORAGE_KEY = "holocard:last-card";
-// Every card made or opened here. Without a password this is the only way back to them.
-const CARDS_KEY = "holocard:cards";
-
-function savedCards(): CreatedCard[] {
-  const read = (key: string): unknown => {
-    try {
-      return JSON.parse(localStorage.getItem(key) ?? "null");
-    } catch {
-      return null;
-    }
-  };
-  const list = read(CARDS_KEY);
-  const found = new Map<string, CreatedCard>();
-  for (const card of [read(STORAGE_KEY), ...(Array.isArray(list) ? list : [])] as Array<CreatedCard | null>) {
-    const manifest = CardManifestSchema.safeParse(card?.manifest);
-    if (card?.id && card.editToken && manifest.success && !found.has(card.id)) {
-      found.set(card.id, { ...card, manifest: manifest.data });
-    }
-  }
-  return [...found.values()];
-}
-
-function storeCards(cards: CreatedCard[]) {
-  try {
-    if (cards[0]) localStorage.setItem(STORAGE_KEY, JSON.stringify(cards[0]));
-    else localStorage.removeItem(STORAGE_KEY);
-    localStorage.setItem(CARDS_KEY, JSON.stringify(cards));
-  } catch (cause) {
-    console.warn("This browser did not save the card", cause);
-  }
-}
-
 const LINK_COPIED = "Link copiado";
+const KEEP_ACCESS =
+  "Sem senha, só este navegador edita ou apaga o cartão, e ele pode perder esse acesso sozinho. No iPhone, depois de 7 dias sem visitar o site.";
 const TEMPLATE_LABELS: Record<CardManifest["template"], string> = {
   aurora: "Aurora",
   confetti: "Confete",
@@ -128,7 +93,10 @@ export default function App() {
   const openDialogRef = useRef<HTMLDialogElement>(null);
   const pixDialogRef = useRef<HTMLDialogElement>(null);
   const slugInputRef = useRef<HTMLInputElement>(null);
-  const draftManifestRef = useRef<CardManifest | null>(null);
+  // Back from a Pix in a tab the phone had dropped, or null.
+  const [returning] = useState(pixVisit);
+  const draftManifestRef = useRef<CardManifest | null>(returning?.card.manifest ?? null);
+  const sealGoneRef = useRef("");
   const [photo, setPhoto] = useState<Blob | null>(null);
   const [photoPreview, setPhotoPreview] = useState("");
   const [theme, setTheme] = useState<CardTheme>("natal");
@@ -143,8 +111,12 @@ export default function App() {
   const [isEditingSlug, setIsEditingSlug] = useState(false);
   const [openError, setOpenError] = useState("");
   const [revisionPrompt, setRevisionPrompt] = useState("");
-  const [card, setCard] = useState<CreatedCard | null>(null);
+  const [card, setCard] = useState<CreatedCard | null>(returning?.card ?? null);
   const [saved, setSaved] = useState(savedCards);
+  /** The browser refused to save the cards: their keys go away with the page. */
+  const [keysUnsaved, setKeysUnsaved] = useState(
+    () => returning !== null && !savedCards().some(({ id }) => id === returning.card.id),
+  );
   const [adjusting, setAdjusting] = useState(false);
   const [busy, setBusy] = useState<
     "create" | "open" | "save" | "slug" | "password" | "revise" | "delete" | "pix" | null
@@ -157,6 +129,9 @@ export default function App() {
   const [charge, setCharge] = useState<PixCharge | null>(null);
   const [pixError, setPixError] = useState("");
   const [pixCopied, setPixCopied] = useState(false);
+  const [pixStarted, setPixStarted] = useState(returning !== null);
+  const [pixOpen, setPixOpen] = useState(returning?.open ?? false);
+  const [pixDeadline, setPixDeadline] = useState(returning?.deadline);
   const cardId = card?.id;
 
   const preview = themedManifest(theme, {
@@ -190,10 +165,24 @@ export default function App() {
   }, []);
 
   // The saved copy may be older than a payment or a refund.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the card or the switch changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the card changes.
   useEffect(() => {
-    if (price && cardId) refreshPaid(cardId).catch(() => undefined);
-  }, [price, cardId]);
+    if (cardId) refreshPaid(cardId).catch(() => undefined);
+  }, [cardId]);
+
+  useEffect(() => {
+    keepPixVisit(card && pixStarted ? { card, open: pixOpen, deadline: pixDeadline } : null);
+  }, [card, pixStarted, pixOpen, pixDeadline]);
+
+  // Picks the Pix up where it was. The server answers with the same code, or with the payment.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the page learns Pix is on.
+  useEffect(() => {
+    if (!price || !card || !pixStarted) return;
+    if (pixOpen) {
+      pixDialogRef.current?.showModal();
+      if (pixDeadline || !card.noPassword) requestPix();
+    } else if (pixDeadline && pixDeadline > Date.now() + 90_000) requestPix();
+  }, [price]);
 
   // Waits for the bank: every 5 seconds while the page is visible, until paid or expired.
   // biome-ignore lint/correctness/useExhaustiveDependencies: one timer per charge.
@@ -239,6 +228,9 @@ export default function App() {
     setEditorPassword("");
     setCharge(null);
     setPixError("");
+    setPixStarted(false);
+    setPixOpen(false);
+    setPixDeadline(undefined);
     setError("");
     setAnnouncement("");
   }
@@ -249,13 +241,13 @@ export default function App() {
 
   function remember(next: CreatedCard) {
     const cards = [next, ...savedCards().filter(({ id }) => id !== next.id)];
-    storeCards(cards);
+    setKeysUnsaved(!storeCards(cards));
     setSaved(cards);
   }
 
   function forget(id: string) {
     const cards = savedCards().filter((item) => item.id !== id);
-    storeCards(cards);
+    setKeysUnsaved(!storeCards(cards));
     setSaved(cards);
   }
 
@@ -326,7 +318,8 @@ export default function App() {
   async function openExistingCard(event: React.FormEvent) {
     event.preventDefault();
     setOpenError("");
-    if (!canLeaveCard()) return;
+    const renewing = card !== null && existingUrl.trim() === card.url;
+    if (!renewing && !canLeaveCard()) return;
     if (existingPassword.length < 8) {
       setOpenError("A senha precisa ter pelo menos 8 caracteres.");
       return;
@@ -341,8 +334,20 @@ export default function App() {
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "URL ou senha incorretos.");
       const opened = payload.card as CreatedCard;
+      const known = savedCards().find(({ id }) => id === opened.id);
+      if (known) {
+        const check = await fetch(`/api/cards/${opened.id}/key`, { headers: { "x-edit-token": known.editToken } });
+        if (!check.ok) throw new Error("Não deu para abrir agora. Tente de novo.");
+        if ((await readJson(check)).permanent) opened.editToken = known.editToken;
+      }
       remember(opened);
-      showCard(opened);
+      if (renewing && opened.id === card.id) {
+        // Same card, new key: what was being edited stays on screen.
+        setCard((current) => current && { ...opened, manifest: isDirty ? current.manifest : opened.manifest });
+        if (!isDirty) draftManifestRef.current = opened.manifest;
+        setError("");
+        setPixError("");
+      } else showCard(opened);
       setExistingPassword("");
       openDialogRef.current?.close();
     } catch (cause) {
@@ -474,7 +479,8 @@ export default function App() {
         : current,
     );
     // Without a signature the link preview shows the seal in its place.
-    if (paid && card?.id === id && !card.paid && !published.manifest.signature) {
+    if (paid && card?.id === id && !card.paid && !published.manifest.signature && sealGoneRef.current !== id) {
+      sealGoneRef.current = id;
       refreshSocialPreview({ ...published, editToken: card.editToken })
         .then(() => {
           const stored = savedCards().find((item) => item.id === id);
@@ -485,12 +491,23 @@ export default function App() {
     return published;
   }
 
-  async function openPix() {
+  function openPix() {
     if (!card) return;
+    setPixStarted(true);
+    setPixOpen(true);
     setPixError("");
     setPixCopied(false);
-    if (!pixDialogRef.current?.open) pixDialogRef.current?.showModal();
-    if (charge) return;
+    setError("");
+    pixDialogRef.current?.showModal();
+    // Without a password, the window asks for one first.
+    if (!charge && (pixDeadline || !card.noPassword)) requestPix();
+  }
+
+  async function requestPix() {
+    if (!card) return;
+    setError("");
+    setPixError("");
+    setPixCopied(false);
     setBusy("pix");
     try {
       const response = await fetch(`/api/cards/${card.id}/pix`, {
@@ -501,7 +518,9 @@ export default function App() {
       if (!response.ok) throw new Error(payload.error ?? "O Pix não respondeu. Tente de novo.");
       if (payload.paid) await refreshPaid(card.id);
       else if (payload.brCode && payload.qr && payload.expiresInMs) {
-        setCharge({ brCode: payload.brCode, qr: payload.qr, deadline: Date.now() + payload.expiresInMs });
+        const deadline = Date.now() + payload.expiresInMs;
+        setCharge({ brCode: payload.brCode, qr: payload.qr, deadline });
+        setPixDeadline(deadline);
       }
     } catch (cause) {
       setPixError(cause instanceof Error ? cause.message : "O Pix não respondeu. Tente de novo.");
@@ -510,7 +529,7 @@ export default function App() {
     }
   }
 
-  async function saveEditorPassword(event: React.FormEvent) {
+  async function saveEditorPassword(event: React.FormEvent, next?: () => Promise<void>) {
     event.preventDefault();
     if (!card || editorPassword.length < 8) {
       setError("A senha precisa ter pelo menos 8 caracteres.");
@@ -531,6 +550,7 @@ export default function App() {
       const stored = savedCards().find(({ id }) => id === card.id);
       if (stored) remember({ ...stored, noPassword: undefined });
       setAnnouncement("Senha salva.");
+      await next?.();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível salvar a senha.");
     } finally {
@@ -600,10 +620,45 @@ export default function App() {
     }
   }
 
+  const passwordForm = (submit: string, next?: () => Promise<void>) => (
+    <form className="revision" onSubmit={(event) => saveEditorPassword(event, next)}>
+      <label>
+        <span>Nova senha</span>
+        <input
+          type="password"
+          minLength={8}
+          maxLength={128}
+          autoComplete="new-password"
+          placeholder="Mínimo de 8 caracteres"
+          value={editorPassword}
+          onChange={(event) => setEditorPassword(event.target.value)}
+        />
+      </label>
+      <button type="submit" disabled={busy !== null || editorPassword.length < 8}>
+        {busy === "password" ? "Salvando…" : submit}
+      </button>
+    </form>
+  );
+
+  const openWithPassword = (className?: string) => (
+    <button
+      className={className}
+      type="button"
+      onClick={() => {
+        pixDialogRef.current?.close();
+        setExistingUrl(card?.url ?? "");
+        setOpenError("");
+        openDialogRef.current?.showModal();
+      }}
+    >
+      Abrir com a senha
+    </button>
+  );
+
   return (
     <>
       <header className="site-header">
-        <a className="wordmark" href="/" aria-label="holocard, página inicial">
+        <a className="wordmark" href="/" aria-label="holocard, página inicial" onClick={() => keepPixVisit(null)}>
           holocard <span>✦</span>
         </a>
         <button
@@ -689,7 +744,7 @@ export default function App() {
         </form>
       </dialog>
 
-      <dialog className="open-card-dialog" ref={pixDialogRef} aria-labelledby="pix-title">
+      <dialog className="open-card-dialog" ref={pixDialogRef} aria-labelledby="pix-title" onClose={() => setPixOpen(false)}>
         <div className="pix-panel">
           <div className="dialog-heading">
             <div>
@@ -711,6 +766,12 @@ export default function App() {
                 O selo saiu e os acabamentos estão liberados neste cartão. Quem abriu o link há pouco
                 pode levar até 5 minutos para ver a mudança.
               </p>
+              {card.noPassword ? (
+                <>
+                  <p>{KEEP_ACCESS}</p>
+                  {passwordForm("Salvar senha")}
+                </>
+              ) : null}
               <button
                 className="primary-button wide"
                 type="button"
@@ -750,6 +811,21 @@ export default function App() {
             </>
           ) : busy === "pix" ? (
             <p role="status">Gerando seu Pix…</p>
+          ) : card?.noPassword && !pixDeadline && !pixError ? (
+            <>
+              <p>
+                <strong>Antes de pagar, crie uma senha.</strong> {KEEP_ACCESS}
+              </p>
+              {passwordForm("Salvar e ir para o Pix", requestPix)}
+              <button className="skip-button" type="button" onClick={requestPix} disabled={busy !== null}>
+                Pular e ir para o Pix
+              </button>
+            </>
+          ) : null}
+          {error ? (
+            <p className="dialog-error" role="alert">
+              {error}
+            </p>
           ) : null}
           {card?.paid ? null : (
             <small>
@@ -770,9 +846,13 @@ export default function App() {
             </p>
           ) : null}
           {pixError && !charge && !card?.paid && busy !== "pix" ? (
-            <button className="primary-button wide" type="button" onClick={openPix}>
-              Gerar outro Pix
-            </button>
+            pixError === INVALID_KEY ? (
+              openWithPassword("primary-button wide")
+            ) : (
+              <button className="primary-button wide" type="button" onClick={requestPix}>
+                Gerar outro Pix
+              </button>
+            )
           ) : null}
         </div>
       </dialog>
@@ -848,7 +928,7 @@ export default function App() {
                 </button>
                 {price && !card.paid ? (
                   <button className="seal-link" type="button" onClick={openPix} disabled={busy !== null}>
-                    Tirar o selo “holocard ✦” por {price}
+                    {charge ? "Ver o Pix que está esperando" : `Tirar o selo “holocard ✦” por ${price}`}
                   </button>
                 ) : null}
               </div>
@@ -856,7 +936,7 @@ export default function App() {
               {error ? (
                 <p className="error-message" role="alert">
                   {error}
-                  {isDirty ? (
+                  {error === INVALID_KEY ? <> {openWithPassword()}</> : isDirty ? (
                     <>
                       {" "}
                       O que você mudou ainda não está no cartão.{" "}
@@ -868,30 +948,17 @@ export default function App() {
                 </p>
               ) : null}
 
-              <details className="drawer">
-                <summary>{card.noPassword ? "Criar uma senha (opcional)" : "Trocar a senha"}</summary>
-                <form className="revision drawer-panel" onSubmit={saveEditorPassword}>
-                  <label>
-                    <span>Nova senha</span>
-                    <input
-                      type="password"
-                      minLength={8}
-                      maxLength={128}
-                      autoComplete="new-password"
-                      placeholder="Mínimo de 8 caracteres"
-                      value={editorPassword}
-                      onChange={(event) => setEditorPassword(event.target.value)}
-                    />
-                  </label>
-                  <button type="submit" disabled={busy !== null || editorPassword.length < 8}>
-                    {busy === "password" ? "Salvando…" : "Salvar senha"}
-                  </button>
-                </form>
+              {/* A lost key is certain here, so the form is already open. */}
+              <details className="drawer" open={(card.noPassword && keysUnsaved) || undefined}>
+                <summary>{card.noPassword ? "Criar uma senha" : "Trocar a senha"}</summary>
+                <div className="drawer-panel">{passwordForm("Salvar senha")}</div>
               </details>
               <p className="screen-note">
-                {card.noPassword
-                  ? "Sem senha, só dá para editar ou apagar este cartão neste navegador."
-                  : "Com o link e a senha, você edita este cartão em qualquer aparelho."}
+                {!card.noPassword
+                  ? "Com o link e a senha, você edita este cartão em qualquer aparelho."
+                  : keysUnsaved
+                    ? "Este navegador não deixou guardar o cartão. Crie uma senha antes de sair desta página, ou você não vai mais conseguir editar nem apagar."
+                    : KEEP_ACCESS}
               </p>
 
               <details
@@ -1349,6 +1416,7 @@ interface ApiPayload {
   brCode?: string;
   qr?: string;
   expiresInMs?: number;
+  permanent?: boolean;
 }
 
 async function readJson(response: Response): Promise<ApiPayload> {
