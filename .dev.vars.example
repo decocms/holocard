@@ -1,3 +1,7 @@
 # Local-only secrets. Copy to .dev.vars and never commit the real file.
 MCP_AUTH_TOKEN=replace-with-a-long-random-token
 RATE_LIMIT_SALT=replace-with-another-long-random-token
+# WhatsApp through Tyxter. All three or the webhook stays off (404).
+# TYXTER_API_KEY=key-with-messages-read-send-and-write
+# TYXTER_WEBHOOK_SECRET=signing-secret-of-the-webhook-endpoint
+# WHATSAPP_HASH_SECRET=replace-with-a-third-long-random-token

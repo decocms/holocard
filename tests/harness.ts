@@ -54,6 +54,8 @@ export function createEnv({ write = writeCard, moderate = approve as (call: AiCa
     DAILY_AI_LIMIT: "3000",
     MODERATION_MODEL: "moderation-model",
     DAILY_MODERATION_LIMIT: "5000",
+    WHATSAPP_DAILY_CARDS: "3",
+    WHATSAPP_DAILY_REPLIES: "1000",
     MCP_AUTH_TOKEN: "test-token",
     DB: {
       prepare: (sql: string) => statement(sql),

@@ -26,6 +26,7 @@ import { clientAddress } from "./limits";
 import { handleMcp } from "./mcp";
 import { recordReport, reportPage } from "./report";
 import { requestCountry, requestDims, track, visitorHash } from "./track";
+import { purgeWhatsApp, receiveWhatsApp } from "./whatsapp";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -208,6 +209,15 @@ app.delete("/api/cards/:id", async (context) => {
   return noStoreJson({ deleted: true });
 });
 
+// Off until its secrets exist: then it is a 404 like any unknown address.
+app.post("/api/whatsapp", async (context) => {
+  const origin = resolveOrigin(context.req.raw, context.env);
+  const answer = await receiveWhatsApp(context.req.raw, context.env, origin, (work) =>
+    context.executionCtx.waitUntil(work),
+  );
+  return answer ?? context.notFound();
+});
+
 app.all("/mcp", (context) => handleMcp(context.req.raw, context.env));
 app.all("/mcp/*", (context) => handleMcp(context.req.raw, context.env));
 
@@ -358,6 +368,7 @@ export default {
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
     const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
     await env.DB.prepare("DELETE FROM events WHERE ts < ?").bind(cutoff).run();
+    await purgeWhatsApp(env);
   },
 };
 

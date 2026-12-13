@@ -122,10 +122,10 @@ async function runManifestModel(
 // nobody is still looking at the phone: give up and take the fallback.
 const DEADLINE_MS = 25_000;
 
-async function withDeadline<T>(answer: Promise<T>): Promise<T> {
+export async function withDeadline<T>(answer: Promise<T>, ms = DEADLINE_MS): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("the model took too long")), DEADLINE_MS);
+    timer = setTimeout(() => reject(new Error("the model took too long")), ms);
   });
   return Promise.race([answer, deadline]).finally(() => clearTimeout(timer));
 }
