@@ -487,6 +487,7 @@ async function writeCardHtml(env: Env, row: CardRow, origin: string): Promise<vo
     socialImageUrl: card.socialImageUrl,
     canonicalUrl: card.url,
     productUrl: origin,
+    reportUrl: `${origin}/denunciar/${row.id}`,
   });
   await env.CARDS.put(`cards/${row.id}/index.html`, html, {
     httpMetadata: {

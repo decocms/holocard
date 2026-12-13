@@ -116,10 +116,13 @@ const INTERACTION_SCRIPT = String.raw`
 
   const setViewport = () => {
     const height = window.innerHeight;
+    const actions = document.querySelector(".card-actions");
+    const beside = matchMedia("(orientation: landscape) and (max-height: 520px)").matches;
+    const reserved = actions && !beside ? actions.offsetHeight + 12 : 0;
     document.documentElement.style.setProperty("--app-height", height + "px");
     document.documentElement.style.setProperty(
       "--card-width",
-      Math.max(220, Math.min(window.innerWidth - 24, (height - 24) * 5 / 7, 560)) + "px"
+      Math.max(220, Math.min(window.innerWidth - 24, (height - 24 - reserved) * 5 / 7, 560)) + "px"
     );
     requestAnimationFrame(fitCopy);
   };
@@ -430,6 +433,8 @@ interface RenderDocumentOptions {
   canonicalUrl?: string;
   socialImageUrl?: string;
   productUrl?: string;
+  /** Hosted cards only: shows the report link under the card. */
+  reportUrl?: string;
 }
 
 export function renderCardDocument(
@@ -487,6 +492,13 @@ export function renderCardDocument(
   body[data-accent="mint"]{--reveal-a:oklch(.43 .12 160);--reveal-b:oklch(.13 .03 175);background:radial-gradient(circle at 18% 12%,oklch(.48 .12 160),transparent 34%),radial-gradient(circle at 82% 82%,oklch(.42 .11 200),transparent 38%),oklch(.13 .03 175)}
   body[data-accent="custom"]{--reveal-a:color-mix(in oklch,var(--custom-color) 58%,black);--reveal-b:color-mix(in oklch,var(--custom-color) 16%,black);background:radial-gradient(circle at 18% 12%,color-mix(in oklch,var(--custom-color) 72%,white),transparent 34%),radial-gradient(circle at 82% 82%,color-mix(in oklch,var(--custom-color) 54%,black),transparent 38%),color-mix(in oklch,var(--custom-color) 14%,black)}
   .page{position:fixed;inset:0;box-sizing:border-box;display:grid;place-items:center;width:100%;height:var(--app-height,100svh);overflow:hidden;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+  .page:has(.card-actions){grid-template-rows:minmax(0,1fr) auto;gap:12px}
+  .card-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 20px;width:min(100%,400px);visibility:hidden}
+  .holo-published-card[data-revealed="true"] ~ .card-actions{visibility:visible}
+  .card-actions a{display:inline-flex;align-items:center;min-height:44px;color:white;font-size:.95rem;font-weight:700;text-underline-offset:4px}
+  .card-actions a:focus-visible{outline:3px solid white;outline-offset:3px}
+  .card-actions .card-action-quiet{color:oklch(1 0 0/.82);font-size:.85rem;font-weight:400}
+  @media (orientation:landscape) and (max-height:520px){.page:has(.card-actions){grid-template:minmax(0,1fr)/auto minmax(0,220px);justify-content:center;gap:24px}}
   .holo-published-card,.holo-reveal{grid-area:1/1}
   .holo-published-card{display:grid;place-items:center;opacity:0;filter:blur(12px);transform:scale(.92)}
   .holo-published-card[data-revealed="true"]{animation:holo-card-uncover 800ms cubic-bezier(.16,1,.3,1) both}
@@ -543,9 +555,16 @@ export function renderCardDocument(
           </small>
         </span>
       </button>
-    </div>
+    </div>${
+      options.reportUrl
+        ? `
+    <nav class="card-actions" aria-label="Opções do cartão">
+      <a class="card-action-quiet" href="${escapeHtml(options.reportUrl)}">Denunciar</a>
+    </nav>`
+        : ""
+    }
   </main>
-  <noscript><style>.holo-reveal{display:none}.holo-published-card{opacity:1;filter:none;transform:none}</style></noscript>
+  <noscript><style>.holo-reveal{display:none}.holo-published-card{opacity:1;filter:none;transform:none}.card-actions{visibility:visible}</style></noscript>
   <script>${INTERACTION_SCRIPT}</script>
 </body>
 </html>`;

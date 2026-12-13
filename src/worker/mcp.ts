@@ -195,7 +195,10 @@ const tools: ToolDefinition[] = [
     name: "list_cards",
     description: "List the 50 most recently updated cards.",
     inputSchema: objectSchema({}, []),
-    execute: (env, request) => listCards(env, resolveOrigin(request, env)),
+    async execute(env, request) {
+      // structuredContent must be an object: clients reject a bare list.
+      return { cards: await listCards(env, resolveOrigin(request, env)) };
+    },
   },
   {
     name: "refresh_card_html",
@@ -257,7 +260,7 @@ async function dispatch(
         capabilities: { tools: { listChanged: false }, resources: {} },
         serverInfo: { name: "holocard", version: "0.1.0" },
         instructions:
-          "Crie cartões com create_card, mostre a URL final e lembre que há no máximo duas revisões. Confirme antes de delete_card.",
+          "Crie cartões com create_card, mostre a URL final e lembre que há no máximo duas revisões. Confirme antes de delete_card. Denúncias chegam com o id do cartão em room_read {room: 'denuncias'}.",
       };
     case "ping":
       return {};

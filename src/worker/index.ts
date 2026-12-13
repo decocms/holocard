@@ -21,6 +21,7 @@ import {
   updateCardSlug,
 } from "./cards";
 import { handleMcp } from "./mcp";
+import { recordReport, reportPage } from "./report";
 import { requestCountry, requestDims, track, visitorHash } from "./track";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -256,6 +257,24 @@ app.post("/e", async (context) => {
   return noStoreJson({ ok: true });
 });
 
+app.get("/denunciar/:id", async (context) => {
+  const origin = resolveOrigin(context.req.raw, context.env);
+  return reportHtml(reportPage(await getPublicCardById(context.env, context.req.param("id"), origin)));
+});
+
+app.post("/denunciar/:id", async (context) => {
+  const origin = resolveOrigin(context.req.raw, context.env);
+  const card = await getPublicCardById(context.env, context.req.param("id"), origin);
+  const { reason } = await context.req.parseBody();
+  try {
+    await recordReport(context.env, context.req.raw, card, reason);
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    return reportHtml(reportPage(card, { error: error.message }), error.status);
+  }
+  return reportHtml(reportPage(card, { sent: true }));
+});
+
 /** One pageview row with the full request/response dimensions attached. */
 async function trackPageview(
   env: Env,
@@ -355,6 +374,20 @@ function noStoreJson(
   return Response.json(body, {
     status,
     headers: { "cache-control": "no-store" },
+  });
+}
+
+function reportHtml(html: string, status = 200): Response {
+  return new Response(html, {
+    status,
+    headers: {
+      "content-type": "text/html; charset=UTF-8",
+      "cache-control": "no-store",
+      "content-security-policy":
+        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+      "x-content-type-options": "nosniff",
+      "x-robots-tag": "noindex",
+    },
   });
 }
 
