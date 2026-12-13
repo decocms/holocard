@@ -6,6 +6,7 @@ import {
   CardManifestSchema,
   CARD_PATTERNS,
   CARD_TEMPLATES,
+  type ClientEvent,
   type PublicCard,
 } from "@/core/types";
 import { whatsappUrl } from "@/core/card";
@@ -56,7 +57,7 @@ const SOURCE = new URLSearchParams(location.search).get("de") === "cartao"
     ? "natal"
     : "home";
 
-function sendEvent(name: string, from = SOURCE) {
+function sendEvent(name: ClientEvent, from = SOURCE) {
   navigator.sendBeacon?.("/e", JSON.stringify({ name, path: location.pathname, from }));
 }
 

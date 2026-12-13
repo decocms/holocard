@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { CLIENT_EVENTS } from "@/core/types";
 import { requireMcpAuth } from "./auth";
 import {
   CARD_CACHE_CONTROL,
@@ -20,6 +21,7 @@ import {
   updateCardPassword,
   updateCardSlug,
 } from "./cards";
+import { clientAddress } from "./limits";
 import { handleMcp } from "./mcp";
 import { recordReport, reportPage } from "./report";
 import { requestCountry, requestDims, track, visitorHash } from "./track";
@@ -226,32 +228,19 @@ app.get("/media/:id/:kind", async (context) => {
 
 
 // First-party analytics beacon for client-side events (see CLAUDE.md).
-// Public by design; inputs validated and size-capped, writes fire-and-forget.
+// Public by design: only listed names, always worth 1, writes fire-and-forget.
 app.post("/e", async (context) => {
-  let body: Record<string, unknown>;
-  try {
-    body = (await context.req.json()) as Record<string, unknown>;
-  } catch {
-    return noStoreJson({ ok: false }, 400);
-  }
-  const name = String(body.name ?? "").trim();
-  if (!name || name.length > 64 || !/^[a-z0-9_.:-]+$/i.test(name)) {
-    return noStoreJson({ ok: false, error: "invalid event name" }, 400);
-  }
+  const { success } = await context.env.EVENTS_LIMITER.limit({ key: clientAddress(context.req.raw) });
+  if (!success) return noStoreJson({ ok: false }, 429);
+  const body = await context.req.json<Record<string, unknown> | null>().catch(() => null);
+  const name = CLIENT_EVENTS.find((event) => event === body?.name);
+  if (!body || !name) return noStoreJson({ ok: false, error: "unknown event" }, 400);
   const request = context.req.raw;
   context.executionCtx.waitUntil(
     (async () => {
       await track(context.env, name, {
-        value: typeof body.value === "number" && Number.isFinite(body.value) ? body.value : 1,
         path: typeof body.path === "string" ? body.path.slice(0, 256) : undefined,
-        // server-side dims win over anything the client claims
-        dims: {
-          ...(body.dims && typeof body.dims === "object"
-            ? (body.dims as Record<string, string | number | boolean>)
-            : {}),
-          from: eventSource(body.from) ?? "unknown",
-          ...requestDims(request),
-        },
+        dims: { from: eventSource(body.from) ?? "unknown", ...requestDims(request) },
         visitor: await visitorHash(context.env, request),
         country: requestCountry(request),
       });

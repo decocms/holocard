@@ -71,6 +71,7 @@ export function createEnv({ write = writeCard, moderate = approve as (call: AiCa
         for (const key of [keys].flat()) objects.delete(key);
       },
     },
+    EVENTS_LIMITER: { limit: async () => ({ success: true }) },
     AI: {
       run: async (model: string, input: AiCall["input"]) => {
         aiCalls.push({ model, input });

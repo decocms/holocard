@@ -77,3 +77,14 @@ export interface PublicCard extends StoredCard {
   photoUrl: string;
   socialImageUrl: string;
 }
+
+/** The only events a browser may record through POST /e. The rest is server-side. */
+export const CLIENT_EVENTS = [
+  "creator_start",
+  "share_whatsapp",
+  "card_open",
+  "card_cta_click",
+  "report_click",
+] as const;
+
+export type ClientEvent = (typeof CLIENT_EVENTS)[number];

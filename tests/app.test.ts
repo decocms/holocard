@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { createEnv, events, PHOTO } from "./harness";
 
+import { CLIENT_EVENTS } from "../src/core/types";
+
 const { default: worker } = await import("../src/worker/index");
 
 function client(setup = createEnv()) {
@@ -153,5 +155,43 @@ describe("Christmas", () => {
       body: JSON.stringify({ slug: "Natal" }),
     });
     expect(response.status).toBe(409);
+  });
+});
+
+describe("POST /e", () => {
+  const event = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
+
+  test("refuses names only the server may record, and anything unknown", async () => {
+    const app = client();
+    for (const name of ["revenue_brl", "card_created", "pageview", "tokens_spent", "ai_fallback", "x", ""]) {
+      expect((await app.request("/e", event({ name }))).status).toBe(400);
+    }
+    expect((await app.request("/e", { method: "POST", body: "null" })).status).toBe(400);
+    expect(app.db.query("SELECT COUNT(*) AS n FROM events").get()).toEqual({ n: 0 });
+  });
+
+  test("records a listed event once, ignoring claimed values and dimensions", async () => {
+    const app = client();
+    const body = { name: "share_whatsapp", path: "/x", from: "cartao", value: 1e9, dims: { agent: "Teo" } };
+    expect((await app.request("/e", event(body))).status).toBe(200);
+    const [row] = events(app.db, "share_whatsapp");
+    expect(row).toMatchObject({ value: 1, path: "/x" });
+    expect(JSON.parse(row?.dims ?? "")).toEqual({ from: "cartao" });
+  });
+
+  test("stops at the rate limit", async () => {
+    const app = client();
+    app.env.EVENTS_LIMITER = { limit: async () => ({ success: false }) } as RateLimit;
+    expect((await app.request("/e", event({ name: "card_open" }))).status).toBe(429);
+  });
+
+  // The app is covered by the ClientEvent type; the card script is a plain string.
+  test("every event the card sends is on the list", async () => {
+    const app = client();
+    const card = await create(app);
+    const html = app.objects.get(`cards/${card.id}/index.html`) as string;
+    const sent = [...html.matchAll(/(?:data-event="|sendEvent\(")([a-z_]+)"/g)].map((match) => match[1]);
+    expect(sent.sort()).toEqual(["card_cta_click", "card_open", "report_click", "share_whatsapp"]);
+    for (const name of sent) expect(CLIENT_EVENTS as readonly string[]).toContain(name as string);
   });
 });

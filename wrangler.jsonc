@@ -35,6 +35,9 @@
     "binding": "AI",
     "remote": true
   },
+  "ratelimits": [
+    { "name": "EVENTS_LIMITER", "namespace_id": "20261213", "simple": { "limit": 120, "period": 60 } }
+  ],
   "rules": [{ "type": "Text", "globs": ["dist-mcp/*.html"], "fallthrough": true }],
   "triggers": { "crons": ["23 4 * * *"] },
   "observability": {
