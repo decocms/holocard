@@ -11,8 +11,19 @@ import {
   INVALID_KEY,
   type PublicCard,
 } from "@/core/types";
+import { formatPixKey, PIX_KEY_LABELS, storedPixKey } from "@/core/brcode";
+import { CAIXINHA_PAGE, caixinhaShareText } from "@/core/caixinha";
 import { whatsappUrl } from "@/core/card";
 import { CARD_THEMES, type CardTheme, themedManifest } from "@/core/themes";
+import {
+  CaixinhaFields,
+  caixinhaFields,
+  caixinhaPreview,
+  NEW_CAIXINHA,
+  NEW_PIX,
+  PixFields,
+  readPixDraft,
+} from "./Caixinha";
 import { HoloCard } from "./HoloCard";
 import { type CreatedCard, keepPixVisit, pixVisit, savedCards, storeCards } from "./saved";
 
@@ -27,12 +38,17 @@ interface PixCharge {
   deadline: number;
 }
 
+/** /caixinha is this same screen with other fields. */
+const CAIXINHA = location.pathname.startsWith("/caixinha");
+
 // "cartao": the visitor came from the link under a card someone sent them.
 const SOURCE = new URLSearchParams(location.search).get("de") === "cartao"
   ? "cartao"
   : location.pathname.startsWith("/natal")
     ? "natal"
-    : "home";
+    : CAIXINHA
+      ? "caixinha"
+      : "home";
 
 function sendEvent(name: ClientEvent, from = SOURCE) {
   navigator.sendBeacon?.("/e", JSON.stringify({ name, path: location.pathname, from }));
@@ -103,6 +119,8 @@ export default function App() {
   const [message, setMessage] = useState("");
   const [title, setTitle] = useState("");
   const [signature, setSignature] = useState("");
+  const [caixinha, setCaixinha] = useState(NEW_CAIXINHA);
+  const [newPix, setNewPix] = useState(NEW_PIX);
   const [consent, setConsent] = useState(false);
   const [existingUrl, setExistingUrl] = useState("");
   const [existingPassword, setExistingPassword] = useState("");
@@ -134,13 +152,18 @@ export default function App() {
   const [pixDeadline, setPixDeadline] = useState(returning?.deadline);
   const cardId = card?.id;
 
-  const preview = themedManifest(theme, {
-    message: message.trim() || CARD_THEMES[theme].example,
-    title,
-    signature,
-  });
+  const preview = CAIXINHA
+    ? caixinhaPreview(caixinha)
+    : themedManifest(theme, {
+        message: message.trim() || CARD_THEMES[theme].example,
+        title,
+        signature,
+      });
   const accent = (card?.manifest ?? preview).accent;
-  const page = (THEMES.find(([, look]) => look.accent === accent)?.[1] ?? CARD_THEMES[theme]).page;
+  const page = (card ? card.manifest.pix : CAIXINHA)
+    ? CAIXINHA_PAGE
+    : (THEMES.find(([, look]) => look.accent === accent)?.[1] ?? CARD_THEMES[theme]).page;
+  const cardPix = card?.manifest.pix && storedPixKey(card.manifest.pix.key);
 
   // The page color follows the card, up to the bars around the page on a phone.
   useLayoutEffect(() => {
@@ -240,6 +263,7 @@ export default function App() {
     setIsEditingSlug(false);
     setRevisionPrompt("");
     setEditorPassword("");
+    setNewPix(NEW_PIX);
     setCharge(null);
     setPixError("");
     setPixStarted(false);
@@ -290,17 +314,19 @@ export default function App() {
     event.preventDefault();
     setError("");
     if (!photo) return setError("Escolha uma foto primeiro.");
-    if (!message.trim()) return setError("Escreva a sua frase.");
+    const fields = CAIXINHA
+      ? caixinhaFields(caixinha)
+      : message.trim()
+        ? { theme, message: preview.message, title: preview.title, signature: preview.signature }
+        : "Escreva a sua frase.";
+    if (typeof fields === "string") return setError(fields);
     if (!consent) return setError("Confirme que você é maior de 18 e pode publicar esta foto.");
 
     setBusy("create");
     try {
       const data = new FormData();
       data.set("photo", photo, "photo.jpg");
-      data.set("theme", theme);
-      data.set("message", preview.message);
-      data.set("title", preview.title);
-      data.set("signature", preview.signature);
+      for (const [name, value] of Object.entries(fields)) data.set(name, value);
       data.set("consent", "yes");
       data.set("from", SOURCE);
       const response = await fetch("/api/cards", { method: "POST", body: data });
@@ -315,6 +341,7 @@ export default function App() {
       setPhotoPreview("");
       setMessage("");
       setTitle("");
+      setCaixinha(NEW_CAIXINHA);
       setConsent(false);
 
       try {
@@ -432,8 +459,23 @@ export default function App() {
     setIsDirty(true);
   }
 
-  async function saveCard() {
-    if (!card || !isDirty) return;
+  /** The key is published with the rest of the card, after the person saves here. */
+  function changePix(event: React.FormEvent) {
+    event.preventDefault();
+    if (!card) return;
+    const pix = readPixDraft(newPix);
+    if (typeof pix === "string") return setError(pix);
+    if (!newPix.name.trim()) return setError("Escreva o nome de quem recebe, como está no banco.");
+    draftManifestRef.current = {
+      ...(draftManifestRef.current ?? card.manifest),
+      pix: { key: pix.key, name: newPix.name.trim() },
+    };
+    setIsDirty(true);
+    void saveCard(true);
+  }
+
+  async function saveCard(force = false) {
+    if (!card || (!isDirty && !force)) return;
     const sent = draftManifestRef.current ?? card.manifest;
     draftManifestRef.current = sent;
     setBusy("save");
@@ -451,6 +493,7 @@ export default function App() {
         draftManifestRef.current = updated.manifest;
         setCard(updated);
         setIsDirty(false);
+        setNewPix(NEW_PIX);
         setAnnouncement("Mudanças salvas.");
       } else {
         // Edited while saving: keep what is on screen, still waiting to be saved.
@@ -881,7 +924,9 @@ export default function App() {
             aria-labelledby="result-title"
           >
             <div className="screen-copy">
-              <h1 id="result-title">Seu cartão está pronto.</h1>
+              <h1 id="result-title">
+                {card.manifest.pix ? "Sua caixinha está pronta." : "Seu cartão está pronto."}
+              </h1>
             </div>
 
             <div className={`screen-card${adjusting ? " is-adjusting" : ""}`} ref={cardRef}>
@@ -908,14 +953,16 @@ export default function App() {
                     {busy === "revise" ? "Ajustando o texto…" : "Preparando o link…"}
                   </span>
                 ) : isDirty && !error ? (
-                  <button className="whatsapp-button" type="button" onClick={saveCard}>
+                  <button className="whatsapp-button" type="button" onClick={() => saveCard()}>
                     Salvar para mandar no WhatsApp
                   </button>
                 ) : (
                   <a
                     className="whatsapp-button"
                     href={whatsappUrl(
-                      `Fiz um cartão para você ✨ Abre no celular e mexe o aparelho que ele brilha: ${card.url}`,
+                      card.manifest.pix
+                        ? caixinhaShareText(card.manifest.title, card.url)
+                        : `Fiz um cartão para você ✨ Abre no celular e mexe o aparelho que ele brilha: ${card.url}`,
                     )}
                     target="_blank"
                     rel="noopener"
@@ -940,7 +987,7 @@ export default function App() {
                 >
                   Fazer outro
                 </button>
-                {price && !card.paid ? (
+                {price && !card.paid && !cardPix ? (
                   <button className="seal-link" type="button" onClick={openPix} disabled={busy !== null}>
                     {charge ? "Ver o Pix que está esperando" : `Tirar o selo “holocard ✦” por ${price}`}
                   </button>
@@ -954,12 +1001,31 @@ export default function App() {
                     <>
                       {" "}
                       O que você mudou ainda não está no cartão.{" "}
-                      <button type="button" onClick={saveCard} disabled={busy !== null}>
+                      <button type="button" onClick={() => saveCard()} disabled={busy !== null}>
                         Salvar de novo
                       </button>
                     </>
                   ) : null}
                 </p>
+              ) : null}
+
+              {cardPix ? (
+                <>
+                  <p className="screen-note">
+                    Pix do cartão, {PIX_KEY_LABELS[cardPix.kind]}: <strong>{formatPixKey(cardPix)}</strong>. Quem
+                    recebe: <strong>{card.manifest.pix?.name}</strong>. Abra “Ver o cartão” e teste o Pix antes de
+                    mandar.
+                  </p>
+                  <details className="drawer">
+                    <summary>Trocar a chave Pix</summary>
+                    <form className="drawer-panel" onSubmit={changePix}>
+                      <PixFields draft={newPix} onChange={setNewPix} />
+                      <button className="primary-button wide" type="submit" disabled={busy !== null}>
+                        {busy === "save" ? "Salvando…" : "Salvar a chave nova"}
+                      </button>
+                    </form>
+                  </details>
+                </>
               ) : null}
 
               {/* A lost key is certain here, so the form is already open. */}
@@ -1007,7 +1073,7 @@ export default function App() {
                   <button
                     className="primary-button"
                     type="button"
-                    onClick={saveCard}
+                    onClick={() => saveCard()}
                     disabled={!isDirty || busy !== null}
                   >
                     {busy === "save" ? "Salvando…" : "Salvar mudanças"}
@@ -1159,7 +1225,7 @@ export default function App() {
                       })}
                     </div>
                   </div>
-                ) : price ? (
+                ) : price && !cardPix ? (
                   <div className="control-group pix-offer">
                     <span className="control-title">Extras deste cartão</span>
                     <p>
@@ -1268,17 +1334,29 @@ export default function App() {
         ) : (
           <form className="screen" onSubmit={createCard} noValidate inert={busy === "create"}>
             <div className="screen-copy">
-              <h1>
-                Faça um cartão <br />
-                de {theme === "natal" ? "Natal" : CARD_THEMES[theme].label.toLowerCase()} que brilha.
-              </h1>
-              <p>Sua foto, sua frase, direto no zap. É grátis.</p>
+              {CAIXINHA ? (
+                <>
+                  <h1>Sua caixinha de fim de ano, com o seu Pix.</h1>
+                  <p>
+                    Um cartão com a sua foto e o seu recado, para mandar no WhatsApp. É grátis, e o Pix cai direto na
+                    sua conta.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h1>
+                    Faça um cartão <br />
+                    de {theme === "natal" ? "Natal" : CARD_THEMES[theme].label.toLowerCase()} que brilha.
+                  </h1>
+                  <p>Sua foto, sua frase, direto no zap. É grátis.</p>
+                </>
+              )}
             </div>
 
             <div className="screen-card">
               <HoloCard
                 manifest={preview}
-                photoUrl={photoPreview || SAMPLE_PHOTO}
+                photoUrl={photoPreview || (CAIXINHA ? "/caixinha.svg" : SAMPLE_PHOTO)}
                 photoInputId={photo ? undefined : "photo"}
               />
               {photo ? null : (
@@ -1288,6 +1366,7 @@ export default function App() {
                   Ponha a sua.
                 </span>
               )}
+              {CAIXINHA ? <p>Embaixo do cartão vão o botão “Copiar Pix” e o QR code.</p> : null}
             </div>
 
             <div className="screen-controls">
@@ -1310,6 +1389,16 @@ export default function App() {
                 </small>
               </label>
 
+              {CAIXINHA ? (
+                <CaixinhaFields
+                  draft={caixinha}
+                  onChange={(draft) => {
+                    markStarted();
+                    setCaixinha(draft);
+                  }}
+                />
+              ) : (
+                <>
               <label className="field">
                 <span>Sua frase</span>
                 <textarea
@@ -1365,6 +1454,8 @@ export default function App() {
                   </label>
                 </div>
               </details>
+                </>
+              )}
 
               <label className="consent">
                 <input
@@ -1372,7 +1463,7 @@ export default function App() {
                   checked={consent}
                   onChange={(event) => setConsent(event.target.checked)}
                 />
-                <span>Sou maior de 18 e posso publicar esta foto.</span>
+                <span>Sou maior de 18 e posso publicar esta foto{CAIXINHA ? " e esta chave Pix" : ""}.</span>
               </label>
               {error ? (
                 <p className="error-message" role="alert">
@@ -1380,10 +1471,11 @@ export default function App() {
                 </p>
               ) : null}
               <button className="primary-button wide" type="submit" disabled={busy !== null}>
-                {busy === "create" ? "Criando o cartão…" : "Criar meu cartão"}
+                {busy === "create" ? "Criando o cartão…" : CAIXINHA ? "Criar minha caixinha" : "Criar meu cartão"}
               </button>
               <p className="screen-note">
-                A foto fica pública para quem tiver o link. Antes, uma IA confere a foto e o texto.
+                {CAIXINHA ? "A foto e o Pix ficam públicos" : "A foto fica pública"} para quem tiver o link. Antes,
+                uma IA confere a foto e o texto.
               </p>
             </div>
           </form>
@@ -1401,6 +1493,9 @@ export default function App() {
           rel="noopener"
         >
           construído com carinho pelo time <b>decocms.com</b> <i aria-hidden="true">→</i>
+        </a>
+        <a href={CAIXINHA ? "/" : "/caixinha"}>
+          {CAIXINHA ? "Fazer um cartão de Natal ou de outra data" : "Caixinha de fim de ano com o seu Pix"}
         </a>
         {price ? (
           <nav className="legal-links" aria-label="Informações legais">
