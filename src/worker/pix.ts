@@ -96,15 +96,17 @@ export async function startPix(
   }
 
   // Claims the card before the paid call. An abandoned claim lasts 30 seconds.
+  // The webhook may confirm the previous Pix at any point above, so the claim checks again.
   const orderId = crypto.randomUUID();
   const now = Date.now();
   const claim = await env.DB.prepare(
     `INSERT OR IGNORE INTO orders (id, card_id, amount_cents, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?)`,
+     SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM orders WHERE card_id = ? AND status = 'paid')`,
   )
-    .bind(orderId, card.id, PRICE_CENTS, now + REUSE_MARGIN_MS + 30_000, now)
+    .bind(orderId, card.id, PRICE_CENTS, now + REUSE_MARGIN_MS + 30_000, now, card.id)
     .run();
   if (claim.meta.changes !== 1) {
+    if ((await requireEditableCard(env, input.id, input.editToken)).paid) return { paid: true };
     throw new HttpError(409, "Seu Pix já está sendo gerado. Espere alguns segundos e tente de novo.");
   }
 

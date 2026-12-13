@@ -208,6 +208,20 @@ export default function App() {
     };
   }, [charge, cardId]);
 
+  // A payment can still be confirmed after an error. Stops after 5 minutes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: one timer per error.
+  useEffect(() => {
+    if (!pixError || charge || !cardId) return;
+    let checks = 60;
+    const timer = setInterval(async () => {
+      if (document.hidden) return;
+      if (checks-- <= 0) return clearInterval(timer);
+      const published = await refreshPaid(cardId).catch(() => null);
+      if (published?.paid) clearInterval(timer);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [pixError, charge, cardId]);
+
   useEffect(() => {
     if (!isEditingSlug) return;
     const frame = requestAnimationFrame(() => {
@@ -850,7 +864,7 @@ export default function App() {
               openWithPassword("primary-button wide")
             ) : (
               <button className="primary-button wide" type="button" onClick={requestPix}>
-                Gerar outro Pix
+                Tentar de novo
               </button>
             )
           ) : null}
