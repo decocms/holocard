@@ -192,6 +192,13 @@ export default function App() {
   const look = { accent: publishedPix && template !== "azulejo" ? "caixinha" : accent, customColor } as const;
   const page = azulejoVars(look)["--deep"];
   const azulejo = card?.manifest.template === "azulejo";
+  const photoHeightLabel = !card
+    ? ""
+    : !azulejo
+      ? `${card.manifest.photoHeight}%`
+      : askedRows(card.manifest) === "auto"
+        ? "Automática"
+        : `${Math.round((photoRows(card.manifest) / 7) * 100)}%`;
   const cardPix = card?.manifest.pix && storedPixKey(card.manifest.pix.key);
 
   // The page color follows the card, up to the bars around the page on a phone.
@@ -1234,23 +1241,31 @@ export default function App() {
                 <div className="control-group">
                   <div className="control-label">
                     <span>Altura da foto</span>
-                    <output>
-                      {!azulejo
-                        ? `${card.manifest.photoHeight}%`
-                        : askedRows(card.manifest) === "auto"
-                          ? "Automática"
-                          : `${Math.round((photoRows(card.manifest) / 7) * 100)}%`}
-                    </output>
+                    <output>{photoHeightLabel}</output>
                   </div>
-                  <input
-                    className="photo-height-control"
-                    type="range"
-                    min="42"
-                    max="68"
-                    step={azulejo ? 13 : 1}
-                    value={card.manifest.photoHeight}
-                    onChange={(event) => updateManifest({ photoHeight: Number(event.target.value) })}
-                  />
+                  {azulejo ? (
+                    <input
+                      className="photo-height-control"
+                      type="range"
+                      min="0"
+                      max="3"
+                      aria-label="Altura da foto"
+                      aria-valuetext={photoHeightLabel}
+                      value={askedRows(card.manifest) === "auto" ? 0 : photoRows(card.manifest) - 2}
+                      onChange={(event) =>
+                        updateManifest({ photoHeight: [56, 42, 55, 68][Number(event.target.value)] })
+                      }
+                    />
+                  ) : (
+                    <input
+                      className="photo-height-control"
+                      type="range"
+                      min="42"
+                      max="68"
+                      value={card.manifest.photoHeight}
+                      onChange={(event) => updateManifest({ photoHeight: Number(event.target.value) })}
+                    />
+                  )}
                   <div className="photo-position-actions">
                     <small>Arraste a foto no cartão para reposicionar.</small>
                     <button

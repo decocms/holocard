@@ -155,6 +155,7 @@ export function HoloCard({
     };
   }, [
     azulejo,
+    photoUrl,
     editable,
     manifest.accent,
     manifest.photoHeight,
@@ -429,7 +430,8 @@ export function HoloCard({
           paid={paid}
           photo={
             <span className={`azu-photo${editable ? " is-photo-editable" : ""}`} {...photoHandlers}>
-              <img className="holo-photo" src={photoUrl} alt="" />
+              {/* A new photo is a new element: until it arrives, the tile shows and not the last photo. */}
+              <img key={photoUrl} className="holo-photo" src={photoUrl} alt="" />
             </span>
           }
         >
