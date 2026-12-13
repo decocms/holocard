@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "bun:test";
-import { type CreatedCard, keepPixVisit, pixVisit, savedCards, storeCards } from "../src/client/saved";
+import { type CreatedCard, isPaying, keepPixVisit, pixVisit, savedCards, storeCards } from "../src/client/saved";
 import { MANIFEST } from "./harness";
 
 let blocked: boolean;
@@ -55,4 +55,13 @@ test("the Pix visit works alone when the card was not saved, and ignores junk", 
   expect(pixVisit()).toBeNull();
   sessionStorage.setItem("holocard:pix", "{");
   expect(pixVisit()).toBeNull();
+});
+
+test("a Pix is being paid while its window is open or its code is still valid", () => {
+  const later = Date.now() + 60_000;
+  expect(isPaying({ card: card("a"), open: true })).toBe(true);
+  expect(isPaying({ card: card("a"), open: false, deadline: later })).toBe(true);
+  expect(isPaying({ card: card("a"), open: false })).toBe(false);
+  expect(isPaying({ card: card("a"), open: false, deadline: Date.now() - 1 })).toBe(false);
+  expect(isPaying({ card: card("a", { paid: true }), open: false, deadline: later })).toBe(false);
 });

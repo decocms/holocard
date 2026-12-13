@@ -72,6 +72,11 @@ export function keepPixVisit(visit: PixVisit | null): void {
   write("sessionStorage", PIX_KEY, visit);
 }
 
+/** The Pix window is on screen, or a code that can still be paid is out there. */
+export function isPaying({ card, open, deadline = 0 }: PixVisit): boolean {
+  return open || (!card.paid && deadline > Date.now());
+}
+
 export function pixVisit(): PixVisit | null {
   const visit = read("sessionStorage", PIX_KEY) as PixVisit | null;
   const card = validCard(visit?.card);
