@@ -28,7 +28,7 @@ The model never writes HTML. It returns a small validated manifest; the fixed re
 - MCP tools for create, revise, get, list, and delete.
 - WCAG AA-oriented controls and a complete reduced-motion mode.
 
-Payments are intentionally deferred. Phase 2 will add AbacatePay checkout/webhooks; Phase 3 will add the WhatsApp flow.
+Payments are intentionally deferred. Phase 2 will add AbacatePay checkout/webhooks.
 
 ## Architecture
 
@@ -169,6 +169,24 @@ Reports land in the `denuncias` room: `room_read {"room": "denuncias"}` shows th
 
 MCP authentication fails closed when `MCP_AUTH_TOKEN` is missing. Query-string tokens are not accepted.
 
+## WhatsApp
+
+Optional and off by default. [Tyxter](https://tyxter.com) is only the channel (number, webhook, sending); the conversation is fixed code in `src/worker/whatsapp.ts`, with no model answering people. The person sends a photo with a caption, taps the button to confirm, and gets the link. `APAGAR` deletes their latest card.
+
+1. Run `bun run db:remote` (migration `0008`).
+2. In Tyxter, create an API key with `messages:read`, `messages:send` and `messages:write`, and register `https://<your-domain>/api/whatsapp` for `message.received`.
+3. Set the three secrets. Without all of them the route answers 404.
+
+```bash
+wrangler secret put TYXTER_API_KEY
+wrangler secret put TYXTER_WEBHOOK_SECRET
+wrangler secret put WHATSAPP_HASH_SECRET
+```
+
+`WHATSAPP_DAILY_CARDS` is per sender and `WHATSAPP_DAILY_REPLIES` is for everyone together; past the second, the bot goes silent. `"0"` stops it. Keep `WHATSAPP_HASH_SECRET` stable: changing it breaks `APAGAR` for older cards.
+
+The database keeps a keyed hash of the sender, never the number. The caption is read from Tyxter again when the person confirms, and the photo is deleted there after that. Photos nobody confirmed, and message texts, follow the retention you set in Tyxter.
+
 ## Data and privacy
 
 - Published photos are public to anyone who has the card URL. Cards are `noindex`.
@@ -183,7 +201,7 @@ MCP authentication fails closed when `MCP_AUTH_TOKEN` is missing. Query-string t
 
 This is a pet-project baseline, not an abuse-proof anonymous image host. Automatic moderation makes mistakes, so reports need someone reading them. If abuse shows up, add Turnstile and WAF rules.
 
-## Payment and WhatsApp roadmap
+## Payment roadmap
 
 ### Phase 2 — AbacatePay
 
@@ -195,10 +213,6 @@ created → awaiting_payment → paid → fulfilled
 ```
 
 The verified AbacatePay webhook—not browser redirects and not the LLM—must be the payment authority. Webhook event IDs must be claimed idempotently before fulfillment. Confirm AbacatePay’s supported settlement currencies before promising a literal USD 1 charge; the BRL 5 Pix price is the safe initial product assumption.
-
-### Phase 3 — WhatsApp
-
-Reuse Concierge’s Meta HMAC verification, immediate webhook acknowledgement, Queue jobs, and outbound client. Store order/payment state in D1 or a Durable Object, not KV. The conversation collects the photo and prompt, opens provider-hosted payment, waits for the verified payment webhook, then returns the Holocard URL.
 
 ## Security invariants
 
