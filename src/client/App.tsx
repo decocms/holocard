@@ -1233,6 +1233,14 @@ export default function App() {
       </main>
 
       <footer>
+        <a
+          className="deco-link"
+          href="https://decocms.com/?utm_source=holocard&utm_medium=footer&utm_campaign=holocard"
+          target="_blank"
+          rel="noopener"
+        >
+          construído com carinho pelo time <b>decocms.com</b> <i aria-hidden="true">→</i>
+        </a>
         <span className="brand-mark">
           holocard <span>✦</span>
         </span>

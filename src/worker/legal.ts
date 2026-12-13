@@ -1,5 +1,5 @@
-// DRAFTS: the owner approves this text before Pix is turned on. Who sells and the
-// contact come from the SELLER_* vars; pixEnabled() keeps the pages off without them.
+// Who sells and the contact come from the SELLER_* vars; pixEnabled() keeps the
+// pages off without them.
 import { escapeHtml } from "@/core/card";
 import { PRICE_CENTS } from "@/core/types";
 import { plainPage } from "./report";
