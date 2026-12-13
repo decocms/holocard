@@ -48,7 +48,7 @@ Primary magenta carries calls to action and one large hero field. Cyan is a dist
 
 The landing hero pairs decisive Portuguese copy with one oversized interactive sample card. The creator is a single guided flow: photo, message, preview, publish. On mobile the preview appears before secondary explanation and remains large enough to tilt comfortably.
 
-The public card route is single-purpose: one centered card, the recipient message, and a small share action. No navigation or product upsell competes with the gift.
+The public card route is single-purpose: one centered card, the recipient message, and, only after it is opened, the WhatsApp button with two quiet links below (make another, report). Nothing competes with the gift before that.
 
 ## Motion
 

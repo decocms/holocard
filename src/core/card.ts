@@ -11,6 +11,9 @@ export const CARD_STYLES = String.raw`
 .holo-card[data-accent="sun"]{--accent:var(--holo-sun);--theme-soft:oklch(.94 .07 86);--holo-paper:oklch(.985 .02 88);--holo-back-a:oklch(.47 .13 76);--holo-back-b:oklch(.16 .035 70)}
 .holo-card[data-accent="violet"]{--accent:var(--holo-violet);--theme-soft:oklch(.92 .065 305);--holo-paper:oklch(.98 .018 305);--holo-back-a:oklch(.38 .14 305);--holo-back-b:oklch(.14 .035 310)}
 .holo-card[data-accent="mint"]{--accent:var(--holo-mint);--theme-soft:oklch(.92 .055 160);--holo-paper:oklch(.98 .018 160);--holo-back-a:oklch(.39 .11 160);--holo-back-b:oklch(.14 .035 170)}
+.holo-card[data-accent="natal"]{--accent:oklch(.55 .2 27);--holo-aqua:oklch(.6 .13 155);--theme-soft:oklch(.93 .055 88);--holo-paper:oklch(.985 .018 88);--holo-back-a:oklch(.46 .18 27);--holo-back-b:oklch(.22 .07 155)}
+.holo-card[data-accent="natal"] .holo-occasion{color:oklch(.46 .18 27)}
+.holo-card[data-accent="natal"] .holo-title{color:oklch(.3 .085 155)}
 .holo-card[data-accent="custom"]{--accent:var(--custom-color);--theme-soft:color-mix(in oklch,var(--custom-color) 24%,white);--holo-paper:color-mix(in oklch,var(--custom-color) 10%,white);--holo-back-a:color-mix(in oklch,var(--custom-color) 58%,black);--holo-back-b:color-mix(in oklch,var(--custom-color) 18%,black)}
 .holo-card{--holo:repeating-linear-gradient(125deg,oklch(.76 .18 25/.58) 0%,oklch(.88 .15 88/.58) 8%,oklch(.85 .17 145/.58) 16%,oklch(.85 .13 195/.58) 24%,oklch(.72 .16 265/.58) 32%,oklch(.76 .2 320/.58) 40%,oklch(.76 .18 25/.58) 48%)}
 .holo-flipper{position:relative;display:block;width:100%;height:100%;padding:var(--frame-width);border-radius:clamp(22px,5vw,32px);transform-style:preserve-3d;transition:transform 1s cubic-bezier(.22,.9,.24,1);background:linear-gradient(145deg,oklch(.88 .018 345),white 18%,oklch(.75 .025 345) 42%,white 57%,oklch(.8 .02 345) 78%,white),var(--holo);background-blend-mode:overlay;background-size:100% 100%,300% 300%;background-position:0 0,var(--posx) var(--posy);box-shadow:0 45px 90px -34px oklch(.04 .02 345/.8),0 14px 34px -18px oklch(.04 .02 345/.55)}
@@ -114,12 +117,24 @@ const INTERACTION_SCRIPT = String.raw`
     }
   };
 
+  const actions = document.querySelector(".card-actions");
+  const sendEvent = (name) => {
+    if (!actions) return;
+    navigator.sendBeacon?.("/e", JSON.stringify({ name, path: location.pathname, from: "cartao" }));
+  };
+  actions?.addEventListener("click", (event) => {
+    const name = event.target.closest("[data-event]")?.dataset.event;
+    if (name) sendEvent(name);
+  });
+
   const setViewport = () => {
     const height = window.innerHeight;
+    const beside = matchMedia("(orientation: landscape) and (max-height: 520px)").matches;
+    const reserved = actions && !beside ? actions.offsetHeight + 12 : 0;
     document.documentElement.style.setProperty("--app-height", height + "px");
     document.documentElement.style.setProperty(
       "--card-width",
-      Math.max(220, Math.min(window.innerWidth - 24, (height - 24) * 5 / 7, 560)) + "px"
+      Math.max(220, Math.min(window.innerWidth - 24, (height - 24 - reserved) * 5 / 7, 560)) + "px"
     );
     requestAnimationFrame(fitCopy);
   };
@@ -319,6 +334,7 @@ const INTERACTION_SCRIPT = String.raw`
     revealButton?.setAttribute("disabled", "");
     reveal?.classList.add("is-opening");
     setTimeout(() => reveal?.setAttribute("hidden", ""), reduceMotion ? 0 : 1150);
+    sendEvent("card_open"); // last: nothing here may keep the card from opening
   };
 
   const finishRevealSwipe = (event, cancelled = false) => {
@@ -378,6 +394,11 @@ export function escapeHtml(value: string): string {
   });
 }
 
+/** Opens WhatsApp on the contact list with the message ready to send. */
+export function whatsappUrl(message: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(message)}`;
+}
+
 export function parseManifest(value: unknown): CardManifest {
   return CardManifestSchema.parse(value);
 }
@@ -430,6 +451,8 @@ interface RenderDocumentOptions {
   canonicalUrl?: string;
   socialImageUrl?: string;
   productUrl?: string;
+  /** Hosted cards only: the links under the card. */
+  actions?: { createUrl: string; reportUrl: string };
 }
 
 export function renderCardDocument(
@@ -464,7 +487,7 @@ export function renderCardDocument(
   <link rel="manifest" href="${escapeHtml(`${assetOrigin}/site.webmanifest`)}" />
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(description)}" />
-  <meta name="theme-color" content="#2b1521" />
+  <meta name="theme-color" content="${manifest.accent === "natal" ? "#06241a" : "#2b1521"}" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="${escapeHtml(title)}" />
   <meta property="og:description" content="${escapeHtml(description)}" />
@@ -485,8 +508,19 @@ export function renderCardDocument(
   body[data-accent="sun"]{--reveal-a:oklch(.5 .15 76);--reveal-b:oklch(.15 .035 65);background:radial-gradient(circle at 18% 12%,oklch(.56 .14 76),transparent 34%),radial-gradient(circle at 82% 82%,oklch(.46 .14 25),transparent 38%),oklch(.14 .035 65)}
   body[data-accent="violet"]{--reveal-a:oklch(.43 .17 305);--reveal-b:oklch(.13 .03 310);background:radial-gradient(circle at 18% 12%,oklch(.49 .17 305),transparent 34%),radial-gradient(circle at 82% 82%,oklch(.43 .14 265),transparent 38%),oklch(.13 .03 310)}
   body[data-accent="mint"]{--reveal-a:oklch(.43 .12 160);--reveal-b:oklch(.13 .03 175);background:radial-gradient(circle at 18% 12%,oklch(.48 .12 160),transparent 34%),radial-gradient(circle at 82% 82%,oklch(.42 .11 200),transparent 38%),oklch(.13 .03 175)}
+  body[data-accent="natal"]{--reveal-a:oklch(.5 .19 27);--reveal-b:oklch(.22 .07 155);background:radial-gradient(circle at 18% 12%,oklch(.5 .19 27),transparent 36%),radial-gradient(circle at 84% 84%,oklch(.6 .13 82),transparent 34%),oklch(.22 .07 155)}
   body[data-accent="custom"]{--reveal-a:color-mix(in oklch,var(--custom-color) 58%,black);--reveal-b:color-mix(in oklch,var(--custom-color) 16%,black);background:radial-gradient(circle at 18% 12%,color-mix(in oklch,var(--custom-color) 72%,white),transparent 34%),radial-gradient(circle at 82% 82%,color-mix(in oklch,var(--custom-color) 54%,black),transparent 38%),color-mix(in oklch,var(--custom-color) 14%,black)}
   .page{position:fixed;inset:0;box-sizing:border-box;display:grid;place-items:center;width:100%;height:var(--app-height,100svh);overflow:hidden;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+  .page:has(.card-actions){grid-template:minmax(0,1fr) auto/minmax(0,1fr);gap:12px}
+  .card-actions{position:relative;z-index:1;display:flex;flex-wrap:wrap;justify-content:center;gap:4px 20px;width:min(100%,400px);visibility:hidden}
+  .holo-published-card[data-revealed="true"] ~ .card-actions{visibility:visible}
+  .card-actions a{display:inline-flex;align-items:center;min-height:44px;color:white;font-size:.95rem;font-weight:700;text-underline-offset:4px}
+  .card-actions a:focus-visible{outline:3px solid white;outline-offset:3px}
+  .card-actions .card-action-whatsapp{flex:1 0 100%;justify-content:center;min-height:50px;border-radius:14px;color:oklch(.2 .05 155);background:oklch(.8 .19 150);font-size:1.05rem;text-decoration:none}
+  .card-actions .card-action-quiet{color:oklch(1 0 0/.82);font-size:.85rem;font-weight:400}
+  @media (orientation:portrait) and (max-height:520px){.card-actions{gap:0 12px}.card-actions .card-action-whatsapp{min-height:44px}.card-actions a{font-size:.8rem}.card-actions .card-action-quiet{font-size:.75rem}}
+  @media (orientation:portrait) and (max-width:340px){.holo-card{--photo-height:42%!important}.holo-copy{padding:10px 14px}.holo-occasion{margin-bottom:3px}.holo-title{font-size:1.15rem}.holo-message{margin-top:6px;line-height:1.25}.holo-signature{padding-top:4px;font-size:.8rem}}
+  @media (orientation:landscape) and (max-height:520px){.page:has(.card-actions){grid-template:minmax(0,1fr)/auto minmax(0,220px);justify-content:center;gap:24px}}
   .holo-published-card,.holo-reveal{grid-area:1/1}
   .holo-published-card{display:grid;place-items:center;opacity:0;filter:blur(12px);transform:scale(.92)}
   .holo-published-card[data-revealed="true"]{animation:holo-card-uncover 800ms cubic-bezier(.16,1,.3,1) both}
@@ -543,9 +577,18 @@ export function renderCardDocument(
           </small>
         </span>
       </button>
-    </div>
+    </div>${
+      options.actions
+        ? `
+    <nav class="card-actions" aria-label="Opções do cartão">
+      <a class="card-action-whatsapp" data-event="share_whatsapp" href="${escapeHtml(whatsappUrl(`Olha este cartão: mexe o celular que ele brilha ✨ ${canonicalUrl}`))}" target="_blank" rel="noopener">Mandar no WhatsApp</a>
+      <a data-event="card_cta_click" href="${escapeHtml(options.actions.createUrl)}">Fazer um para a minha família</a>
+      <a class="card-action-quiet" data-event="report_click" href="${escapeHtml(options.actions.reportUrl)}">Denunciar</a>
+    </nav>`
+        : ""
+    }
   </main>
-  <noscript><style>.holo-reveal{display:none}.holo-published-card{opacity:1;filter:none;transform:none}</style></noscript>
+  <noscript><style>.holo-reveal{display:none}.holo-published-card{opacity:1;filter:none;transform:none}.card-actions{visibility:visible}</style></noscript>
   <script>${INTERACTION_SCRIPT}</script>
 </body>
 </html>`;

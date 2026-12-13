@@ -1,7 +1,10 @@
 import { Hono } from "hono";
+import { CLIENT_EVENTS } from "@/core/types";
 import { requireMcpAuth } from "./auth";
 import {
-  consumeCreateLimit,
+  CARD_CACHE_CONTROL,
+  CARD_CACHE_NAME,
+  consumeEditLimit,
   consumeUnlockLimit,
   createCard,
   deleteCard,
@@ -9,6 +12,7 @@ import {
   getMedia,
   getPublicCardById,
   HttpError,
+  requireJpeg,
   resolveOrigin,
   reviseCard,
   setSocialImage,
@@ -16,8 +20,11 @@ import {
   updateCardManifest,
   updateCardPassword,
   updateCardSlug,
+  withCreateLimit,
 } from "./cards";
+import { clientAddress } from "./limits";
 import { handleMcp } from "./mcp";
+import { recordReport, reportPage } from "./report";
 import { requestCountry, requestDims, track, visitorHash } from "./track";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -52,16 +59,19 @@ app.post("/api/cards", async (context) => {
   }
   if (photo.size > 8 * 1024 * 1024) throw new HttpError(413, "A foto deve ter no máximo 8 MB.");
   const bytes = await photo.arrayBuffer();
-  const contentType = validateImage(bytes, photo.type);
-  await consumeCreateLimit(context.env, context.req.raw);
-  const card = await createCard(context.env, {
-    prompt: prompt.trim(),
-    signature: typeof signature === "string" ? signature.trim() : "",
-    password,
-    photo: bytes,
-    contentType,
-    origin: resolveOrigin(context.req.raw, context.env),
-  });
+  requireJpeg(bytes);
+  const card = await withCreateLimit(context.env, context.req.raw, () =>
+    createCard(context.env, {
+      prompt: prompt.trim(),
+      signature: typeof signature === "string" ? signature.trim() : "",
+      password,
+      consent: form.get("consent") === "yes",
+      photo: bytes,
+      origin: resolveOrigin(context.req.raw, context.env),
+      from: eventSource(form.get("from")),
+      christmas: form.get("theme") === "natal",
+    }),
+  );
   return noStoreJson({ card }, 201);
 });
 
@@ -102,9 +112,10 @@ app.put("/api/cards/:id/social", async (context) => {
   if (bytes.byteLength > 2 * 1024 * 1024) {
     throw new HttpError(413, "A prévia deve ter no máximo 2 MB.");
   }
-  validateImage(bytes, contentType);
+  requireJpeg(bytes);
   const editToken = context.req.header("x-edit-token");
   if (!editToken) throw new HttpError(401, "Chave de edição ausente.");
+  await consumeEditLimit(context.env, context.req.raw);
   const card = await setSocialImage(
     context.env,
     context.req.param("id"),
@@ -141,6 +152,7 @@ app.put("/api/cards/:id/slug", async (context) => {
   if (typeof body.slug !== "string" || !body.slug.trim() || body.slug.length > 100) {
     throw new HttpError(400, "Escolha uma URL com até 100 caracteres.");
   }
+  await consumeEditLimit(context.env, context.req.raw);
   const card = await updateCardSlug(context.env, {
     id: context.req.param("id"),
     slug: body.slug,
@@ -156,6 +168,7 @@ app.put("/api/cards/:id", async (context) => {
   const body: { manifest?: unknown } = await context.req
     .json<{ manifest?: unknown }>()
     .catch(() => ({}));
+  await consumeEditLimit(context.env, context.req.raw);
   const card = await updateCardManifest(context.env, {
     id: context.req.param("id"),
     manifest: body.manifest,
@@ -174,6 +187,7 @@ app.post("/api/cards/:id/revisions", async (context) => {
   }
   const editToken = context.req.header("x-edit-token");
   if (!editToken) throw new HttpError(401, "Chave de edição ausente.");
+  await consumeEditLimit(context.env, context.req.raw);
   const card = await reviseCard(context.env, {
     id: context.req.param("id"),
     instruction: body.prompt.trim(),
@@ -207,42 +221,49 @@ app.get("/media/:id/:kind", async (context) => {
   headers.set("etag", object.httpEtag);
   headers.set("cache-control", "public, max-age=31536000, immutable");
   headers.set("x-content-type-options", "nosniff");
+  headers.set("x-robots-tag", "noindex");
   return new Response(object.body, { headers });
 });
 
 
 // First-party analytics beacon for client-side events (see CLAUDE.md).
-// Public by design; inputs validated and size-capped, writes fire-and-forget.
+// Public by design: only listed names, always worth 1, writes fire-and-forget.
 app.post("/e", async (context) => {
-  let body: Record<string, unknown>;
-  try {
-    body = (await context.req.json()) as Record<string, unknown>;
-  } catch {
-    return noStoreJson({ ok: false }, 400);
-  }
-  const name = String(body.name ?? "").trim();
-  if (!name || name.length > 64 || !/^[a-z0-9_.:-]+$/i.test(name)) {
-    return noStoreJson({ ok: false, error: "invalid event name" }, 400);
-  }
+  const { success } = await context.env.EVENTS_LIMITER.limit({ key: clientAddress(context.req.raw) });
+  if (!success) return noStoreJson({ ok: false }, 429);
+  const body = await context.req.json<Record<string, unknown> | null>().catch(() => null);
+  const name = CLIENT_EVENTS.find((event) => event === body?.name);
+  if (!body || !name) return noStoreJson({ ok: false, error: "unknown event" }, 400);
   const request = context.req.raw;
   context.executionCtx.waitUntil(
     (async () => {
       await track(context.env, name, {
-        value: typeof body.value === "number" && Number.isFinite(body.value) ? body.value : 1,
         path: typeof body.path === "string" ? body.path.slice(0, 256) : undefined,
-        // server-side dims win over anything the client claims
-        dims: {
-          ...(body.dims && typeof body.dims === "object"
-            ? (body.dims as Record<string, string | number | boolean>)
-            : {}),
-          ...requestDims(request),
-        },
+        dims: { from: eventSource(body.from) ?? "unknown", ...requestDims(request) },
         visitor: await visitorHash(context.env, request),
         country: requestCountry(request),
       });
     })(),
   );
   return noStoreJson({ ok: true });
+});
+
+app.get("/denunciar/:id", async (context) => {
+  const origin = resolveOrigin(context.req.raw, context.env);
+  return reportHtml(reportPage(await getPublicCardById(context.env, context.req.param("id"), origin)));
+});
+
+app.post("/denunciar/:id", async (context) => {
+  const origin = resolveOrigin(context.req.raw, context.env);
+  const card = await getPublicCardById(context.env, context.req.param("id"), origin);
+  const { reason } = await context.req.parseBody();
+  try {
+    await recordReport(context.env, context.req.raw, card, reason);
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    return reportHtml(reportPage(card, { error: error.message }), error.status);
+  }
+  return reportHtml(reportPage(card, { sent: true }));
 });
 
 /** One pageview row with the full request/response dimensions attached. */
@@ -260,11 +281,20 @@ async function trackPageview(
   });
 }
 
+for (const path of ["/", "/natal"]) {
+  app.get(path, async (context) => {
+    const request = context.req.raw;
+    const response = await context.env.ASSETS.fetch(request);
+    context.executionCtx.waitUntil(trackPageview(context.env, request, path, response));
+    return response;
+  });
+}
+
 app.get("/:slug", async (context) => {
   const slug = context.req.param("slug");
   if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(slug)) return context.notFound();
   const request = context.req.raw;
-  const cache = await caches.open("holocard");
+  const cache = await caches.open(CARD_CACHE_NAME);
   const cached = await cache.match(request);
   if (cached) {
     context.executionCtx.waitUntil(trackPageview(context.env, request, `/${slug}`, cached));
@@ -296,7 +326,8 @@ app.get("/:slug", async (context) => {
   const headers = new Headers();
   result.object.writeHttpMetadata(headers);
   headers.set("etag", result.object.httpEtag);
-  headers.set("cache-control", "public, max-age=300, s-maxage=86400, stale-while-revalidate=604800");
+  headers.set("cache-control", CARD_CACHE_CONTROL);
+  headers.set("x-robots-tag", "noindex");
   headers.set("content-security-policy", cardContentSecurityPolicy());
   headers.set("referrer-policy", "no-referrer");
   headers.set("x-content-type-options", "nosniff");
@@ -307,12 +338,6 @@ app.get("/:slug", async (context) => {
   return response;
 });
 
-app.get("/", async (context) => {
-  const request = context.req.raw;
-  const response = await context.env.ASSETS.fetch(request);
-  context.executionCtx.waitUntil(trackPageview(context.env, request, "/", response));
-  return response;
-});
 
 app.all("*", (context) => context.env.ASSETS.fetch(context.req.raw));
 
@@ -338,7 +363,7 @@ export default {
 
 function noStoreJson(
   body: unknown,
-  status: 200 | 201 | 400 | 401 | 404 | 409 | 413 | 429 | 500 = 200,
+  status: 200 | 201 | HttpError["status"] = 200,
 ): Response {
   return Response.json(body, {
     status,
@@ -346,25 +371,23 @@ function noStoreJson(
   });
 }
 
-function validateImage(
-  bytes: ArrayBuffer,
-  claimedType: string,
-): "image/jpeg" | "image/png" | "image/webp" {
-  const value = new Uint8Array(bytes.slice(0, 12));
-  const jpeg = value[0] === 0xff && value[1] === 0xd8 && value[2] === 0xff;
-  const png =
-    value[0] === 0x89 &&
-    value[1] === 0x50 &&
-    value[2] === 0x4e &&
-    value[3] === 0x47;
-  const webp =
-    String.fromCharCode(...value.slice(0, 4)) === "RIFF" &&
-    String.fromCharCode(...value.slice(8, 12)) === "WEBP";
-  const detected = jpeg ? "image/jpeg" : png ? "image/png" : webp ? "image/webp" : null;
-  if (!detected || (claimedType && claimedType !== detected)) {
-    throw new HttpError(400, "A foto deve ser um JPG, PNG ou WebP válido.");
-  }
-  return detected;
+/** Where in the product an event started. Anything else is dropped. */
+function eventSource(value: unknown): string | undefined {
+  return ["home", "natal", "cartao", "editor"].find((source) => source === value);
+}
+
+function reportHtml(html: string, status = 200): Response {
+  return new Response(html, {
+    status,
+    headers: {
+      "content-type": "text/html; charset=UTF-8",
+      "cache-control": "no-store",
+      "content-security-policy":
+        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+      "x-content-type-options": "nosniff",
+      "x-robots-tag": "noindex",
+    },
+  });
 }
 
 function cardContentSecurityPolicy(): string {
@@ -374,7 +397,7 @@ function cardContentSecurityPolicy(): string {
     "manifest-src 'self'",
     "style-src 'unsafe-inline'",
     "script-src 'unsafe-inline'",
-    "connect-src 'none'",
+    "connect-src 'self'",
     "base-uri 'none'",
     "form-action 'none'",
     "frame-ancestors 'self'",

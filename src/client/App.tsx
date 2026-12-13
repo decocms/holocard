@@ -6,8 +6,10 @@ import {
   CardManifestSchema,
   CARD_PATTERNS,
   CARD_TEMPLATES,
+  type ClientEvent,
   type PublicCard,
 } from "@/core/types";
+import { whatsappUrl } from "@/core/card";
 import { HoloCard } from "./HoloCard";
 
 const SAMPLE_PHOTO =
@@ -30,8 +32,33 @@ const SAMPLE_MANIFEST: CardManifest = {
   photoPositionY: 50,
 };
 
+// natal.html marks the document; everything else is the same app.
+const CHRISTMAS = document.documentElement.dataset.season === "natal";
+
+const CHRISTMAS_MANIFEST: CardManifest = {
+  ...SAMPLE_MANIFEST,
+  accent: "natal",
+  frame: "gold",
+  pattern: "stars",
+  title: "Guarda um lugar na mesa",
+  message: "A gente chega dia 24, com a rabanada e as histórias de sempre. Que saudade de vocês!",
+  signature: "Com amor, Ju",
+  occasion: "Feliz Natal",
+};
+
 interface CreatedCard extends PublicCard {
   editToken: string;
+}
+
+// "cartao": the visitor came from the link under a card someone sent them.
+const SOURCE = new URLSearchParams(location.search).get("de") === "cartao"
+  ? "cartao"
+  : CHRISTMAS
+    ? "natal"
+    : "home";
+
+function sendEvent(name: ClientEvent, from = SOURCE) {
+  navigator.sendBeacon?.("/e", JSON.stringify({ name, path: location.pathname, from }));
 }
 
 const STORAGE_KEY = "holocard:last-card";
@@ -46,6 +73,7 @@ const THEME_LABELS: Record<CardManifest["accent"], string> = {
   sun: "Dourado",
   violet: "Violeta",
   mint: "Menta",
+  natal: "Natal",
   custom: "Personalizada",
 };
 const FRAME_LABELS: Record<CardManifest["frame"], string> = {
@@ -70,11 +98,13 @@ const SOCIAL_THEME_COLORS: Record<CardManifest["accent"], [string, string]> = {
   sun: ["oklch(0.56 0.14 76)", "oklch(0.45 0.14 25)"],
   violet: ["oklch(0.49 0.17 305)", "oklch(0.42 0.14 265)"],
   mint: ["oklch(0.48 0.12 160)", "oklch(0.4 0.11 200)"],
+  natal: ["oklch(0.5 0.19 27)", "oklch(0.36 0.1 155)"],
   custom: ["#e72e83", "#3a1328"],
 };
 
 export default function App() {
   const creatorRef = useRef<HTMLElement>(null);
+  const startedRef = useRef(false);
   const editorRef = useRef<HTMLElement>(null);
   const openDialogRef = useRef<HTMLDialogElement>(null);
   const slugInputRef = useRef<HTMLInputElement>(null);
@@ -84,6 +114,7 @@ export default function App() {
   const [prompt, setPrompt] = useState("");
   const [signature, setSignature] = useState("");
   const [password, setPassword] = useState("");
+  const [consent, setConsent] = useState(false);
   const [existingUrl, setExistingUrl] = useState("");
   const [existingPassword, setExistingPassword] = useState("");
   const [editorPassword, setEditorPassword] = useState("");
@@ -125,9 +156,16 @@ export default function App() {
     creatorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  function markStarted() {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    sendEvent("creator_start");
+  }
+
   async function choosePhoto(file: File | undefined) {
     setError("");
     if (!file) return;
+    markStarted();
     try {
       const optimized = await optimizePhoto(file);
       if (photoPreview) URL.revokeObjectURL(photoPreview);
@@ -145,6 +183,7 @@ export default function App() {
     if (!photo) return setError("Escolha uma foto primeiro.");
     if (prompt.trim().length < 8) return setError("Conte um pouco mais sobre a mensagem.");
     if (password.length < 8) return setError("Crie uma senha com pelo menos 8 caracteres.");
+    if (!consent) return setError("Confirme que você é maior de 18 e pode publicar esta foto.");
 
     setBusy("create");
     try {
@@ -153,6 +192,9 @@ export default function App() {
       data.set("prompt", prompt.trim());
       data.set("signature", signature.trim());
       data.set("password", password);
+      data.set("consent", "yes");
+      data.set("from", SOURCE);
+      if (CHRISTMAS) data.set("theme", "natal");
       const response = await fetch("/api/cards", { method: "POST", body: data });
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível criar o cartão.");
@@ -215,7 +257,9 @@ export default function App() {
   async function reviseCard(event: React.FormEvent) {
     event.preventDefault();
     if (!card || revisionPrompt.trim().length < 4) return;
+    if (isDirty) return setError("Salve as mudanças antes de pedir o ajuste.");
     setBusy("revise");
+    setAnnouncement("Ajustando o texto…");
     setError("");
     try {
       const response = await fetch(`/api/cards/${card.id}/revisions`, {
@@ -276,26 +320,35 @@ export default function App() {
       ...(draftManifestRef.current ?? card.manifest),
       [field]: normalized.slice(0, limits[field]),
     };
+    setIsDirty(true);
   }
 
   async function saveCard() {
     if (!card || !isDirty) return;
+    const sent = draftManifestRef.current ?? card.manifest;
+    draftManifestRef.current = sent;
     setBusy("save");
     setError("");
     try {
       const response = await fetch(`/api/cards/${card.id}`, {
         method: "PUT",
         headers: { "content-type": "application/json", "x-edit-token": card.editToken },
-        body: JSON.stringify({ manifest: draftManifestRef.current ?? card.manifest }),
+        body: JSON.stringify({ manifest: sent }),
       });
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível salvar as mudanças.");
       const updated = { ...(payload.card as PublicCard), editToken: card.editToken } as CreatedCard;
-      draftManifestRef.current = updated.manifest;
-      setCard(updated);
-      setIsDirty(false);
+      if (draftManifestRef.current === sent) {
+        draftManifestRef.current = updated.manifest;
+        setCard(updated);
+        setIsDirty(false);
+        setAnnouncement("Mudanças salvas.");
+      } else {
+        // Edited while saving: keep what is on screen, still waiting to be saved.
+        setCard((current) => current && { ...updated, manifest: current.manifest });
+        setAnnouncement("Mudanças salvas. Falta salvar o que você escreveu depois.");
+      }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-      setAnnouncement("Mudanças salvas.");
 
       try {
         let sourcePhoto: Blob;
@@ -356,7 +409,7 @@ export default function App() {
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível mudar a URL.");
       const updated = { ...(payload.card as PublicCard), editToken: card.editToken } as CreatedCard;
-      setCard(updated);
+      setCard((current) => current && { ...updated, manifest: current.manifest });
       localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
       setSlugDraft(updated.slug);
       setIsEditingSlug(false);
@@ -462,27 +515,34 @@ export default function App() {
       <main>
         <section className="hero">
           <div className="hero-copy">
-            <h1>
-              Toda ocasião 🩷 merece um holocard <span>✦</span>
-            </h1>
+            {CHRISTMAS ? (
+              <h1>
+                Mande um cartão de Natal que brilha <span>✦</span>
+              </h1>
+            ) : (
+              <h1>
+                Toda ocasião 🩷 merece um holocard <span>✦</span>
+              </h1>
+            )}
             <p className="hero-body">
-              Surpreenda quem você gosta com um cartão feito só para ela. Conte a ocasião e o
-              holocard monta a mensagem, o visual e o link para você enviar.
+              {CHRISTMAS
+                ? "Sua foto, suas palavras, direto no zap da família. Quem recebe abre no celular, mexe o aparelho e vê o cartão brilhar."
+                : "Surpreenda quem você gosta com um cartão feito só para ela. Conte a ocasião e o holocard monta a mensagem, o visual e o link para você enviar."}
             </p>
             <div className="hero-actions">
               <button className="primary-button" type="button" onClick={scrollToCreator}>
-                Fazer um cartão
+                {CHRISTMAS ? "Fazer meu cartão de Natal" : "Fazer um cartão"}
               </button>
               <a className="text-link" href="#como-funciona">
                 Como funciona
               </a>
             </div>
             <p className="hero-trust">
-              Não precisa criar conta. Você pode pedir 2 ajustes e apagar o cartão quando quiser.
+              {CHRISTMAS ? "É grátis e não" : "Não"} precisa criar conta. Você pode pedir 2 ajustes e apagar o cartão quando quiser.
             </p>
           </div>
           <section className="hero-card" aria-label="Exemplo interativo de holocard">
-            <HoloCard manifest={SAMPLE_MANIFEST} photoUrl={SAMPLE_PHOTO} />
+            <HoloCard manifest={CHRISTMAS ? CHRISTMAS_MANIFEST : SAMPLE_MANIFEST} photoUrl={SAMPLE_PHOTO} />
             <p>Mexa o cursor para ver a luz mudar.</p>
           </section>
         </section>
@@ -541,8 +601,15 @@ export default function App() {
                 value={prompt}
                 maxLength={800}
                 rows={10}
-                placeholder="Ex.: A Tally faz aniversário. Somos amigas desde a escola. Quero desejar um ano leve."
-                onChange={(event) => setPrompt(event.target.value)}
+                placeholder={
+                  CHRISTMAS
+                    ? "Ex.: Feliz Natal, vó! A gente chega dia 24. As crianças já perguntaram da rabanada."
+                    : "Ex.: A Tally faz aniversário. Somos amigas desde a escola. Quero desejar um ano leve."
+                }
+                onChange={(event) => {
+                  markStarted();
+                  setPrompt(event.target.value);
+                }}
               />
               <small>{prompt.length}/800</small>
             </label>
@@ -572,10 +639,19 @@ export default function App() {
                 />
                 <small>Você vai usar essa senha para editar ou apagar o cartão.</small>
               </label>
+              <label className="consent">
+                <input
+                  type="checkbox"
+                  required
+                  checked={consent}
+                  onChange={(event) => setConsent(event.target.checked)}
+                />
+                <span>Sou maior de 18 e posso publicar esta foto.</span>
+              </label>
               <button className="primary-button wide" type="submit" disabled={busy !== null}>
                 {busy === "create" ? "Montando o cartão…" : "Fazer meu holocard"}
               </button>
-              <p className="privacy-note">A foto fica pública para quem tiver o link.</p>
+              <p className="privacy-note">A foto fica pública para quem tiver o link. Antes, uma IA confere a foto e o texto.</p>
             </div>
           </form>
           {!card && error ? <p className="error-message">{error}</p> : null}
@@ -589,14 +665,51 @@ export default function App() {
           </div>
 
           {card ? (
-            <div className="editor-workspace">
+            <div className="share-bar">
+              {busy === "create" || busy === "save" || busy === "revise" ? (
+                <span className="whatsapp-button" aria-disabled="true">
+                  {busy === "revise" ? "Ajustando o texto…" : "Preparando o link…"}
+                </span>
+              ) : isDirty && !error ? (
+                <button className="whatsapp-button" type="button" onClick={saveCard}>
+                  Salvar para mandar no WhatsApp
+                </button>
+              ) : (
+                <a
+                  className="whatsapp-button"
+                  href={whatsappUrl(
+                    `Fiz um cartão para você ✨ Abre no celular e mexe o aparelho que ele brilha: ${card.url}`,
+                  )}
+                  target="_blank"
+                  rel="noopener"
+                  onClick={() => sendEvent("share_whatsapp", "editor")}
+                >
+                  {isDirty ? "Mandar a última versão salva" : "Mandar no WhatsApp"}
+                </a>
+              )}
+              <a className="text-link" href={card.url} target="_blank" rel="noreferrer">
+                Ver o cartão
+              </a>
+              {isDirty && error ? (
+                <p className="share-error" role="alert">
+                  {error} O que você mudou ainda não está no cartão.{" "}
+                  <button type="button" onClick={saveCard} disabled={busy !== null}>
+                    Salvar de novo
+                  </button>
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          {card ? (
+            // The revision replaces the text, so nothing here can be edited until it arrives.
+            <div className="editor-workspace" inert={busy === "revise"}>
               <div className="editor-preview" aria-live="polite">
                 <HoloCard
                   manifest={card.manifest}
                   photoUrl={card.photoUrl}
                   editable
                   onFieldChange={updateTextField}
-                  onEditStart={() => setIsDirty(true)}
                   onPhotoPositionChange={(x, y) =>
                     updateManifest({ photoPositionX: x, photoPositionY: y })
                   }
@@ -780,6 +893,7 @@ export default function App() {
                           Cancelar
                         </button>
                       </div>
+                      <small>Um endereço curto é mais fácil de adivinhar por quem não recebeu o link.</small>
                     </form>
                   ) : (
                     <div className="published-url-row">

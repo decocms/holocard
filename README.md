@@ -14,7 +14,9 @@ The model never writes HTML. It returns a small validated manifest; the fixed re
 - Public photo, message, optional signature, and recovery-password creator, limited per IP/day.
 - Browser-side photo optimization before upload.
 - `aurora`, `confetti`, and `keepsake` templates.
-- A pretty URL derived from the card title.
+- A URL derived from the card title plus random characters, so it cannot be guessed.
+- A Christmas page at `/natal`, with its own look and link preview.
+- WhatsApp sharing from the editor and from the card, and a report link on every hosted card.
 - Standalone HTML stored in R2 and cached at the edge.
 - Fullscreen front/back card with a Holocard logo reverse.
 - Accelerometer tilt on supported phones, with mouse hover and touch drag fallbacks.
@@ -46,7 +48,11 @@ Cloudflare Worker (Hono)
         └─ R2: photo, social JPEG, standalone HTML
 ```
 
-Creation and revisions use `@cf/openai/gpt-oss-120b` with Workers AI JSON Mode and are validated again with Zod. Creation has a deterministic fallback if AI is unavailable.
+Creation and revisions use `@cf/openai/gpt-oss-120b` with Workers AI JSON Mode and are validated again with Zod. Creation has a deterministic fallback if AI is slow, unavailable, or past its daily budget; a failed revision keeps the card and is not counted.
+
+Everything that becomes public (photo, text, custom address, social preview) first passes `MODERATION_MODEL`. Only an explicit approval publishes; an error asks the person to try again.
+
+Daily limits live in `wrangler.jsonc`: `DAILY_CREATE_LIMIT` per visitor, `DAILY_AI_LIMIT` and `DAILY_MODERATION_LIMIT` for the whole site. A card with its social preview uses two moderation checks. Edits and previews stop at 80% of the moderation budget, so the rest is kept for new cards. A creation that fails on our side is not charged to the visitor, up to twice the limit in attempts. Setting a site-wide limit to `"0"` turns that model off.
 
 ## Run locally
 
@@ -146,7 +152,7 @@ Add an external MCP connection:
 
 Available tools:
 
-- `create_card` — accepts a public HTTPS image URL, prompt, and recovery password.
+- `create_card` — accepts a public HTTPS URL of a JPG image, prompt, recovery password, and the person's 18+ confirmation (`consent: true`).
 - `revise_card` — applies one of two available revisions.
 - `update_card` — saves direct text and design changes without consuming a revision.
 - `get_card`
@@ -157,20 +163,25 @@ Available tools:
 - `refresh_card_html` — rebuilds stored cards after a template update without consuming revisions.
 - `delete_card`
 
+### Handling a report
+
+Reports land in the `denuncias` room: `room_read {"room": "denuncias"}` shows the reason, the URL, and the card id. Check it with `get_card`, then `delete_card` with the same id.
+
 MCP authentication fails closed when `MCP_AUTH_TOKEN` is missing. Query-string tokens are not accepted.
 
 ## Data and privacy
 
-- Published photos are public to anyone who has or discovers the card URL.
+- Published photos are public to anyone who has the card URL. Cards are `noindex`.
+- A deleted card can stay in other edge caches for up to 5 minutes, and in a browser that already opened it.
 - The edit token is returned once to the creator and stored only in that browser’s local storage.
 - The database stores only a SHA-256 hash of the edit token.
 - Recovery passwords use salted PBKDF2-SHA256; plaintext passwords are never stored.
 - Password unlocks issue independent editor sessions that expire after 30 days.
-- Rate limiting stores a salted daily hash of the connecting IP, never the raw IP.
+- Rate limiting stores a salted daily hash of the connecting IP, never the raw IP. IPv6 is grouped by /64.
 - Delete removes the D1 record and all known R2 objects.
-- The text model receives the prompt and current manifest, not the photo.
+- The text model receives the prompt and current manifest, not the photo. The moderation model receives the photo and the text.
 
-This is a pet-project baseline, not an abuse-proof anonymous image host. Before a broad public launch, add Turnstile, WAF rules, moderation, lifecycle cleanup, and an abuse-report path.
+This is a pet-project baseline, not an abuse-proof anonymous image host. Automatic moderation makes mistakes, so reports need someone reading them. If abuse shows up, add Turnstile and WAF rules.
 
 ## Payment and WhatsApp roadmap
 
@@ -193,7 +204,7 @@ Reuse Concierge’s Meta HMAC verification, immediate webhook acknowledgement, Q
 
 - No model-authored HTML, CSS, JavaScript, Markdown HTML, or URL fields.
 - All user text is escaped before rendering.
-- Uploaded image type is checked by signature, not only the MIME header.
+- Photos are published as JPEG only, checked by their bytes on the site and over MCP. The site converts PNG and WebP in the browser.
 - MCP secrets fail closed and are compared without early exit.
 - Remote MCP image downloads allow only public HTTPS hosts and are bounded to 8 MB while streaming.
 - Every promise is awaited or passed to the Worker execution context.

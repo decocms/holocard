@@ -18,10 +18,14 @@ export default defineConfig({
       "/api": "http://localhost:8789",
       "/mcp": "http://localhost:8789",
       "/media": "http://localhost:8789",
+      "/denunciar": "http://localhost:8789",
+      "^/e$": "http://localhost:8789",
     },
   },
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    // Same app on both pages; natal.html carries its own link preview and season.
+    rolldownOptions: { input: ["index.html", "natal.html"] },
   },
 });

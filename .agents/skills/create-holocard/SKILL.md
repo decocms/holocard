@@ -43,7 +43,7 @@ Create a JSON file matching:
 
 Allowed templates: `aurora`, `confetti`, `keepsake`.
 
-Allowed accents: `rose`, `aqua`, `sun`, `violet`, `mint`, `custom`.
+Allowed accents: `rose`, `aqua`, `sun`, `violet`, `mint`, `natal`, `custom`. Use `natal` (red, green and gold) only for Christmas, with frame `gold` and pattern `stars`.
 
 When accent is `custom`, set `customColor` to a six-digit hex color.
 

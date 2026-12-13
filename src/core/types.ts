@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const CARD_TEMPLATES = ["aurora", "confetti", "keepsake"] as const;
-export const CARD_ACCENTS = ["rose", "aqua", "sun", "violet", "mint", "custom"] as const;
+export const CARD_ACCENTS = ["rose", "aqua", "sun", "violet", "mint", "natal", "custom"] as const;
 export const CARD_FRAMES = ["silver", "gold", "prism", "ink", "copper", "pearl"] as const;
 export const CARD_PATTERNS = ["none", "rays", "grid", "sparkles", "waves", "stars"] as const;
 
@@ -77,3 +77,14 @@ export interface PublicCard extends StoredCard {
   photoUrl: string;
   socialImageUrl: string;
 }
+
+/** The only events a browser may record through POST /e. The rest is server-side. */
+export const CLIENT_EVENTS = [
+  "creator_start",
+  "share_whatsapp",
+  "card_open",
+  "card_cta_click",
+  "report_click",
+] as const;
+
+export type ClientEvent = (typeof CLIENT_EVENTS)[number];
