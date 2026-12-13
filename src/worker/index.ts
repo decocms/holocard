@@ -485,7 +485,7 @@ function plainHtml(html: string, status = 200): Response {
       "content-type": "text/html; charset=UTF-8",
       "cache-control": "no-store",
       "content-security-policy":
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+        "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
       "x-content-type-options": "nosniff",
       "x-robots-tag": "noindex",
     },
@@ -498,6 +498,7 @@ function cardContentSecurityPolicy(): string {
     "img-src 'self' data:",
     "manifest-src 'self'",
     "style-src 'unsafe-inline'",
+    "font-src 'self'",
     "script-src 'unsafe-inline'",
     "connect-src 'self'",
     "base-uri 'none'",

@@ -1,6 +1,7 @@
+import { azulejoColors } from "./azulejo";
 import type { CardManifest } from "./types";
 
-interface Theme extends Pick<CardManifest, "template" | "accent" | "frame" | "pattern" | "occasion" | "title"> {
+interface Theme extends Pick<CardManifest, "accent" | "frame" | "pattern" | "occasion" | "title"> {
   label: string;
   /** Shown while the person has not written anything. Never published. */
   example: string;
@@ -8,12 +9,16 @@ interface Theme extends Pick<CardManifest, "template" | "accent" | "frame" | "pa
   page: string;
 }
 
-/** Each theme has its own accent, so the accent of a card also says which page color fits it. */
+const pageOf = (accent: CardManifest["accent"]) => azulejoColors({ accent, customColor: "" }).deep;
+
+/**
+ * Each theme has its own accent, which picks the tiles and the colors in azulejo.ts. Frame and
+ * pattern only show if the person changes the card to one of the older templates.
+ */
 export const CARD_THEMES = {
   natal: {
     label: "Natal",
-    page: "#9b1420",
-    template: "aurora",
+    page: pageOf("natal"),
     accent: "natal",
     frame: "gold",
     pattern: "stars",
@@ -23,8 +28,7 @@ export const CARD_THEMES = {
   },
   "ano-novo": {
     label: "Ano-novo",
-    page: "#14204f",
-    template: "aurora",
+    page: pageOf("sun"),
     accent: "sun",
     frame: "gold",
     pattern: "sparkles",
@@ -34,8 +38,7 @@ export const CARD_THEMES = {
   },
   aniversario: {
     label: "Aniversário",
-    page: "#5a1fa3",
-    template: "confetti",
+    page: pageOf("violet"),
     accent: "violet",
     frame: "prism",
     pattern: "none",
@@ -45,8 +48,7 @@ export const CARD_THEMES = {
   },
   amor: {
     label: "Amor",
-    page: "#a60f57",
-    template: "keepsake",
+    page: pageOf("rose"),
     accent: "rose",
     frame: "pearl",
     pattern: "waves",
@@ -56,8 +58,7 @@ export const CARD_THEMES = {
   },
   obrigado: {
     label: "Obrigado",
-    page: "#0b5743",
-    template: "aurora",
+    page: pageOf("mint"),
     accent: "mint",
     frame: "copper",
     pattern: "waves",
@@ -67,8 +68,7 @@ export const CARD_THEMES = {
   },
   amizade: {
     label: "Amizade",
-    page: "#0a5480",
-    template: "aurora",
+    page: pageOf("aqua"),
     accent: "aqua",
     frame: "silver",
     pattern: "rays",
@@ -92,11 +92,11 @@ export function themedManifest(
   theme: CardTheme,
   words: { message: string; title?: string; signature?: string },
 ): CardManifest {
-  const { template, accent, frame, pattern, occasion, title } = CARD_THEMES[theme];
+  const { accent, frame, pattern, occasion, title } = CARD_THEMES[theme];
   return {
     version: 1,
     locale: "pt-BR",
-    template,
+    template: "azulejo",
     accent,
     customColor: "#e72e83",
     frame,
@@ -107,6 +107,6 @@ export function themedManifest(
     signature: words.signature?.trim() ?? "",
     photoHeight: 56,
     photoPositionX: 50,
-    photoPositionY: 50,
+    photoPositionY: 35, // in a tall photo, faces are above the middle
   };
 }

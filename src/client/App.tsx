@@ -12,7 +12,8 @@ import {
   type PublicCard,
 } from "@/core/types";
 import { formatPixKey, PIX_KEY_LABELS, storedPixKey } from "@/core/brcode";
-import { CAIXINHA_PAGE, caixinhaShareText } from "@/core/caixinha";
+import { azulejoPatterns, azulejoVars, photoRows } from "@/core/azulejo";
+import { caixinhaShareText } from "@/core/caixinha";
 import { whatsappUrl } from "@/core/card";
 import { type Prefill, readPrefill } from "@/core/prefill";
 import { CARD_THEMES, type CardTheme, themedManifest } from "@/core/themes";
@@ -25,7 +26,8 @@ import {
   PixFields,
   readPixDraft,
 } from "./Caixinha";
-import { HoloCard } from "./HoloCard";
+import { drawAzulejoPreview } from "./azulejoPreview";
+import { HoloCard, MiniCard } from "./HoloCard";
 import { type CreatedCard, isPaying, keepPixVisit, pixVisit, savedCards, storeCards } from "./saved";
 
 const SAMPLE_PHOTO = "/exemplo.jpg";
@@ -68,6 +70,7 @@ const TEMPLATE_LABELS: Record<CardManifest["template"], string> = {
   aurora: "Aurora",
   confetti: "Confete",
   keepsake: "Lembrança",
+  azulejo: "Azulejo",
 };
 const ACCENT_LABELS: Record<CardManifest["accent"], string> = {
   rose: "Rosa",
@@ -77,6 +80,7 @@ const ACCENT_LABELS: Record<CardManifest["accent"], string> = {
   mint: "Menta",
   natal: "Natal",
   custom: "Personalizada",
+  caixinha: "Caixinha",
 };
 const FRAME_LABELS: Record<CardManifest["frame"], string> = {
   silver: "Prata",
@@ -106,6 +110,7 @@ const SOCIAL_THEME_COLORS: Record<CardManifest["accent"], [string, string]> = {
   mint: ["oklch(0.48 0.12 160)", "oklch(0.4 0.11 200)"],
   natal: ["oklch(0.5 0.19 27)", "oklch(0.36 0.1 155)"],
   custom: ["#e72e83", "#3a1328"],
+  caixinha: ["oklch(0.56 0.14 76)", "oklch(0.45 0.14 25)"],
 };
 
 export default function App() {
@@ -179,17 +184,23 @@ export default function App() {
         title,
         signature,
       });
-  const accent = (card?.manifest ?? preview).accent;
-  const page = (card ? card.manifest.pix : CAIXINHA)
-    ? CAIXINHA_PAGE
-    : (THEMES.find(([, look]) => look.accent === accent)?.[1] ?? CARD_THEMES[theme]).page;
+  const { accent, customColor, pix: publishedPix, template } = card?.manifest ?? preview;
+  // The site wears the tiles of the card. An older caixinha has no accent of its own.
+  const look = { accent: publishedPix && template !== "azulejo" ? "caixinha" : accent, customColor } as const;
+  const page = azulejoVars(look)["--deep"];
+  const azulejo = card?.manifest.template === "azulejo";
   const cardPix = card?.manifest.pix && storedPixKey(card.manifest.pix.key);
 
   // The page color follows the card, up to the bars around the page on a phone.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the color says when the look changes.
   useLayoutEffect(() => {
-    document.documentElement.style.setProperty("--page", page);
+    const root = document.documentElement.style;
+    root.setProperty("--page", page);
+    for (const [name, value] of Object.entries({ ...azulejoVars(look), ...azulejoPatterns(look) })) {
+      root.setProperty(name, value);
+    }
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", page);
-  }, [page]);
+  }, [page, accent]);
 
   useEffect(() => {
     if (!cardId) return;
@@ -543,6 +554,16 @@ export default function App() {
     setIsDirty(true);
   }
 
+  /** Only azulejo has the colors of the caixinha. */
+  function chooseTemplate(template: CardManifest["template"]) {
+    const current = draftManifestRef.current?.accent ?? card?.manifest.accent;
+    updateManifest({
+      template,
+      ...(template === "azulejo" && cardPix && { accent: "caixinha" }),
+      ...(template !== "azulejo" && current === "caixinha" && { accent: "sun" }),
+    });
+  }
+
   function updateTextField(
     field: "occasion" | "title" | "message" | "signature",
     value: string,
@@ -833,6 +854,7 @@ export default function App() {
 
   return (
     <>
+      <div className="wall" aria-hidden="true" />
       <header className="site-header">
         <a className="wordmark" href="/" aria-label="holocard, página inicial" onClick={() => keepPixVisit(null)}>
           holocard <span>✦</span>
@@ -1185,9 +1207,7 @@ export default function App() {
                       value={card.manifest.template}
                       aria-label="Modelo do cartão"
                       onChange={(event) =>
-                        updateManifest({
-                          template: event.target.value as CardManifest["template"],
-                        })
+                        chooseTemplate(event.target.value as CardManifest["template"])
                       }
                     >
                       {CARD_TEMPLATES.map((template) => (
@@ -1211,14 +1231,16 @@ export default function App() {
                 <div className="control-group">
                   <div className="control-label">
                     <span>Altura da foto</span>
-                    <output>{card.manifest.photoHeight}%</output>
+                    <output>
+                      {azulejo ? Math.round((photoRows(card.manifest) / 7) * 100) : card.manifest.photoHeight}%
+                    </output>
                   </div>
                   <input
                     className="photo-height-control"
                     type="range"
                     min="42"
                     max="68"
-                    step="1"
+                    step={azulejo ? 13 : 1}
                     value={card.manifest.photoHeight}
                     onChange={(event) => updateManifest({ photoHeight: Number(event.target.value) })}
                   />
@@ -1236,12 +1258,15 @@ export default function App() {
                 <div className="control-group">
                   <span className="control-title">Cor do cartão</span>
                   <div className="theme-swatches" role="radiogroup" aria-label="Cor do cartão">
-                      {CARD_ACCENTS.filter((accent) => accent !== "custom").map((accent) => (
+                      {CARD_ACCENTS.filter(
+                        (accent) => accent !== "custom" && (accent !== "caixinha" || (azulejo && cardPix)),
+                      ).map((accent) => (
                       <label
                         key={accent}
                         className="theme-swatch"
                         data-accent={accent}
                         data-selected={card.manifest.accent === accent}
+                        style={azulejo ? swatch(accent) : undefined}
                       >
                         <input
                           className="theme-radio"
@@ -1276,7 +1301,8 @@ export default function App() {
                 </div>
                 </div>
 
-                <div className="visual-control-grid">
+                {/* An azulejo card has tiles in their place. */}
+                {azulejo ? null : (<div className="visual-control-grid">
                 <div className="control-group">
                   <span className="control-title">Borda</span>
                   <div className="visual-options" role="radiogroup" aria-label="Borda do cartão">
@@ -1324,7 +1350,7 @@ export default function App() {
                     ))}
                   </div>
                 </div>
-                </div>
+                </div>)}
 
                 {card.paid ? (
                   <div className="control-group">
@@ -1499,19 +1525,21 @@ export default function App() {
                 photoUrl={photoPreview || (CAIXINHA ? "/caixinha.svg" : SAMPLE_PHOTO)}
                 photoInputId={photo ? undefined : "photo"}
               />
-              {photo ? null : (
-                <span className="photo-hint" aria-hidden="true">
-                  Foto de exemplo.
-                  <br />
-                  Ponha a sua.
-                </span>
-              )}
+              {photo ? null : <p className="photo-hint">Foto de exemplo. Ponha a sua.</p>}
               {CAIXINHA ? <p>Embaixo do cartão vão o botão “Copiar Pix” e o QR code.</p> : null}
             </div>
 
             <div className="screen-controls">
+              <div className="panel">
               <label className="photo-input">
-                {photoPreview ? <img src={photoPreview} alt="" /> : null}
+                {photoPreview ? (
+                  <img src={photoPreview} alt="" />
+                ) : (
+                  <svg viewBox="0 0 100 100" aria-hidden="true">
+                    <path className="ground" d="M0 0H100V100H0Z" />
+                    <path className="shape" d="M68 14A17 17 0 1 1 67.9 14ZM0 100V62L34 34L100 100Z" />
+                  </svg>
+                )}
                 <strong>{photo ? "Trocar a foto" : "Escolher a foto"}</strong>
                 <input
                   id="photo"
@@ -1525,7 +1553,7 @@ export default function App() {
                   }}
                 />
                 <small id="photo-help">
-                  {photo ? "O enquadramento dá para ajustar depois." : "JPG, PNG ou WebP, até 8 MB"}
+                  {photo ? "O enquadramento dá para ajustar depois." : "JPG, PNG ou WebP, até\u00a08\u00a0MB"}
                 </small>
               </label>
 
@@ -1539,7 +1567,7 @@ export default function App() {
                 />
               ) : (
                 <>
-              <label className="field">
+              <label className="field phrase">
                 <span>Sua frase</span>
                 <textarea
                   value={message}
@@ -1557,7 +1585,7 @@ export default function App() {
               <fieldset className="themes">
                 <legend>Tema</legend>
                 {THEMES.map(([id, look]) => (
-                  <label key={id} className="theme-chip" style={{ background: look.page }}>
+                  <label key={id} className="theme-card">
                     <input
                       className="theme-radio"
                       type="radio"
@@ -1565,6 +1593,10 @@ export default function App() {
                       value={id}
                       checked={theme === id}
                       onChange={() => setTheme(id)}
+                    />
+                    <MiniCard
+                      manifest={themedManifest(id, { message: look.example })}
+                      photoUrl={photoPreview || SAMPLE_PHOTO}
                     />
                     {look.label}
                   </label>
@@ -1613,6 +1645,7 @@ export default function App() {
               <button className="primary-button wide" type="submit" disabled={busy !== null}>
                 {busy === "create" ? "Criando o cartão…" : CAIXINHA ? "Criar minha caixinha" : "Criar meu cartão"}
               </button>
+              </div>
               <p className="screen-note">
                 {CAIXINHA ? "A foto e o Pix ficam públicos" : "A foto fica pública"} para quem tiver o link. Antes,
                 uma IA confere a foto e o texto.
@@ -1667,6 +1700,11 @@ export default function App() {
   );
 }
 
+const swatch = (accent: CardManifest["accent"]) => {
+  const { "--deep": deep, "--hot": hot } = azulejoVars({ accent, customColor: "" });
+  return { background: `linear-gradient(135deg, ${hot} 50%, ${deep} 50%)` };
+};
+
 interface ApiPayload {
   error?: string;
   card?: unknown;
@@ -1712,6 +1750,12 @@ async function createSocialPreview(photo: Blob, { manifest, paid }: CreatedCard)
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Canvas unavailable");
 
+  if (manifest.template === "azulejo") {
+    await drawAzulejoPreview(context, bitmap, manifest, paid);
+    bitmap.close();
+    return socialJpeg(canvas);
+  }
+
   const [startColor, endColor] =
     manifest.accent === "custom"
       ? [manifest.customColor, darkenHex(manifest.customColor, 0.48)]
@@ -1755,6 +1799,10 @@ async function createSocialPreview(photo: Blob, { manifest, paid }: CreatedCard)
   context.fillText(manifest.signature || (paid ? "" : "holocard ✦"), 625, 510, 430);
 
   bitmap.close();
+  return socialJpeg(canvas);
+}
+
+async function socialJpeg(canvas: HTMLCanvasElement): Promise<Blob> {
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
   if (!blob) throw new Error("Could not render social image");
   return blob;

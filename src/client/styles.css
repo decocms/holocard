@@ -1,15 +1,19 @@
+/* App.tsx sets these to the colors of the card on screen. Here is Natal, for the first paint. */
 :root {
-  --bg: oklch(1 0 0);
-  --surface: oklch(0.965 0.012 353);
-  --ink: oklch(0.19 0.025 345);
-  --muted: oklch(0.47 0.035 345);
-  --primary: oklch(0.64 0.22 353);
-  --accent: oklch(0.79 0.13 196);
-  --line: oklch(0.88 0.018 345);
-  --error: oklch(0.48 0.19 28);
-  --pop: #ffd84d;
+  --page: #003e27;
+  --deep: #003e27;
+  --mid: #005135;
+  --dark: #002a16;
+  --hot: #f4543a;
+  --pale: #ffcbc5;
+  --pop: #f6d653;
+  --ink: var(--dark);
+  --focus: white;
+  --line: color-mix(in oklab, var(--dark) 32%, white);
+  --error: oklch(0.45 0.19 28);
   color: var(--ink);
-  font-family: "Atkinson Hyperlegible Next Variable", ui-sans-serif, system-ui, sans-serif;
+  font-family: Anybody, "Anybody Fallback", system-ui, sans-serif;
+  font-weight: 450;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }
@@ -18,24 +22,25 @@
   box-sizing: border-box;
 }
 
-/* App.tsx sets --page to the color of the theme. This one is Natal, for the first paint. */
 html,
 body {
-  background: var(--page, #9b1420);
+  background: var(--page);
   color-scheme: light;
-  transition: background-color 250ms ease;
 }
 
 body {
+  position: relative;
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
+  line-height: 1.45;
 }
 
 button,
 input,
 textarea,
 select {
+  color: inherit;
   font: inherit;
 }
 
@@ -50,18 +55,33 @@ input:focus-visible,
 textarea:focus-visible,
 select:focus-visible,
 summary:focus-visible,
-.photo-input:focus-within,
-.theme-chip:has(:focus-visible) {
-  outline: 3px solid white;
+.photo-input:has(:focus-visible),
+.theme-chip:has(:focus-visible),
+.theme-card:has(:focus-visible),
+.holo-stage--azulejo .holo-flip-toggle:focus-visible + .holo-card {
+  outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
 
-:is(.open-card-dialog, .drawer-panel) :focus-visible {
-  outline-color: var(--ink);
+/* On white, the ring is dark. */
+.panel,
+.drawer-panel,
+.share-bar,
+.error-message,
+.open-card-dialog {
+  --focus: var(--dark);
 }
 
 .screen:focus {
   outline: none;
+}
+
+/* Tone on tone tiles, only where the card is. Nothing to read goes on top of them. */
+.wall {
+  position: absolute;
+  inset: 0 0 0 max(50%, 100% - 760px);
+  background: var(--wall) left top / 720px;
+  pointer-events: none;
 }
 
 .site-header {
@@ -70,16 +90,21 @@ summary:focus-visible,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  max-width: 1240px;
+  max-width: 1280px;
+  min-height: 72px;
   margin: 0 auto;
-  padding: 14px clamp(16px, 5vw, 64px);
+  padding: 10px clamp(16px, 3.4vw, 48px);
 }
 
 .wordmark {
+  display: flex;
+  gap: 0.25em;
+  align-items: center;
+  min-height: 44px;
   color: white;
-  font-family: "Bricolage Grotesque Variable", ui-rounded, sans-serif;
-  font-size: 1.35rem;
-  font-weight: 720;
+  font-size: 1.4rem;
+  font-stretch: 120%;
+  font-weight: 800;
   letter-spacing: -0.04em;
   text-decoration: none;
 }
@@ -88,48 +113,54 @@ summary:focus-visible,
   color: var(--pop);
 }
 
-.header-open,
-.text-link {
+.header-open {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  background: var(--deep);
+  color: white;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.text-link,
+.seal-link {
+  display: inline-flex;
+  align-items: center;
   min-height: 44px;
   padding: 0;
   border: 0;
-  background: transparent;
+  background: none;
   color: white;
-  font-weight: 750;
+  font-weight: 650;
+  text-decoration: none;
   cursor: pointer;
+}
+
+:is(.header-open, .text-link, .seal-link, footer a):hover {
   text-decoration: underline;
   text-underline-offset: 5px;
 }
 
-.text-link {
-  display: inline-flex;
-  align-items: center;
-}
-
 .primary-button {
   appearance: none;
+  padding: 12px 20px;
   border: 0;
-  border-radius: 14px;
   background: var(--pop);
-  color: var(--ink);
-  font-weight: 750;
+  color: var(--dark);
+  font-stretch: 112%;
+  font-weight: 800;
+  letter-spacing: -0.02em;
   cursor: pointer;
-  transition:
-    transform 180ms cubic-bezier(0.25, 1, 0.5, 1),
-    background 180ms ease;
-}
-
-.primary-button {
-  padding: 15px 20px;
+  transition: background 180ms ease;
 }
 
 .primary-button:hover {
-  background: oklch(0.93 0.13 95);
-  transform: translateY(-2px);
+  background: var(--pale);
 }
 
 .primary-button:active {
-  transform: translateY(0);
+  background: white;
 }
 
 .primary-button:disabled,
@@ -137,28 +168,39 @@ summary:focus-visible,
 .delete-button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
-  transform: none;
+}
+
+.wide {
+  width: 100%;
+  min-height: 60px;
+  font-size: 1.15rem;
 }
 
 .open-card-dialog {
   width: min(calc(100% - 32px), 520px);
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 24px;
-  color: var(--ink);
+  border: 0;
   background: white;
-  box-shadow: 0 32px 90px oklch(0.12 0.03 345 / 0.28);
+  color: var(--ink);
+  box-shadow: 0 32px 70px oklch(0 0 0 / 0.45);
+}
+
+/* A row of tiles on top, like the edge of a wall. */
+.open-card-dialog::before {
+  display: block;
+  height: 40px;
+  background: var(--wall) left top / 240px var(--deep);
+  content: "";
 }
 
 .open-card-dialog::backdrop {
-  background: oklch(0.12 0.03 345 / 0.58);
-  backdrop-filter: blur(6px);
+  background: color-mix(in oklab, var(--dark) 72%, transparent);
 }
 
 .open-card-dialog form {
   display: grid;
-  gap: 20px;
-  padding: 28px;
+  gap: 18px;
+  padding: 24px 28px 28px;
 }
 
 .dialog-heading {
@@ -170,16 +212,17 @@ summary:focus-visible,
 
 .dialog-heading p {
   margin: 0 0 6px;
-  color: var(--muted);
-  font-weight: 750;
+  font-weight: 650;
 }
 
 .dialog-heading h2 {
   margin: 0;
-  font-family: "Bricolage Grotesque Variable", sans-serif;
-  font-size: 2rem;
+  font-size: 1.9rem;
+  font-stretch: 112%;
+  font-weight: 850;
   letter-spacing: -0.045em;
   line-height: 0.98;
+  text-wrap: balance;
 }
 
 .dialog-close {
@@ -188,53 +231,61 @@ summary:focus-visible,
   place-items: center;
   width: 44px;
   height: 44px;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  background: white;
+  border: 0;
+  background: var(--pale);
   color: var(--ink);
   font-size: 1.6rem;
   cursor: pointer;
 }
 
+.dialog-close:hover {
+  background: var(--pop);
+}
+
 .dialog-error {
   margin: 0;
   color: var(--error);
-  font-weight: 720;
+  font-weight: 700;
 }
 
 .saved-cards {
-  display: grid;
-  gap: 8px;
   max-height: 40vh;
   margin: 0;
   padding: 0;
   overflow-y: auto;
+  border: 1px solid var(--dark);
   list-style: none;
+}
+
+.saved-cards li + li {
+  border-top: 1px solid var(--dark);
 }
 
 .saved-cards button {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr);
+  grid-template-columns: 64px minmax(0, 1fr);
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   width: 100%;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
+  padding: 0 14px 0 0;
+  border: 0;
   background: white;
-  color: var(--muted);
   text-align: left;
   cursor: pointer;
 }
 
 .saved-cards button:hover {
-  background: var(--surface);
+  background: var(--pale);
+}
+
+.saved-cards button:focus-visible {
+  outline-offset: -3px;
 }
 
 .saved-cards img {
-  width: 52px;
-  height: 52px;
-  border-radius: 9px;
+  display: block;
+  width: 64px;
+  height: 64px;
   object-fit: cover;
 }
 
@@ -247,16 +298,15 @@ summary:focus-visible,
 .saved-cards strong {
   display: block;
   overflow: hidden;
-  color: var(--ink);
   text-overflow: ellipsis;
 }
 
 .dialog-note {
   margin: 0;
-  color: var(--muted);
 }
 
 main {
+  position: relative;
   overflow-x: clip;
 }
 
@@ -266,12 +316,12 @@ main {
   grid-template-areas:
     "copy card"
     "controls card";
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 560px) minmax(0, 1fr);
   grid-template-rows: auto 1fr;
-  gap: 20px clamp(40px, 7vw, 96px);
-  max-width: 1240px;
+  gap: 20px clamp(28px, 6vw, 84px);
+  max-width: 1280px;
   margin: 0 auto;
-  padding: 8px clamp(16px, 5vw, 64px) 48px;
+  padding: 0 clamp(16px, 3.4vw, 48px) 40px;
   color: white;
 }
 
@@ -281,21 +331,24 @@ main {
 
 .screen h1 {
   margin: 0;
-  font-family: "Bricolage Grotesque Variable", ui-rounded, sans-serif;
-  font-size: clamp(1.7rem, 7.6vw, 3rem);
-  font-weight: 720;
-  letter-spacing: -0.04em;
+  font-size: clamp(1.85rem, 3.5vw, 2.9rem);
+  font-stretch: 112%;
+  font-weight: 850;
+  letter-spacing: -0.045em;
   line-height: 0.98;
   text-wrap: balance;
 }
 
-.screen-copy p {
+.screen-copy p:not(.error-message) {
   margin: 12px 0 0;
-  font-size: 1.08rem;
+  font-size: 1.1rem;
+  text-wrap: pretty;
 }
 
-/* The card is laid out at the size it opens for the other person, then scaled down, so the
-   lines break here where they will break there. */
+.screen-copy .error-message {
+  margin-top: 12px;
+}
+
 .screen-card {
   position: sticky;
   top: 16px;
@@ -305,40 +358,32 @@ main {
   align-self: start;
 }
 
-.screen-card .holo-stage {
-  width: min(94vw, 560px);
-  zoom: 0.8;
+/* The inside of an azulejo card is laid out at one size and scaled, so its lines break here
+   where they will break for the person who opens it. */
+.screen-card .holo-stage--azulejo {
+  width: min(500px, 100%, (100vh - 150px) * 5 / 7);
+  min-width: 260px;
 }
 
-/* Light behind the card, so the page is not one flat color. */
-.screen-card::before {
-  position: absolute;
-  inset: -12%;
-  background: radial-gradient(closest-side, oklch(1 0 0 / 0.3), transparent);
-  content: "";
-  pointer-events: none;
+.screen-card > div {
+  display: grid;
+  justify-items: center;
+  width: 100%;
+}
+
+/* The older templates get the same by zooming out from the published size. */
+.screen-card .holo-stage:not(.holo-stage--azulejo) {
+  width: min(94vw, 560px);
+  zoom: 0.8;
 }
 
 .screen-card > p {
   position: relative;
   margin: 14px 0 0;
+  padding: 4px 12px;
+  background: var(--deep);
   font-size: 0.95rem;
   text-align: center;
-}
-
-.photo-hint {
-  position: absolute;
-  top: 29%;
-  padding: 9px 14px;
-  border-radius: 12px;
-  background: white;
-  color: var(--ink);
-  font-size: 0.95rem;
-  font-weight: 750;
-  line-height: 1.3;
-  text-align: center;
-  pointer-events: none;
-  transform: translateY(-50%);
 }
 
 .screen-controls {
@@ -350,10 +395,55 @@ main {
   min-width: 0;
 }
 
+/* The form is one block of joined tiles. */
+.panel {
+  display: grid;
+  grid-template-columns: 212px minmax(0, 1fr);
+  background: white;
+  color: var(--ink);
+}
+
+.panel > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+  border-bottom: 1px solid var(--dark);
+}
+
+.panel > .primary-button {
+  min-height: 70px;
+  border-bottom: 0;
+  font-size: 1.4rem;
+  font-stretch: 118%;
+  font-weight: 850;
+  letter-spacing: -0.03em;
+}
+
+.panel > .photo-input {
+  grid-column: 1;
+  border-right: 1px solid var(--dark);
+}
+
+.panel > .photo-input + .field {
+  grid-column: 2;
+}
+
+.panel > :is(.field, .themes, .consent, .pix-fields) {
+  padding: 14px 18px;
+}
+
+.panel > .consent {
+  padding-block: 2px;
+}
+
+.panel > .error-message {
+  background: var(--error);
+  color: white;
+}
+
 .screen-note {
   margin: 0;
-  font-size: 0.9rem;
-  line-height: 1.4;
+  font-size: 0.95rem;
+  text-wrap: pretty;
 }
 
 .agent-link {
@@ -362,59 +452,132 @@ main {
 
 .photo-input {
   position: relative;
-  display: grid;
-  align-content: center;
-  column-gap: 14px;
-  min-height: 64px;
-  padding: 10px 16px;
-  border-radius: 15px;
-  background: white;
-  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0;
+  min-height: 150px;
+  padding: 14px 16px;
+  background: var(--pale);
+  line-height: 1.3;
   cursor: pointer;
+  transition: background 180ms ease;
 }
 
-.photo-input:has(img) {
-  grid-template-columns: 48px minmax(0, 1fr);
+.photo-input:hover {
+  background: white;
 }
 
-.photo-input img {
-  grid-row: span 2;
+.photo-input :is(svg, img) {
+  display: block;
   width: 48px;
   height: 48px;
-  border-radius: 9px;
+  margin-bottom: auto;
   object-fit: cover;
 }
 
+.photo-input .ground {
+  fill: var(--deep);
+}
+
+.photo-input .shape {
+  fill: var(--hot);
+}
+
 .photo-input strong {
-  font-size: 1.05rem;
+  font-size: 1.15rem;
+  font-weight: 800;
 }
 
 .photo-input small {
-  color: var(--muted);
+  font-size: 0.93rem;
 }
 
-.photo-input input {
+.photo-input input,
+.theme-radio,
+.sr-only {
   position: absolute;
   width: 1px;
   height: 1px;
+  margin: -1px;
+  padding: 0;
   overflow: hidden;
-  clip: rect(0 0 0 0);
+  border: 0;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .themes {
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
 
+.panel > .themes {
+  padding-top: 0;
+  border-bottom: 1px solid var(--dark);
+}
+
 .themes legend {
-  margin-bottom: 9px;
-  padding: 0;
+  float: left;
+  grid-column: 1 / -1;
+  width: 100%;
+  margin-bottom: -4px;
+  padding: 14px 0 0;
   font-weight: 750;
+}
+
+.theme-card {
+  position: relative;
+  display: block;
+  font-size: 0.93rem;
+  font-stretch: 85%;
+  text-align: center;
+  cursor: pointer;
+}
+
+.theme-card .mini {
+  width: 100%;
+  margin-bottom: 6px;
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.theme-card:hover .mini {
+  transform: translateY(-3px);
+}
+
+.mini .azu-foil {
+  animation: none;
+}
+
+.theme-card:has(:checked) {
+  font-weight: 850;
+}
+
+.theme-card:has(:checked) .mini {
+  box-shadow:
+    0 0 0 3px white,
+    0 0 0 6px var(--dark);
+}
+
+.theme-card:has(:focus-visible) {
+  outline-offset: 5px;
+}
+
+/* A choice without a picture: a job, the kind of a key. */
+.jobs,
+.pix-kinds {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pix-kinds {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .theme-chip {
@@ -422,19 +585,22 @@ main {
   display: grid;
   place-items: center;
   min-height: 48px;
-  border: 2px solid oklch(1 0 0 / 0.55);
-  border-radius: 13px;
-  font-weight: 750;
+  padding: 4px 8px;
+  border: 1px solid var(--dark);
+  background: white;
+  font-weight: 650;
+  line-height: 1.15;
+  text-align: center;
   cursor: pointer;
 }
 
 .theme-chip:hover {
-  border-color: white;
+  background: var(--pale);
 }
 
 .theme-chip:has(:checked) {
-  border-color: var(--pop);
-  box-shadow: inset 0 0 0 2px var(--pop);
+  background: var(--deep);
+  color: white;
 }
 
 .pix-fields {
@@ -447,67 +613,77 @@ main {
   margin-top: 16px;
 }
 
-.pix-kinds {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 .pix-read {
   margin: 0;
-  line-height: 1.4;
 }
 
 .pix-read:empty {
   display: none;
 }
 
+.pix-fields .pix-read {
+  padding: 10px 14px;
+  background: var(--pale);
+}
+
 .pix-read strong {
-  font-size: 1.1rem;
+  font-size: 1.15rem;
   overflow-wrap: anywhere;
-}
-
-/* The same chips on the white panel where the key is changed later. */
-.drawer-panel .theme-chip {
-  border-color: oklch(0.6 0.03 345);
-}
-
-.drawer-panel .theme-chip:has(:checked) {
-  border-color: var(--ink);
-  box-shadow: inset 0 0 0 2px var(--ink);
 }
 
 .drawer > summary {
   display: flex;
   align-items: center;
-  min-height: 44px;
-  font-weight: 750;
+  justify-content: space-between;
+  min-height: 48px;
+  padding: 0 18px;
+  background: white;
+  color: var(--ink);
+  font-weight: 700;
   cursor: pointer;
   list-style: none;
-  text-decoration: underline;
-  text-underline-offset: 5px;
 }
 
 .drawer > summary::-webkit-details-marker {
   display: none;
 }
 
+.drawer > summary::after {
+  content: "+" / "";
+  font-size: 1.9rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.drawer[open] > summary::after {
+  content: "–" / "";
+}
+
+.drawer > summary:hover {
+  background: var(--pale);
+}
+
+.panel .drawer > summary:focus-visible {
+  outline-offset: -3px;
+}
+
 .drawer-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  padding-top: 4px;
+  gap: 16px;
+  padding: 2px 18px 16px;
 }
 
 .drawer-panel {
-  margin-top: 8px;
-  padding: 20px;
-  border-radius: 20px;
+  padding: 6px 18px 20px;
   background: white;
   color: var(--ink);
 }
 
 .field {
   display: grid;
-  gap: 9px;
+  align-content: start;
+  gap: 8px;
 }
 
 .field > span,
@@ -519,14 +695,13 @@ main {
 .field input,
 .revision input {
   width: 100%;
-  border: 1px solid var(--line);
-  border-radius: 15px;
+  min-height: 48px;
+  padding: 11px 12px;
+  border: 1px solid var(--dark);
+  border-radius: 0;
   background: white;
   color: var(--ink);
   resize: vertical;
-  transition:
-    border-color 180ms ease,
-    box-shadow 180ms ease;
 }
 
 .field textarea {
@@ -535,15 +710,23 @@ main {
   line-height: 1.4;
 }
 
-.field textarea,
-.field input {
-  padding: 15px;
+.phrase {
+  grid-template-rows: auto 1fr;
+  align-content: stretch;
+  gap: 4px;
 }
 
-.field textarea::placeholder,
-.field input::placeholder,
-.revision input::placeholder {
-  color: oklch(0.49 0.025 345);
+.phrase textarea {
+  min-height: 88px;
+  padding: 4px 0;
+  border: 0;
+  outline-offset: 5px;
+  resize: none;
+}
+
+::placeholder {
+  color: inherit;
+  opacity: 0.78;
 }
 
 .field small {
@@ -554,8 +737,8 @@ main {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 44px;
-  line-height: 1.35;
+  min-height: 48px;
+  line-height: 1.3;
   cursor: pointer;
 }
 
@@ -563,70 +746,80 @@ main {
   flex: none;
   width: 22px;
   height: 22px;
-  accent-color: var(--pop);
+  margin: 0;
+  accent-color: var(--deep);
 }
 
-.slug-editor small {
-  color: var(--muted);
+/* The result: the one button, then the rest of the links in tiles under it. */
+.share-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--dark);
 }
 
-.wide {
-  width: 100%;
+.share-bar .text-link,
+.seal-link {
+  justify-content: center;
+  min-height: 52px;
+  padding: 4px 8px;
+  background: white;
+  color: var(--ink);
+  line-height: 1.15;
+  text-align: center;
+}
+
+.share-bar .text-link:hover,
+.seal-link:hover {
+  background: var(--pale);
+  text-decoration: none;
+}
+
+.share-bar :focus-visible {
+  z-index: 1;
+  outline-offset: -4px;
 }
 
 .seal-link {
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: white;
-  font-size: 0.9rem;
-  text-decoration: underline;
-  text-underline-offset: 4px;
-  cursor: pointer;
-}
-
-.share-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 24px;
+  grid-column: 1 / -1;
 }
 
 .whatsapp-button {
   display: grid;
-  flex: 1 0 100%;
+  grid-column: 1 / -1;
   place-items: center;
-  min-height: 60px;
-  margin-bottom: 4px;
-  padding: 0 24px;
+  min-height: 72px;
+  padding: 8px 20px;
   border: 0;
-  border-radius: 14px;
-  cursor: pointer;
   background: oklch(0.8 0.19 150);
   color: oklch(0.2 0.05 155);
-  font-size: 1.15rem;
-  font-weight: 750;
+  font-size: 1.35rem;
+  font-stretch: 114%;
+  font-weight: 850;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  text-align: center;
   text-decoration: none;
+  cursor: pointer;
   transition: background 180ms ease;
 }
 
 .whatsapp-button:hover {
-  background: oklch(0.75 0.19 150);
+  background: oklch(0.87 0.16 150);
 }
 
 .whatsapp-button[aria-disabled="true"] {
-  background: var(--surface);
-  color: var(--muted);
+  background: var(--pale);
+  color: var(--ink);
+  cursor: default;
 }
 
 .error-message {
   margin: 0;
-  padding: 12px 16px;
-  border-radius: 12px;
+  padding: 12px 18px;
   background: white;
   color: var(--error);
-  font-weight: 720;
+  font-weight: 700;
 }
 
 .error-message button {
@@ -637,6 +830,7 @@ main {
   color: inherit;
   font-weight: inherit;
   text-decoration: underline;
+  text-underline-offset: 4px;
   cursor: pointer;
 }
 
@@ -673,26 +867,26 @@ main {
   width: 100%;
   min-height: 48px;
   padding: 0 40px 0 14px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
+  border: 1px solid var(--dark);
+  border-radius: 0;
   background:
-    linear-gradient(45deg, transparent 50%, var(--muted) 50%) calc(100% - 18px) calc(50% - 3px) / 6px 6px no-repeat,
-    linear-gradient(135deg, var(--muted) 50%, transparent 50%) calc(100% - 12px) calc(50% - 3px) / 6px 6px no-repeat,
-    var(--bg);
+    linear-gradient(45deg, transparent 50%, var(--ink) 50%) calc(100% - 18px) calc(50% - 3px) / 6px 6px no-repeat,
+    linear-gradient(135deg, var(--ink) 50%, transparent 50%) calc(100% - 12px) calc(50% - 3px) / 6px 6px no-repeat,
+    white;
   color: var(--ink);
   appearance: none;
   cursor: pointer;
 }
 
 .template-select select:hover {
-  border-color: color-mix(in oklab, var(--primary) 35%, var(--line));
+  border-color: color-mix(in oklab, var(--deep) 35%, var(--line));
 }
 
 .control-group {
   display: grid;
   gap: 12px;
   padding-top: 20px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--dark);
 }
 
 .visual-control-grid {
@@ -718,13 +912,13 @@ main {
 }
 
 .control-label output {
-  color: var(--muted);
+  color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
 
 .photo-height-control {
   width: 100%;
-  accent-color: var(--primary);
+  accent-color: var(--deep);
 }
 
 .photo-position-actions {
@@ -735,7 +929,7 @@ main {
 }
 
 .photo-position-actions small {
-  color: var(--muted);
+  color: var(--ink);
   line-height: 1.3;
 }
 
@@ -748,7 +942,7 @@ main {
   font-weight: 750;
   cursor: pointer;
   text-decoration: underline;
-  text-decoration-color: var(--primary);
+  text-decoration-color: var(--deep);
   text-underline-offset: 4px;
 }
 
@@ -831,21 +1025,12 @@ main {
 }
 
 .custom-color-picker:has(input:focus-visible) {
-  outline: 3px solid var(--accent);
+  outline: 3px solid var(--focus);
   outline-offset: 4px;
 }
 
-.theme-radio {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
 .theme-swatch:has(.theme-radio:focus-visible) {
-  outline: 3px solid var(--accent);
+  outline: 3px solid var(--focus);
   outline-offset: 4px;
 }
 
@@ -862,9 +1047,9 @@ main {
   gap: 10px;
   min-height: 56px;
   padding: 6px 10px 6px 6px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  color: var(--muted);
+  border: 1px solid var(--dark);
+  border-radius: 0;
+  color: var(--ink);
   font-size: 0.88rem;
   font-weight: 700;
   cursor: pointer;
@@ -881,12 +1066,12 @@ main {
 
 .visual-option[data-selected="true"] {
   border-color: var(--ink);
-  background: var(--surface);
+  background: var(--pale);
   color: var(--ink);
 }
 
 .visual-option:has(.theme-radio:focus-visible) {
-  outline: 3px solid var(--accent);
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -896,15 +1081,15 @@ main {
   gap: 12px;
   min-height: 56px;
   padding: 6px 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  border: 1px solid var(--dark);
+  border-radius: 0;
   font-weight: 700;
   cursor: pointer;
 }
 
 .finish-option[data-selected="true"] {
   border-color: var(--ink);
-  background: var(--surface);
+  background: var(--pale);
 }
 
 .finish-option input {
@@ -917,7 +1102,7 @@ main {
 .pix-offer p {
   max-width: 60ch;
   margin: 0;
-  color: var(--muted);
+  color: var(--ink);
   line-height: 1.5;
 }
 
@@ -952,7 +1137,7 @@ main {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--muted);
+  color: var(--ink);
   text-decoration: underline;
   text-underline-offset: 4px;
   cursor: pointer;
@@ -974,15 +1159,15 @@ main {
   width: 100%;
   min-height: 44px;
   padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
-  color: var(--muted);
+  border: 1px solid var(--dark);
+  border-radius: 0;
+  background: var(--pale);
+  color: var(--ink);
   text-overflow: ellipsis;
 }
 
 .pix-panel .pix-wait {
-  color: var(--muted);
+  color: var(--ink);
   text-align: center;
 }
 
@@ -995,7 +1180,7 @@ main {
 .pattern-preview {
   width: 44px;
   height: 38px;
-  border-radius: 8px;
+  border-radius: 0;
 }
 
 .frame-preview {
@@ -1034,7 +1219,7 @@ main {
 }
 
 .pattern-preview {
-  border: 1px solid var(--line);
+  border: 1px solid var(--dark);
   background-color: oklch(0.96 0.035 353);
 }
 
@@ -1117,7 +1302,7 @@ main {
 .revision button {
   width: fit-content;
   border: 0;
-  border-radius: 11px;
+  border-radius: 0;
   padding: 10px 13px;
   background: var(--ink);
   color: white;
@@ -1143,7 +1328,7 @@ main {
   width: 44px;
   height: 44px;
   padding: 0;
-  border: 1px solid var(--line);
+  border: 1px solid var(--dark);
   border-radius: 50%;
   background: white;
   color: var(--ink);
@@ -1164,14 +1349,14 @@ main {
   display: flex;
   align-items: center;
   overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  border: 1px solid var(--dark);
+  border-radius: 0;
   background: white;
 }
 
 .slug-editor label > span {
   padding: 12px 0 12px 12px;
-  color: var(--muted);
+  color: var(--ink);
   font-weight: 700;
   white-space: nowrap;
 }
@@ -1189,7 +1374,7 @@ main {
 }
 
 .slug-editor label:focus-within {
-  border-color: var(--primary);
+  border-color: var(--deep);
   box-shadow: 0 0 0 4px oklch(0.64 0.22 353 / 0.12);
 }
 
@@ -1200,7 +1385,7 @@ main {
 }
 
 .publish-controls .slug-cancel {
-  border: 1px solid var(--line);
+  border: 1px solid var(--dark);
   background: white;
   color: var(--ink);
 }
@@ -1209,12 +1394,12 @@ main {
   display: grid;
   gap: 12px;
   padding-top: 24px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--dark);
 }
 
 .editor-disclosure {
   padding-top: 16px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--dark);
 }
 
 .editor-disclosure summary {
@@ -1232,7 +1417,7 @@ main {
 }
 
 .editor-disclosure summary::after {
-  color: var(--muted);
+  color: var(--ink);
   content: "+";
   font-size: 1.2rem;
 }
@@ -1243,7 +1428,7 @@ main {
 
 .editor-disclosure summary small {
   margin-left: auto;
-  color: var(--muted);
+  color: var(--ink);
   font-weight: 600;
 }
 
@@ -1263,8 +1448,8 @@ main {
 
 .revision input {
   width: 100%;
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  border: 1px solid var(--dark);
+  border-radius: 0;
   padding: 12px 13px;
   background: white;
   color: var(--ink);
@@ -1285,66 +1470,77 @@ main {
 }
 
 footer {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 28px;
-  max-width: 1240px;
+  gap: 0 24px;
+  max-width: 1280px;
   margin: 0 auto;
-  padding: 0 clamp(16px, 5vw, 64px) 24px;
-  font-size: 0.9rem;
+  padding: 0 clamp(16px, 3.4vw, 48px) 24px;
+  font-size: 0.93rem;
 }
 
 footer a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+  padding: 0 8px;
+  margin: 0 -8px;
+  background: var(--deep);
   color: white;
+  text-decoration: none;
 }
 
 footer .deco-link {
   gap: 0.3em;
-  padding: 10px 16px;
-  border: 1px solid currentcolor;
-  border-radius: 999px;
-  color: white;
-  font-size: 0.875rem;
-  text-decoration: none;
 }
 
 footer .deco-link i {
   font-style: normal;
 }
 
-footer .deco-link:hover,
-footer .deco-link:focus-visible {
-  text-decoration: underline;
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
 @media (max-width: 1100px) {
-  .screen-card .holo-stage {
+  .screen-card .holo-stage:not(.holo-stage--azulejo) {
     zoom: 0.62;
   }
 }
 
 @media (max-width: 860px) {
+  .wall {
+    inset: 0 0 auto;
+    height: 660px;
+    background-size: max(480px, 120vw);
+  }
+
+  .site-header {
+    min-height: 60px;
+    padding-block: 8px;
+    background: var(--deep);
+  }
+
+  .header-open {
+    margin-right: -10px;
+    padding: 0 10px;
+  }
+
   .screen {
     grid-template-areas: "copy" "card" "controls";
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
-    gap: 16px;
+    gap: 18px;
     max-width: 620px;
+  }
+
+  .screen-copy {
+    margin-inline: -50vw;
+    padding: 0 50vw 16px;
+    background: var(--deep);
+  }
+
+  .screen-copy p:not(.error-message) {
+    margin-top: 6px;
+    font-size: 1rem;
   }
 
   .screen-card {
@@ -1352,27 +1548,75 @@ footer .deco-link:focus-visible {
     top: 0;
   }
 
-  .photo-hint {
-    padding: 7px 12px;
-    font-size: 0.85rem;
+  .screen-card .holo-stage--azulejo {
+    width: min(72vw, 340px);
+    min-width: 0;
   }
 
-  .screen-card .holo-stage {
-    zoom: 0.6;
+  .is-adjusting .holo-stage--azulejo {
+    width: min(92vw, 480px);
   }
 
-  .is-result .holo-stage {
+  form .screen-card > .photo-hint {
+    display: none;
+  }
+
+  .screen-card .holo-stage:not(.holo-stage--azulejo) {
     zoom: 0.72;
   }
 
-  .is-adjusting .holo-stage {
+  .is-adjusting .holo-stage:not(.holo-stage--azulejo) {
     zoom: 0.96;
   }
 }
 
 @media (max-width: 560px) {
-  .open-card-dialog form {
-    padding: 22px;
+  .panel,
+  .share-bar,
+  .screen-controls > .drawer,
+  .screen-controls > .error-message {
+    margin-inline: -8px;
+  }
+
+  .panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .panel > .photo-input,
+  .panel > .photo-input + .field {
+    grid-column: 1;
+  }
+
+  .panel > .photo-input {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 48px;
+    align-content: center;
+    min-height: 76px;
+    border-right: 0;
+  }
+
+  .photo-input :is(svg, img) {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+
+  .panel > .themes:not(.jobs) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px 8px;
+  }
+
+  .theme-card .mini {
+    width: 84px;
+    margin-inline: auto;
+  }
+
+  .consent {
+    font-size: 0.95rem;
+    font-stretch: 86%;
+  }
+
+  .open-card-dialog form,
+  .pix-panel {
+    padding: 20px;
   }
 
   .editor-savebar,

@@ -1,4 +1,10 @@
 import { type CSSProperties, useEffect, useId, useLayoutEffect, useRef } from "react";
+import {
+  azulejoStrips,
+  azulejoVars,
+  photoRows,
+  showsOccasion,
+} from "@/core/azulejo";
 import type { CardManifest } from "@/core/types";
 
 interface HoloCardProps {
@@ -17,6 +23,62 @@ interface HoloCardProps {
   paid?: boolean;
 }
 
+/** The front of an azulejo card, as renderAzulejo() writes it in the published page. */
+function AzulejoFront({
+  manifest,
+  photo,
+  paid = false,
+  children,
+}: {
+  manifest: CardManifest;
+  photo: React.ReactNode;
+  paid?: boolean;
+  children: React.ReactNode;
+}) {
+  const { left, right } = azulejoStrips(manifest, !paid);
+  return (
+    <span className="azu">
+      <span className="azu-left azu-foil" aria-hidden="true" dangerouslySetInnerHTML={{ __html: left }} />
+      {photo}
+      <span className="azu-right azu-foil" aria-hidden="true" dangerouslySetInnerHTML={{ __html: right }} />
+      {children}
+    </span>
+  );
+}
+
+const azulejoStyle = (manifest: CardManifest) =>
+  ({
+    ...azulejoVars(manifest),
+    "--rows": photoRows(manifest),
+    "--photo-x": `${manifest.photoPositionX}%`,
+    "--photo-y": `${manifest.photoPositionY}%`,
+  }) as CSSProperties;
+
+/** A still card without the message, to choose a theme by how it looks. */
+export function MiniCard({ manifest, photoUrl }: { manifest: CardManifest; photoUrl: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the fit reads the title from the page.
+  useLayoutEffect(() => (ref.current ? window.azulejo?.mount(ref.current) : undefined), [manifest.title]);
+  return (
+    <span className="holo-stage holo-stage--azulejo mini" aria-hidden="true">
+      <span ref={ref} className="holo-card" data-template="azulejo" style={azulejoStyle(manifest)}>
+        <AzulejoFront
+          manifest={manifest}
+          photo={
+            <span className="azu-photo">
+              <img className="holo-photo" src={photoUrl} alt="" />
+            </span>
+          }
+        >
+          <span className="azu-copy">
+            <span className="azu-title">{manifest.title}</span>
+          </span>
+        </AzulejoFront>
+      </span>
+    </span>
+  );
+}
+
 type OrientationConstructor = typeof DeviceOrientationEvent & {
   requestPermission?: () => Promise<"granted" | "denied">;
 };
@@ -32,6 +94,7 @@ export function HoloCard({
   paid = false,
 }: HoloCardProps) {
   const finishes = paid ? (manifest.finishes ?? []) : [];
+  const azulejo = manifest.template === "azulejo";
   const inputId = useId();
   const cardRef = useRef<HTMLLabelElement>(null);
   const photoDragRef = useRef({
@@ -76,6 +139,7 @@ export function HoloCard({
   // biome-ignore lint/correctness/useExhaustiveDependencies: ref-based fitting must rerun when manifest content changes.
   useLayoutEffect(() => {
     const card = cardRef.current;
+    if (card && azulejo) return window.azulejo?.mount(card);
     const copy = copyRef.current;
     if (!card || !copy) return;
     let frame = requestAnimationFrame(fitCopy);
@@ -89,6 +153,9 @@ export function HoloCard({
       cancelAnimationFrame(frame);
     };
   }, [
+    azulejo,
+    editable,
+    manifest.accent,
     manifest.photoHeight,
     manifest.occasion,
     manifest.title,
@@ -106,6 +173,7 @@ export function HoloCard({
   }
 
   function fitCopy() {
+    if (azulejo && cardRef.current) return window.azulejo?.fit(cardRef.current);
     const copy = copyRef.current;
     if (!copy) return;
     let scale = 1;
@@ -298,6 +366,18 @@ export function HoloCard({
         onFieldChange?.(field, event.currentTarget.innerText ?? "");
         requestAnimationFrame(fitCopy);
       },
+      // The fitted title is cut in lines, one element each. It is written as plain text.
+      ...(azulejo &&
+        field === "title" && {
+          onFocus: (event: React.FocusEvent<HTMLElement>) => {
+            const title = event.currentTarget;
+            title.textContent = (title.textContent ?? "").replace(/\s+/g, " ").trim();
+            getSelection()?.selectAllChildren(title);
+            getSelection()?.collapseToEnd();
+            fitCopy();
+          },
+          onBlur: fitCopy,
+        }),
     };
   }
 
@@ -333,8 +413,68 @@ export function HoloCard({
     photoDragRef.current.dragging = false;
   }
 
+  const photoHandlers = {
+    onPointerDown: onPhotoPointerDown,
+    onPointerMove: onPhotoPointerMove,
+    onPointerUp: onPhotoPointerEnd,
+    onPointerCancel: onPhotoPointerEnd,
+  };
+
+  const azulejoFaces = () => (
+    <>
+      <span className="holo-face holo-face--front">
+        <AzulejoFront
+          manifest={manifest}
+          paid={paid}
+          photo={
+            <span className={`azu-photo${editable ? " is-photo-editable" : ""}`} {...photoHandlers}>
+              <img className="holo-photo" src={photoUrl} alt="" />
+            </span>
+          }
+        >
+          {finishes.includes("snow") ? <span className="holo-snow" aria-hidden="true" /> : null}
+          <span className="azu-copy">
+            {showsOccasion(manifest) ? (
+              <span className="azu-occasion" {...editableProps("occasion", "Ocasião")}>
+                {manifest.occasion}
+              </span>
+            ) : null}
+            <span className="azu-title" {...editableProps("title", "Título")}>
+              {manifest.title}
+            </span>
+            <span className="azu-message" {...editableProps("message", "Mensagem", true)}>
+              {manifest.message}
+            </span>
+            {manifest.signature || editable ? (
+              <span className="azu-signature" {...editableProps("signature", "Assinatura")}>
+                {manifest.signature}
+              </span>
+            ) : null}
+          </span>
+          {finishes.includes("frame") ? <span className="azu-frame azu-foil" aria-hidden="true" /> : null}
+          <span className="azu-glare" aria-hidden="true" />
+          {paid ? null : (
+            <span className="holo-chip" aria-hidden="true">
+              holocard
+            </span>
+          )}
+        </AzulejoFront>
+      </span>
+      <span className="holo-face holo-face--back">
+        <span className="azu azu-foil">
+          <span className="azu-cover" />
+          <span className={`azu-back-mark${paid ? " is-paid" : ""}`}>{paid ? "✦" : "holocard ✦"}</span>
+        </span>
+      </span>
+    </>
+  );
+
   return (
-    <div className={`holo-stage ${className}`} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
+    <div
+      className={`holo-stage ${azulejo ? "holo-stage--azulejo " : ""}${className}`}
+      onPointerMove={onPointerMove}
+      onPointerLeave={onPointerLeave}
+    >
       <input className="holo-flip-toggle" id={inputId} type="checkbox" aria-label="Virar o cartão" />
       <label
         ref={cardRef}
@@ -345,8 +485,10 @@ export function HoloCard({
         data-frame={manifest.frame}
         data-pattern={manifest.pattern}
         data-finishes={finishes.join(" ") || undefined}
+        data-rows={photoRows(manifest)}
         style={
           {
+            ...(azulejo && azulejoStyle(manifest)),
             "--photo-height": `${manifest.photoHeight}%`,
             "--photo-x": `${manifest.photoPositionX}%`,
             "--photo-y": `${manifest.photoPositionY}%`,
@@ -362,14 +504,12 @@ export function HoloCard({
         }}
       >
         <span className="holo-flipper">
+          {azulejo ? azulejoFaces() : (<>
           <span className="holo-face holo-face--front">
             <span className="holo-surface">
               <span
                 className={`holo-photo-wrap${editable ? " is-photo-editable" : ""}`}
-                onPointerDown={onPhotoPointerDown}
-                onPointerMove={onPhotoPointerMove}
-                onPointerUp={onPhotoPointerEnd}
-                onPointerCancel={onPhotoPointerEnd}
+                {...photoHandlers}
               >
                 <img className="holo-photo" src={photoUrl} alt="" />
                 <span className="holo-photo-foil" aria-hidden="true" />
@@ -407,9 +547,10 @@ export function HoloCard({
               </span>
             </span>
           </span>
+          </>)}
         </span>
       </label>
-      {paid ? null : (
+      {paid || azulejo ? null : (
         <span className="holo-chip" aria-hidden="true">
           holocard ✦
         </span>

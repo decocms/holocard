@@ -1,4 +1,17 @@
 import { renderSVG } from "uqr";
+import {
+  AZULEJO_SCRIPT,
+  AZULEJO_STYLES,
+  azulejoColors,
+  azulejoPatterns,
+  azulejoStrips,
+  azulejoVars,
+  FONT_PATH,
+  FONT_STACK,
+  fontFaces,
+  photoRows,
+  showsOccasion,
+} from "./azulejo";
 import { brCode } from "./brcode";
 import { caixinhaShareText } from "./caixinha";
 import { type CardManifest, CardManifestSchema } from "./types";
@@ -504,6 +517,7 @@ export function renderCardMarkup(
 ): string {
   const manifest = parseManifest(manifestInput);
   const finishes = paid ? (manifest.finishes ?? []) : [];
+  if (manifest.template === "azulejo") return renderAzulejo(manifest, photoUrl, productUrl, paid, finishes);
   return `<div class="holo-stage holo-stage--standalone">
   <input class="holo-flip-toggle" id="holo-flip" type="checkbox" aria-label="Virar o cartão" />
   <label class="holo-card" for="holo-flip" data-template="${manifest.template}" data-accent="${manifest.accent}" data-frame="${manifest.frame}" data-pattern="${manifest.pattern}"${finishes.length ? ` data-finishes="${finishes.join(" ")}"` : ""} style="--photo-height:${manifest.photoHeight}%;--photo-x:${manifest.photoPositionX}%;--photo-y:${manifest.photoPositionY}%;--custom-color:${manifest.customColor}">
@@ -546,6 +560,87 @@ export function renderCardMarkup(
 </div>`;
 }
 
+/** Same markup as HoloCard.tsx. */
+function renderAzulejo(
+  manifest: CardManifest,
+  photoUrl: string,
+  productUrl: string,
+  paid: boolean,
+  finishes: string[],
+): string {
+  const { left, right } = azulejoStrips(manifest, !paid);
+  const rows = photoRows(manifest);
+  const colors = Object.entries(azulejoVars(manifest)).map(([name, value]) => `${name}:${value}`).join(";");
+  return `<div class="holo-stage holo-stage--azulejo holo-stage--standalone">
+  <input class="holo-flip-toggle" id="holo-flip" type="checkbox" aria-label="Virar o cartão" />
+  <label class="holo-card" for="holo-flip" data-template="azulejo" data-accent="${manifest.accent}"${finishes.length ? ` data-finishes="${finishes.join(" ")}"` : ""} data-rows="${rows}" style="--rows:${rows};--photo-x:${manifest.photoPositionX}%;--photo-y:${manifest.photoPositionY}%;${colors}">
+    <span class="holo-flipper">
+      <span class="holo-face holo-face--front">
+        <span class="azu">
+          <span class="azu-left azu-foil" aria-hidden="true">${left}</span>
+          <span class="azu-photo"><img class="holo-photo" src="${escapeHtml(photoUrl)}" alt="" /></span>
+          <span class="azu-right azu-foil" aria-hidden="true">${right}</span>
+          ${finishes.includes("snow") ? `<span class="holo-snow" aria-hidden="true"></span>` : ""}
+          <span class="azu-copy">
+            ${showsOccasion(manifest) ? `<span class="azu-occasion">${escapeHtml(manifest.occasion)}</span>` : ""}
+            <span class="azu-title">${escapeHtml(manifest.title)}</span>
+            <span class="azu-message">${escapeHtml(manifest.message)}</span>
+            ${manifest.signature ? `<span class="azu-signature">${escapeHtml(manifest.signature)}</span>` : ""}
+          </span>
+          ${finishes.includes("frame") ? `<span class="azu-frame azu-foil" aria-hidden="true"></span>` : ""}
+          <span class="azu-glare" aria-hidden="true"></span>
+          ${paid ? "" : `<a class="holo-chip" href="${escapeHtml(productUrl)}" aria-label="holocard, abrir o site">holocard</a>`}
+        </span>
+      </span>
+      <span class="holo-face holo-face--back">
+        <span class="azu azu-foil"><span class="azu-cover"></span><span class="azu-back-mark${paid ? " is-paid" : ""}">${paid ? "✦" : "holocard ✦"}</span></span>
+      </span>
+    </span>
+  </label>
+</div>`;
+}
+
+// On top of the page every card has: the colors of the theme, the closed card as a wall of
+// tiles, square corners. Only on the page of an azulejo card.
+const AZULEJO_PAGE_STYLES = `
+  html{background:var(--deep)}
+  body[data-template="azulejo"]{background:var(--wall) center top/min(720px,170vw),var(--deep);font-family:${FONT_STACK};font-weight:450;color-scheme:light}
+  .holo-reveal,.holo-reveal-button{border-radius:0}
+  .holo-reveal{filter:drop-shadow(0 26px 30px oklch(0 0 0/.45))}
+  .holo-reveal-button{border-radius:calc(var(--card-width,500px)*.024);box-shadow:none;overflow:hidden}
+  .holo-reveal.is-opening .holo-reveal-button{overflow:visible}
+  .holo-reveal-half{border-radius:0;background:var(--dark)}
+  .holo-reveal-half::before{--x:var(--reveal-x);background:linear-gradient(112deg,transparent 41%,oklch(1 0 0/.95) 50%,transparent 59%) calc(100% - var(--x)) 0/330% 100%,repeating-linear-gradient(115deg,oklch(.5 .12 290/.22) 0 2%,transparent 6% 10%,oklch(1 0 0/.5) 12%,transparent 15% 19%,oklch(.5 .12 290/.22) 21%),repeating-linear-gradient(162deg,oklch(.8 .19 350) 0,oklch(.86 .16 50) 45px,oklch(.93 .17 102) 90px,oklch(.87 .19 150) 135px,oklch(.84 .14 205) 180px,oklch(.73 .17 280) 230px,oklch(.75 .21 325) 280px,oklch(.8 .19 350) 320px) 0 var(--x)/100% 1700px;background-blend-mode:normal}
+  .holo-reveal-half::after{background:linear-gradient(var(--pale),var(--pale)) center/100% 42.9% no-repeat,var(--cover) center/100% 100%;mix-blend-mode:normal;opacity:1;animation:none}
+  .holo-reveal.is-opening .holo-reveal-half--top{animation-name:azu-open-top}
+  .holo-reveal.is-opening .holo-reveal-half--bottom{animation-name:azu-open-bottom}
+  @keyframes azu-open-top{0%{transform:translateY(var(--reveal-top-drag,0))}18%{transform:translateY(-2%)}100%{transform:translateY(-230%)}}
+  @keyframes azu-open-bottom{0%{transform:translateY(var(--reveal-bottom-drag,0))}18%{transform:translateY(2%)}100%{transform:translateY(230%)}}
+  .holo-reveal-line{left:0;width:100%;height:2px;margin-top:-1px;background:var(--dark);box-shadow:none}
+  .holo-reveal-line::after{width:calc(var(--card-width,500px)*.11);height:calc(var(--card-width,500px)*.11);background:var(--dark);filter:none}
+  .holo-reveal-copy{color:var(--dark);text-shadow:none}
+  .holo-reveal-copy strong{right:5%;bottom:54.5%;left:5%;font-family:inherit;font-size:calc(var(--card-width,500px)*.104);font-weight:880;font-stretch:100%;letter-spacing:-.05em;line-height:.92}
+  .holo-reveal-copy small{top:57.5%;right:5%;left:5%;font-size:max(.95rem,calc(var(--card-width,500px)*.04));font-weight:650}
+  .card-actions{gap:4px 8px}
+  .card-actions a{padding:0 10px;background:var(--deep)}
+  .card-actions .card-action-whatsapp{border-radius:0;min-height:56px;background:oklch(.8 .19 150);font-weight:850;font-stretch:112%;letter-spacing:-.02em}
+  .card-actions .card-action-whatsapp:hover{background:oklch(.86 .17 150)}
+  .card-actions .card-action-quiet{color:white}
+  .holo-motion-button{border:0;border-radius:0;background:var(--pop);color:var(--dark);box-shadow:none;backdrop-filter:none;font-weight:800;min-height:44px}
+  .holo-motion-button:focus-visible{outline-color:white}
+`;
+
+const AZULEJO_CAIXINHA_STYLES = `
+  .pix-box{border-radius:0;color:var(--dark)}
+  .pix-box h2{font-weight:850;letter-spacing:-.04em}
+  .pix-copy{border-radius:0;background:var(--pop);font-weight:850;font-stretch:112%;letter-spacing:-.02em}
+  .pix-copy:hover{background:var(--pale)}
+  .pix-payee{border-radius:0;background:var(--pale)}
+  .pix-code{border-radius:0;border-color:var(--dark)}
+  .pix-box small{color:inherit}
+  .pix-box :focus-visible{outline-color:var(--dark)}
+`;
+
 interface RenderDocumentOptions {
   photoUrl: string;
   canonicalUrl?: string;
@@ -555,6 +650,8 @@ interface RenderDocumentOptions {
   paid?: boolean;
   /** Hosted cards only: the links under the card. */
   actions?: { createUrl: string; reportUrl: string };
+  /** For a file that travels alone: the latin font as a data URL. Hosted cards use the site's. */
+  fontUrl?: string;
 }
 
 export function renderCardDocument(
@@ -567,6 +664,7 @@ export function renderCardDocument(
   const productUrl = options.productUrl ?? "/";
   const assetOrigin = productUrl.replace(/\/$/, "");
   const { pix } = manifest;
+  const azulejo = manifest.template === "azulejo";
   const title = pix ? `Caixinha: ${manifest.title}` : `${manifest.title} · Holocard`;
   const shareText = pix
     ? caixinhaShareText(manifest.title, canonicalUrl)
@@ -582,6 +680,14 @@ export function renderCardDocument(
     image: socialImageUrl,
   }).replace(/</g, "\\u003c");
 
+  const vars = azulejo
+    ? Object.entries({
+        ...azulejoVars(manifest),
+        ...azulejoPatterns(manifest),
+      }).map(([name, value]) => `${name}:${value}`).join(";")
+    : "";
+  const fontUrl = options.fontUrl ?? `${assetOrigin}${FONT_PATH}`;
+
   return `<!doctype html>
 <html lang="${escapeHtml(manifest.locale)}">
 <head>
@@ -593,7 +699,12 @@ export function renderCardDocument(
   <link rel="manifest" href="${escapeHtml(`${assetOrigin}/site.webmanifest`)}" />
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(description)}" />
-  <meta name="theme-color" content="${manifest.accent === "natal" ? "#06241a" : "#2b1521"}" />
+  <meta name="theme-color" content="${azulejo ? azulejoColors(manifest).deep : manifest.accent === "natal" ? "#06241a" : "#2b1521"}" />${
+    azulejo && !options.fontUrl
+      ? `
+  <link rel="preload" href="${escapeHtml(fontUrl)}" as="font" type="font/woff2" crossorigin />`
+      : ""
+  }
   <meta property="og:type" content="website" />
   <meta property="og:title" content="${escapeHtml(title)}" />
   <meta property="og:description" content="${escapeHtml(description)}" />
@@ -663,9 +774,14 @@ export function renderCardDocument(
   @keyframes holo-card-uncover{from{opacity:0;filter:blur(12px);transform:scale(.92)}to{opacity:1;filter:blur(0);transform:scale(1)}}
   @media (pointer:coarse){.holo-reveal-half::after{mix-blend-mode:screen}}
   @media (prefers-reduced-motion:reduce){.holo-reveal-half::after{animation:none}.holo-published-card[data-revealed="true"]{animation:none;opacity:1;filter:none;transform:none}.holo-reveal.is-opening .holo-reveal-half,.holo-reveal.is-opening .holo-reveal-line,.holo-reveal.is-opening .holo-reveal-copy{display:none;animation:none}}
-  ${pix ? CAIXINHA_STYLES : ""}</style>
+  ${pix ? CAIXINHA_STYLES : ""}${
+    azulejo
+      ? `${fontFaces(assetOrigin, fontUrl)}
+  :root{${vars}}${AZULEJO_STYLES}${AZULEJO_PAGE_STYLES}${pix ? AZULEJO_CAIXINHA_STYLES : ""}`
+      : ""
+  }</style>
 </head>
-<body data-accent="${manifest.accent}" style="--custom-color:${manifest.customColor}">
+<body${azulejo ? ' data-template="azulejo"' : ""} data-accent="${manifest.accent}" style="--custom-color:${manifest.customColor}">
   <main class="page">
     <div class="holo-published-card" inert aria-hidden="true">
       ${renderCardMarkup(manifest, options.photoUrl, productUrl, options.paid)}
@@ -695,7 +811,7 @@ export function renderCardDocument(
     }
   </main>
   <noscript><style>.holo-reveal{display:none}.holo-published-card{opacity:1;filter:none;transform:none}.card-actions{visibility:visible}${pix ? ".pix-box{visibility:visible}.pix-code[hidden]{display:block}.pix-copy{display:none}html{overflow:visible!important}" : ""}</style></noscript>
-  <script>${INTERACTION_SCRIPT}${pix ? CAIXINHA_SCRIPT : ""}</script>
+  <script>${azulejo ? AZULEJO_SCRIPT : ""}${INTERACTION_SCRIPT}${pix ? CAIXINHA_SCRIPT : ""}</script>
 </body>
 </html>`;
 }
