@@ -14,7 +14,7 @@ interface __BaseEnv_Env {
 	DAILY_AI_LIMIT: "3000";
 	MODERATION_MODEL: "@cf/google/gemma-4-26b-a4b-it";
 	DAILY_MODERATION_LIMIT: "5000";
-	AI_IMAGES: "off";
+	AI_IMAGES: "on";
 	IMAGE_MODEL: "google/gemini-nano-banana-3";
 	DAILY_IMAGE_LIMIT: "100";
 	SELLER_NAME: "DECO PLATAFORMA DIGITAL LTDA.";

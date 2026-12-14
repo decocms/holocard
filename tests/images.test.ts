@@ -729,9 +729,7 @@ test("after 30 days the file and the request go, the used credit stays used", as
 });
 
 describe("switched off", () => {
-  test("by default, and without any one of its three switches", async () => {
-    const config = await Bun.file(new URL("../wrangler.jsonc", import.meta.url)).text();
-    expect(config).toContain('"AI_IMAGES": "off"');
+  test("without any one of its three switches", async () => {
     for (const off of [{ AI_IMAGES: "off" }, { OPENROUTER_API_KEY: undefined }, { ABACATEPAY_API_KEY: undefined }]) {
       const app = setup();
       Object.assign(app.env, off);
@@ -747,20 +745,20 @@ describe("switched off", () => {
     const app = setup();
     await app.buy(7);
     for (const path of ["/termos", "/privacidade", "/reembolso"]) {
-      app.env.AI_IMAGES = "on" as never;
+      app.env.AI_IMAGES = "on";
       expect(await (await app.request(path)).text()).toContain("feitas por IA");
-      app.env.AI_IMAGES = "off";
+      app.env.AI_IMAGES = "off" as never;
       expect(await (await app.request(path)).text()).not.toContain("feitas por IA");
     }
     expect(await (await app.request("/termos")).text()).toContain("não tem taxa nem extras pagos.");
     expect(await app.webhook(app.orders()[0])).toBe("paid");
-    app.env.AI_IMAGES = "on" as never;
+    app.env.AI_IMAGES = "on";
     expect((await app.state()).credits).toBe(7);
   });
 
   test("the extras of a card are sold as before, even without migration 0008", async () => {
     const app = setup();
-    app.env.AI_IMAGES = "off";
+    app.env.AI_IMAGES = "off" as never;
     app.db.run("ALTER TABLE orders DROP COLUMN credits");
     app.db.run("DROP TABLE ai_images");
     const card = await createCard(app.env, { prompt: "Um abraço para todos", consent: true, photo: PHOTO, origin });
