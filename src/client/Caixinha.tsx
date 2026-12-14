@@ -20,7 +20,7 @@ export interface CaixinhaDraft {
 export const NEW_PIX: PixDraft = { typed: "", name: "" };
 export const NEW_CAIXINHA: CaixinhaDraft = {
   name: "",
-  job: "portaria",
+  job: "correio",
   otherJob: "",
   message: null,
   pix: NEW_PIX,
