@@ -1,80 +1,80 @@
+import { azulejoColors } from "./azulejo";
 import type { CardManifest } from "./types";
 
-interface Theme extends Pick<CardManifest, "template" | "accent" | "frame" | "pattern" | "occasion" | "title"> {
+interface Theme extends Pick<CardManifest, "accent" | "frame" | "pattern" | "occasion" | "title"> {
   label: string;
-  /** Shown while the person has not written anything. Never published. */
+  /** The phrase of the card, shown and published, when the person writes nothing. */
   example: string;
   /** Site background while this theme is on. White text must read well on it. */
   page: string;
 }
 
-/** Each theme has its own accent, so the accent of a card also says which page color fits it. */
+const pageOf = (accent: CardManifest["accent"]) => azulejoColors({ accent, customColor: "" }).deep;
+
+/**
+ * Each theme has its own accent, which picks the tiles and the colors in azulejo.ts. Frame and
+ * pattern only show if the person changes the card to one of the older templates.
+ */
 export const CARD_THEMES = {
   natal: {
     label: "Natal",
-    page: "#9b1420",
-    template: "aurora",
+    page: pageOf("natal"),
     accent: "natal",
     frame: "gold",
     pattern: "stars",
     occasion: "É Natal",
     title: "Feliz Natal!",
-    example: "A gente chega dia 24, com a rabanada e as histórias de sempre. Que saudade de vocês!",
+    example: "Que a sua casa fique cheia de gente querida, comida boa e muita alegria. Boas festas!",
   },
   "ano-novo": {
     label: "Ano-novo",
-    page: "#14204f",
-    template: "aurora",
+    page: pageOf("sun"),
     accent: "sun",
     frame: "gold",
     pattern: "sparkles",
     occasion: "Vem aí",
     title: "Feliz ano novo!",
-    example: "Que venha um ano leve, com mais encontro e menos correria. Conta comigo!",
+    example: "Que o ano novo traga saúde, sorte e muitos motivos para comemorar. Tim-tim!",
   },
   aniversario: {
     label: "Aniversário",
-    page: "#5a1fa3",
-    template: "confetti",
+    page: pageOf("violet"),
     accent: "violet",
     frame: "prism",
     pattern: "none",
     occasion: "É o seu dia",
     title: "Feliz aniversário!",
-    example: "Você ri mais alto que todo mundo na mesa, e a festa é melhor por isso. O primeiro pedaço é seu.",
+    example: "Que o seu dia seja lindo, com muito carinho, risada e bolo. Parabéns!",
   },
   amor: {
     label: "Amor",
-    page: "#a60f57",
-    template: "keepsake",
+    page: pageOf("rose"),
     accent: "rose",
     frame: "pearl",
     pattern: "waves",
     occasion: "Para você",
     title: "Eu amo você",
-    example: "Ainda guardo a mensagem do nosso primeiro dia. Eu escolheria você de novo.",
+    example: "Com você, até um dia comum fica bonito. Quero viver muitos outros ao seu lado.",
   },
   obrigado: {
     label: "Obrigado",
-    page: "#0b5743",
-    template: "aurora",
+    page: pageOf("mint"),
     accent: "mint",
     frame: "copper",
     pattern: "waves",
     occasion: "De coração",
     title: "Valeu por tudo!",
-    example: "Você apareceu na hora em que eu mais precisei. Eu não esqueço.",
+    example: "Sua ajuda fez toda a diferença. Que a vida devolva esse carinho em dobro!",
   },
   amizade: {
     label: "Amizade",
-    page: "#0a5480",
-    template: "aurora",
+    page: pageOf("aqua"),
     accent: "aqua",
     frame: "silver",
     pattern: "rays",
     occasion: "Nossa amizade",
     title: "Que sorte ter você!",
-    example: "A gente pode passar meses sem se ver. É só sentar que a conversa continua.",
+    example: "Amizade boa é assim: pode passar o tempo que for, a risada continua a mesma.",
   },
 } as const satisfies Record<string, Theme>;
 
@@ -84,6 +84,10 @@ export function isCardTheme(value: unknown): value is CardTheme {
   return typeof value === "string" && Object.hasOwn(CARD_THEMES, value);
 }
 
+/** What goes on the card: the person's words or, without any, the phrase of the theme. */
+export const phraseOf = (theme: CardTheme, written: string): string =>
+  written.trim() || CARD_THEMES[theme].example;
+
 /**
  * The card exactly as the person wrote it, in the look of the theme. The site previews
  * this and the Worker publishes it, after checking it against the schema.
@@ -92,11 +96,11 @@ export function themedManifest(
   theme: CardTheme,
   words: { message: string; title?: string; signature?: string },
 ): CardManifest {
-  const { template, accent, frame, pattern, occasion, title } = CARD_THEMES[theme];
+  const { accent, frame, pattern, occasion, title } = CARD_THEMES[theme];
   return {
     version: 1,
     locale: "pt-BR",
-    template,
+    template: "azulejo",
     accent,
     customColor: "#e72e83",
     frame,
@@ -107,6 +111,6 @@ export function themedManifest(
     signature: words.signature?.trim() ?? "",
     photoHeight: 56,
     photoPositionX: 50,
-    photoPositionY: 50,
+    photoPositionY: 25, // in a tall photo, faces are above the middle
   };
 }

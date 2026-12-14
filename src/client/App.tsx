@@ -12,9 +12,11 @@ import {
   type PublicCard,
 } from "@/core/types";
 import { formatPixKey, PIX_KEY_LABELS, storedPixKey } from "@/core/brcode";
-import { CAIXINHA_PAGE, caixinhaShareText } from "@/core/caixinha";
+import { askedRows, azulejoPatterns, azulejoVars, photoRows } from "@/core/azulejo";
+import { caixinhaShareText } from "@/core/caixinha";
 import { whatsappUrl } from "@/core/card";
-import { CARD_THEMES, type CardTheme, themedManifest } from "@/core/themes";
+import { type Prefill, readPrefill } from "@/core/prefill";
+import { CARD_THEMES, type CardTheme, phraseOf, themedManifest } from "@/core/themes";
 import {
   CaixinhaFields,
   caixinhaFields,
@@ -24,10 +26,12 @@ import {
   PixFields,
   readPixDraft,
 } from "./Caixinha";
-import { HoloCard } from "./HoloCard";
-import { type CreatedCard, keepPixVisit, pixVisit, savedCards, storeCards } from "./saved";
+import { drawAzulejoPreview } from "./azulejoPreview";
+import { HoloCard, MiniCard } from "./HoloCard";
+import { type CreatedCard, isPaying, keepPixVisit, pixVisit, savedCards, storeCards } from "./saved";
 
-const SAMPLE_PHOTO = "/exemplo.jpg";
+/** public/exemplos: shown until there is a photo, never published. */
+const samplePhoto = (name: CardTheme | "caixinha", size = "") => `/exemplos/${name}${size}.webp`;
 
 const THEMES = Object.entries(CARD_THEMES) as Array<[CardTheme, (typeof CARD_THEMES)[CardTheme]]>;
 
@@ -54,6 +58,10 @@ function sendEvent(name: ClientEvent, from = SOURCE) {
   navigator.sendBeacon?.("/e", JSON.stringify({ name, path: location.pathname, from }));
 }
 
+// What the person pastes into Claude, Codex or any agent that opens links.
+const AGENT_PROMPT = `Leia ${location.origin}/llms.txt e me ajude a fazer um cartão holográfico para alguém especial. Me pergunte para quem é, qual é a ocasião e o que eu quero dizer. Depois me mande o link da prévia, para eu pôr a foto e publicar. Se não conseguir abrir esse endereço, me avise.`;
+/** The card written in the link, if any. /caixinha is filled in by hand: the link has no fields for it. */
+const linkedCard = (): Prefill | null => (CAIXINHA ? null : readPrefill(location.hash));
 const LINK_COPIED = "Link copiado";
 const KEEP_ACCESS =
   "Sem senha, só este navegador edita ou apaga o cartão, e ele pode perder esse acesso sozinho. No iPhone, depois de 7 dias sem visitar o site.";
@@ -63,6 +71,7 @@ const TEMPLATE_LABELS: Record<CardManifest["template"], string> = {
   aurora: "Aurora",
   confetti: "Confete",
   keepsake: "Lembrança",
+  azulejo: "Azulejo",
 };
 const ACCENT_LABELS: Record<CardManifest["accent"], string> = {
   rose: "Rosa",
@@ -72,6 +81,7 @@ const ACCENT_LABELS: Record<CardManifest["accent"], string> = {
   mint: "Menta",
   natal: "Natal",
   custom: "Personalizada",
+  caixinha: "Caixinha",
 };
 const FRAME_LABELS: Record<CardManifest["frame"], string> = {
   silver: "Prata",
@@ -101,6 +111,7 @@ const SOCIAL_THEME_COLORS: Record<CardManifest["accent"], [string, string]> = {
   mint: ["oklch(0.48 0.12 160)", "oklch(0.4 0.11 200)"],
   natal: ["oklch(0.5 0.19 27)", "oklch(0.36 0.1 155)"],
   custom: ["#e72e83", "#3a1328"],
+  caixinha: ["oklch(0.56 0.14 76)", "oklch(0.45 0.14 25)"],
 };
 
 export default function App() {
@@ -112,15 +123,27 @@ export default function App() {
   const pixDialogRef = useRef<HTMLDialogElement>(null);
   const slugInputRef = useRef<HTMLInputElement>(null);
   // Back from a Pix in a tab the phone had dropped, or null.
-  const [returning] = useState(pixVisit);
+  const [returning] = useState(() => {
+    const visit = pixVisit();
+    // A new link wins over a Pix nobody is paying, if the card can still be found in "Meus cartões".
+    const leave =
+      visit && linkedCard() && !isPaying(visit) && savedCards().some(({ id }) => id === visit.card.id);
+    return leave ? null : visit;
+  });
   const draftManifestRef = useRef<CardManifest | null>(returning?.card.manifest ?? null);
   const sealGoneRef = useRef("");
+  // A card that came written in the link, usually by an agent, waiting for the photo.
+  const [arrived] = useState(() => linkedCard());
+  const [link, setLink] = useState(arrived);
+  // Opened while something was being saved: applied right after.
+  const [nextLink, setNextLink] = useState<{ link: Prefill; duringCreation: boolean } | null>(null);
+  const [agentPrompt, setAgentPrompt] = useState<"copied" | "blocked" | null>(null);
   const [photo, setPhoto] = useState<Blob | null>(null);
   const [photoPreview, setPhotoPreview] = useState("");
-  const [theme, setTheme] = useState<CardTheme>("natal");
-  const [message, setMessage] = useState("");
-  const [title, setTitle] = useState("");
-  const [signature, setSignature] = useState("");
+  const [theme, setTheme] = useState<CardTheme>(arrived?.theme ?? "natal");
+  const [message, setMessage] = useState(arrived?.message ?? "");
+  const [title, setTitle] = useState(arrived?.title ?? "");
+  const [signature, setSignature] = useState(arrived?.signature ?? "");
   const [caixinha, setCaixinha] = useState(NEW_CAIXINHA);
   const [newPix, setNewPix] = useState(NEW_PIX);
   const [pixChanged, setPixChanged] = useState(false);
@@ -155,24 +178,39 @@ export default function App() {
   const [pixDeadline, setPixDeadline] = useState(returning?.deadline);
   const cardId = card?.id;
 
+  /** The link brought a phrase that does not fit: the one of the theme must not take its place. */
+  const phraseLost = Boolean(link?.messageTooLong && !message.trim());
   const preview = CAIXINHA
     ? caixinhaPreview(caixinha)
     : themedManifest(theme, {
-        message: message.trim() || CARD_THEMES[theme].example,
+        message: phraseOf(theme, message),
         title,
         signature,
       });
-  const accent = (card?.manifest ?? preview).accent;
-  const page = (card ? card.manifest.pix : CAIXINHA)
-    ? CAIXINHA_PAGE
-    : (THEMES.find(([, look]) => look.accent === accent)?.[1] ?? CARD_THEMES[theme]).page;
+  const { accent, customColor, pix: publishedPix, template } = card?.manifest ?? preview;
+  // The site wears the tiles of the card. An older caixinha has no accent of its own.
+  const look = { accent: publishedPix && template !== "azulejo" ? "caixinha" : accent, customColor } as const;
+  const page = azulejoVars(look)["--deep"];
+  const azulejo = card?.manifest.template === "azulejo";
+  const photoHeightLabel = !card
+    ? ""
+    : !azulejo
+      ? `${card.manifest.photoHeight}%`
+      : askedRows(card.manifest) === "auto"
+        ? "Automática"
+        : `${Math.round((photoRows(card.manifest) / 7) * 100)}%`;
   const cardPix = card?.manifest.pix && storedPixKey(card.manifest.pix.key);
 
   // The page color follows the card, up to the bars around the page on a phone.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the color says when the look changes.
   useLayoutEffect(() => {
-    document.documentElement.style.setProperty("--page", page);
+    const root = document.documentElement.style;
+    root.setProperty("--page", page);
+    for (const [name, value] of Object.entries({ ...azulejoVars(look), ...azulejoPatterns(look) })) {
+      root.setProperty(name, value);
+    }
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", page);
-  }, [page]);
+  }, [page, accent]);
 
   useEffect(() => {
     if (!cardId) return;
@@ -269,6 +307,39 @@ export default function App() {
     return () => cancelAnimationFrame(frame);
   }, [isEditingSlug]);
 
+  // Another link opened in this same tab only changes the fragment: the page does not load again.
+  useEffect(() => {
+    const open = () => {
+      const next = linkedCard();
+      if (next) setNextLink({ link: next, duringCreation: busy === "create" });
+    };
+    window.addEventListener("hashchange", open);
+    return () => window.removeEventListener("hashchange", open);
+  }, [busy]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per link, when nothing is being saved.
+  useEffect(() => {
+    if (!nextLink || busy) return;
+    const { link: next, duringCreation } = nextLink;
+    setNextLink(null);
+    // A card just published, being paid, that the browser could not save, or with something
+    // to tell its owner (a refused edit, a new Pix key) stays on screen.
+    // The note under it says where the link went.
+    const stay =
+      duringCreation ||
+      (card !== null && (keysUnsaved || pixChanged || error || isPaying({ card, open: pixOpen, deadline: pixDeadline })));
+    if (!card) {
+      if (!duringCreation) setError(""); // a refused card still has to say why
+    }
+    else if (!stay && canLeaveCard()) showCard(null);
+    setLink(next);
+    setTheme(next.theme ?? "natal");
+    setMessage(next.message ?? "");
+    setTitle(next.title ?? "");
+    setSignature(next.signature ?? "");
+    setConsent(false); // it was given for other words
+  }, [nextLink, busy]);
+
   /** Puts a card on screen. Null goes back to making a new one. */
   function showCard(next: CreatedCard | null) {
     draftManifestRef.current = next?.manifest ?? null;
@@ -333,7 +404,7 @@ export default function App() {
   function markStarted() {
     if (startedRef.current) return;
     startedRef.current = true;
-    sendEvent("creator_start");
+    sendEvent("creator_start", link ? "agente" : SOURCE);
   }
 
   async function choosePhoto(file: File | undefined) {
@@ -354,22 +425,23 @@ export default function App() {
   async function createCard(event: React.FormEvent) {
     event.preventDefault();
     setError("");
-    if (!photo) return setError("Escolha uma foto primeiro.");
+    if (!photo) return setError("Escolha a sua foto primeiro. A imagem do cartão é só um exemplo.");
     const fields = CAIXINHA
       ? caixinhaFields(caixinha)
-      : message.trim()
-        ? { theme, message: preview.message, title: preview.title, signature: preview.signature }
-        : "Escreva a sua frase.";
+      : phraseLost
+        ? "Escreva a sua frase."
+        : { theme, message: preview.message, title: preview.title, signature: preview.signature };
     if (typeof fields === "string") return setError(fields);
     if (!consent) return setError("Confirme que você é maior de 18 e pode publicar esta foto.");
 
     setBusy("create");
+    const fragment = location.hash;
     try {
       const data = new FormData();
       data.set("photo", photo, "photo.jpg");
       for (const [name, value] of Object.entries(fields)) data.set(name, value);
       data.set("consent", "yes");
-      data.set("from", SOURCE);
+      data.set("from", link ? "agente" : SOURCE);
       const response = await fetch("/api/cards", { method: "POST", body: data });
       const payload = await readJson(response);
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível criar o cartão.");
@@ -384,6 +456,9 @@ export default function App() {
       setTitle("");
       setCaixinha(NEW_CAIXINHA);
       setConsent(false);
+      // Until here the fragment stays, so that a reload does not lose the words.
+      if (link && location.hash === fragment) history.replaceState(null, "", location.pathname + location.search);
+      setLink(null);
 
       try {
         await uploadSocialPreview(created, photo);
@@ -487,6 +562,16 @@ export default function App() {
       return { ...current, manifest };
     });
     setIsDirty(true);
+  }
+
+  /** Only azulejo has the colors of the caixinha. */
+  function chooseTemplate(template: CardManifest["template"]) {
+    const current = draftManifestRef.current?.accent ?? card?.manifest.accent;
+    updateManifest({
+      template,
+      ...(template === "azulejo" && cardPix && { accent: "caixinha" }),
+      ...(template !== "azulejo" && current === "caixinha" && { accent: "sun" }),
+    });
   }
 
   function updateTextField(
@@ -678,6 +763,16 @@ export default function App() {
     }
   }
 
+  async function copyAgentPrompt() {
+    sendEvent("agent_prompt_copy");
+    try {
+      await navigator.clipboard.writeText(AGENT_PROMPT);
+      setAgentPrompt("copied");
+    } catch {
+      setAgentPrompt("blocked");
+    }
+  }
+
   async function saveSlug(event: React.FormEvent) {
     event.preventDefault();
     if (!card || !slugDraft.trim()) return;
@@ -769,6 +864,7 @@ export default function App() {
 
   return (
     <>
+      <div className="wall" aria-hidden="true" />
       <header className="site-header">
         <a className="wordmark" href="/" aria-label="holocard, página inicial" onClick={() => keepPixVisit(null)}>
           holocard <span>✦</span>
@@ -1046,6 +1142,10 @@ export default function App() {
                 ) : null}
               </div>
 
+              {link ? (
+                <p className="screen-note" role="status">Um cartão novo chegou pelo link. Toque em “Fazer outro” para ver.</p>
+              ) : null}
+
               {error ? (
                 <p className="error-message" role="alert">
                   {error}
@@ -1117,9 +1217,7 @@ export default function App() {
                       value={card.manifest.template}
                       aria-label="Modelo do cartão"
                       onChange={(event) =>
-                        updateManifest({
-                          template: event.target.value as CardManifest["template"],
-                        })
+                        chooseTemplate(event.target.value as CardManifest["template"])
                       }
                     >
                       {CARD_TEMPLATES.map((template) => (
@@ -1143,17 +1241,31 @@ export default function App() {
                 <div className="control-group">
                   <div className="control-label">
                     <span>Altura da foto</span>
-                    <output>{card.manifest.photoHeight}%</output>
+                    <output>{photoHeightLabel}</output>
                   </div>
-                  <input
-                    className="photo-height-control"
-                    type="range"
-                    min="42"
-                    max="68"
-                    step="1"
-                    value={card.manifest.photoHeight}
-                    onChange={(event) => updateManifest({ photoHeight: Number(event.target.value) })}
-                  />
+                  {azulejo ? (
+                    <input
+                      className="photo-height-control"
+                      type="range"
+                      min="0"
+                      max="3"
+                      aria-label="Altura da foto"
+                      aria-valuetext={photoHeightLabel}
+                      value={askedRows(card.manifest) === "auto" ? 0 : photoRows(card.manifest) - 2}
+                      onChange={(event) =>
+                        updateManifest({ photoHeight: [56, 42, 55, 68][Number(event.target.value)] })
+                      }
+                    />
+                  ) : (
+                    <input
+                      className="photo-height-control"
+                      type="range"
+                      min="42"
+                      max="68"
+                      value={card.manifest.photoHeight}
+                      onChange={(event) => updateManifest({ photoHeight: Number(event.target.value) })}
+                    />
+                  )}
                   <div className="photo-position-actions">
                     <small>Arraste a foto no cartão para reposicionar.</small>
                     <button
@@ -1168,12 +1280,15 @@ export default function App() {
                 <div className="control-group">
                   <span className="control-title">Cor do cartão</span>
                   <div className="theme-swatches" role="radiogroup" aria-label="Cor do cartão">
-                      {CARD_ACCENTS.filter((accent) => accent !== "custom").map((accent) => (
+                      {CARD_ACCENTS.filter(
+                        (accent) => accent !== "custom" && (accent !== "caixinha" || (azulejo && cardPix)),
+                      ).map((accent) => (
                       <label
                         key={accent}
                         className="theme-swatch"
                         data-accent={accent}
                         data-selected={card.manifest.accent === accent}
+                        style={azulejo ? swatch(accent) : undefined}
                       >
                         <input
                           className="theme-radio"
@@ -1208,7 +1323,8 @@ export default function App() {
                 </div>
                 </div>
 
-                <div className="visual-control-grid">
+                {/* An azulejo card has tiles in their place. */}
+                {azulejo ? null : (<div className="visual-control-grid">
                 <div className="control-group">
                   <span className="control-title">Borda</span>
                   <div className="visual-options" role="radiogroup" aria-label="Borda do cartão">
@@ -1256,7 +1372,7 @@ export default function App() {
                     ))}
                   </div>
                 </div>
-                </div>
+                </div>)}
 
                 {card.paid ? (
                   <div className="control-group">
@@ -1411,7 +1527,16 @@ export default function App() {
                     Faça um cartão <br />
                     de {theme === "natal" ? "Natal" : CARD_THEMES[theme].label.toLowerCase()} que brilha.
                   </h1>
-                  <p>Sua foto, sua frase, direto no zap. É grátis.</p>
+                  {phraseLost ? (
+                    <p className="error-message" role="alert">
+                      A frase que veio no link passa de 320 caracteres. Escreva uma mais curta.
+                    </p>
+                  ) : null}
+                  <p>
+                    {link?.title || link?.message || link?.signature
+                      ? "O texto já veio no link. Confira e ponha a sua foto."
+                      : "Sua foto, sua frase, direto no zap. É grátis."}
+                  </p>
                 </>
               )}
             </div>
@@ -1419,22 +1544,24 @@ export default function App() {
             <div className="screen-card">
               <HoloCard
                 manifest={preview}
-                photoUrl={photoPreview || (CAIXINHA ? "/caixinha.svg" : SAMPLE_PHOTO)}
+                photoUrl={photoPreview || samplePhoto(CAIXINHA ? "caixinha" : theme)}
                 photoInputId={photo ? undefined : "photo"}
               />
-              {photo ? null : (
-                <span className="photo-hint" aria-hidden="true">
-                  Foto de exemplo.
-                  <br />
-                  Ponha a sua.
-                </span>
-              )}
+              {photo ? null : <p className="photo-hint">Imagem de exemplo. Ponha a sua foto.</p>}
               {CAIXINHA ? <p>Embaixo do cartão vão o botão “Copiar Pix” e o QR code.</p> : null}
             </div>
 
             <div className="screen-controls">
+              <div className="panel">
               <label className="photo-input">
-                {photoPreview ? <img src={photoPreview} alt="" /> : null}
+                {photoPreview ? (
+                  <img src={photoPreview} alt="" />
+                ) : (
+                  <svg viewBox="0 0 100 100" aria-hidden="true">
+                    <path className="ground" d="M0 0H100V100H0Z" />
+                    <path className="shape" d="M68 14A17 17 0 1 1 67.9 14ZM0 100V62L34 34L100 100Z" />
+                  </svg>
+                )}
                 <strong>{photo ? "Trocar a foto" : "Escolher a foto"}</strong>
                 <input
                   id="photo"
@@ -1448,7 +1575,7 @@ export default function App() {
                   }}
                 />
                 <small id="photo-help">
-                  {photo ? "O enquadramento dá para ajustar depois." : "JPG, PNG ou WebP, até 8 MB"}
+                  {photo ? "O enquadramento dá para ajustar depois." : "JPG, PNG ou WebP, até\u00a08\u00a0MB"}
                 </small>
               </label>
 
@@ -1462,25 +1589,32 @@ export default function App() {
                 />
               ) : (
                 <>
-              <label className="field">
+              <label className="field phrase">
                 <span>Sua frase</span>
                 <textarea
                   value={message}
                   maxLength={320}
                   rows={2}
                   placeholder={CARD_THEMES[theme].example}
+                  aria-describedby="phrase-help"
                   onChange={(event) => {
                     markStarted();
                     setMessage(event.target.value);
                   }}
                 />
-                {message.length > 240 ? <small>{message.length}/320</small> : null}
+                <small id="phrase-help">
+                  {message.length > 240
+                    ? `${message.length}/320`
+                    : message.trim() || phraseLost
+                      ? null
+                      : "Se não escrever nada, vai esta."}
+                </small>
               </label>
 
               <fieldset className="themes">
                 <legend>Tema</legend>
                 {THEMES.map(([id, look]) => (
-                  <label key={id} className="theme-chip" style={{ background: look.page }}>
+                  <label key={id} className="theme-card">
                     <input
                       className="theme-radio"
                       type="radio"
@@ -1488,6 +1622,10 @@ export default function App() {
                       value={id}
                       checked={theme === id}
                       onChange={() => setTheme(id)}
+                    />
+                    <MiniCard
+                      manifest={themedManifest(id, { message: look.example })}
+                      photoUrl={photoPreview || samplePhoto(id, "-160")}
                     />
                     {look.label}
                   </label>
@@ -1536,10 +1674,23 @@ export default function App() {
               <button className="primary-button wide" type="submit" disabled={busy !== null}>
                 {busy === "create" ? "Criando o cartão…" : CAIXINHA ? "Criar minha caixinha" : "Criar meu cartão"}
               </button>
+              </div>
               <p className="screen-note">
                 {CAIXINHA ? "A foto e o Pix ficam públicos" : "A foto fica pública"} para quem tiver o link. Antes,
                 uma IA confere a foto e o texto.
               </p>
+              {CAIXINHA ? null : agentPrompt === "blocked" ? (
+                <label className="field">
+                  <span>Copie e cole no seu agente</span>
+                  <textarea readOnly autoFocus rows={5} value={AGENT_PROMPT} onFocus={(event) => event.target.select()} />
+                </label>
+              ) : (
+                <button className="text-link agent-link" type="button" onClick={copyAgentPrompt}>
+                  <span aria-live="polite">
+                    {agentPrompt === "copied" ? "Copiado. Cole no seu agente." : "Fazer com Claude ou Codex"}
+                  </span>
+                </button>
+              )}
             </div>
           </form>
         )}
@@ -1577,6 +1728,11 @@ export default function App() {
     </>
   );
 }
+
+const swatch = (accent: CardManifest["accent"]) => {
+  const { "--deep": deep, "--hot": hot } = azulejoVars({ accent, customColor: "" });
+  return { background: `linear-gradient(135deg, ${hot} 50%, ${deep} 50%)` };
+};
 
 interface ApiPayload {
   error?: string;
@@ -1623,6 +1779,12 @@ async function createSocialPreview(photo: Blob, { manifest, paid }: CreatedCard)
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Canvas unavailable");
 
+  if (manifest.template === "azulejo") {
+    await drawAzulejoPreview(context, bitmap, manifest, paid);
+    bitmap.close();
+    return socialJpeg(canvas);
+  }
+
   const [startColor, endColor] =
     manifest.accent === "custom"
       ? [manifest.customColor, darkenHex(manifest.customColor, 0.48)]
@@ -1666,6 +1828,10 @@ async function createSocialPreview(photo: Blob, { manifest, paid }: CreatedCard)
   context.fillText(manifest.signature || (paid ? "" : "holocard ✦"), 625, 510, 430);
 
   bitmap.close();
+  return socialJpeg(canvas);
+}
+
+async function socialJpeg(canvas: HTMLCanvasElement): Promise<Blob> {
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
   if (!blob) throw new Error("Could not render social image");
   return blob;

@@ -1,4 +1,5 @@
 import { extname, resolve } from "node:path";
+import { FONT_PATH } from "../src/core/azulejo";
 import { parseManifest, renderCardDocument } from "../src/core/card";
 
 function argument(name: string): string | undefined {
@@ -34,7 +35,10 @@ const mime =
       : "image/jpeg";
 const base64 = Buffer.from(await imageFile.arrayBuffer()).toString("base64");
 const photoUrl = `data:${mime};base64,${base64}`;
-const html = renderCardDocument(manifest, { photoUrl });
+// The file has no site around it, so the font goes inside.
+const font = await Bun.file(new URL(`../public${FONT_PATH}`, import.meta.url)).arrayBuffer();
+const fontUrl = `data:font/woff2;base64,${Buffer.from(font).toString("base64")}`;
+const html = renderCardDocument(manifest, { photoUrl, fontUrl });
 
 await Bun.write(resolve(outputPath), html);
 console.log(`Created ${resolve(outputPath)}`);

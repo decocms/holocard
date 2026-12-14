@@ -48,7 +48,9 @@ app.get("/api/health", (context) =>
 );
 
 app.post("/api/cards", async (context) => {
-  const form = await context.req.formData();
+  const form = await context.req.formData().catch(() => {
+    throw new HttpError(400, "Envie o cartão como multipart/form-data, com a foto em JPG.");
+  });
   const photo = form.get("photo");
   const signature = form.get("signature");
   const password = form.get("password");
@@ -472,7 +474,8 @@ function modelRequest(form: FormData): { prompt: string } {
 
 /** Where in the product an event started. Anything else is dropped. */
 function eventSource(value: unknown): string | undefined {
-  return ["home", "natal", "caixinha", "cartao", "editor"].find((source) => source === value);
+  // "agente": a link an agent filled in. "api": an agent that published by itself (llms.txt).
+  return ["home", "natal", "caixinha", "cartao", "editor", "agente", "api"].find((source) => source === value);
 }
 
 function plainHtml(html: string, status = 200): Response {
@@ -482,7 +485,7 @@ function plainHtml(html: string, status = 200): Response {
       "content-type": "text/html; charset=UTF-8",
       "cache-control": "no-store",
       "content-security-policy":
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+        "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
       "x-content-type-options": "nosniff",
       "x-robots-tag": "noindex",
     },
@@ -495,6 +498,7 @@ function cardContentSecurityPolicy(): string {
     "img-src 'self' data:",
     "manifest-src 'self'",
     "style-src 'unsafe-inline'",
+    "font-src 'self'",
     "script-src 'unsafe-inline'",
     "connect-src 'self'",
     "base-uri 'none'",

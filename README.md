@@ -4,7 +4,7 @@ Turn one photo and one rough message into a personal, interactive holographic ca
 
 Holocard has two deliberately separate layers:
 
-- **Open core:** a deterministic card schema, three templates, a standalone HTML renderer, a CLI, examples, and an agent skill.
+- **Open core:** a deterministic card schema, four templates, a standalone HTML renderer, a CLI, examples, and an agent skill.
 - **Managed app:** a Portuguese-first creator with a live preview, two optional Workers AI revisions, R2 hosting, D1 metadata, share previews, deletion controls, and a bearer-protected MCP endpoint.
 
 The model never writes HTML. It returns a small validated manifest; the fixed renderer escapes every text field and produces the page.
@@ -15,7 +15,7 @@ The model never writes HTML. It returns a small validated manifest; the fixed re
 - Six themes, defined once in `src/core/themes.ts` for the site and the Worker.
 - Optional signature and title, and an optional recovery password after the card exists.
 - Browser-side photo optimization before upload.
-- `aurora`, `confetti`, and `keepsake` templates.
+- `azulejo`, `aurora`, `confetti`, and `keepsake` templates.
 - A URL derived from the card title plus random characters, so it cannot be guessed.
 - A Christmas page at `/natal`, with its own link preview.
 - A free year-end tip page at `/caixinha`: the card carries the person's own Pix (see [Caixinha](#caixinha)).
@@ -56,6 +56,10 @@ Cards made on the site use the person's own words, with no text model. Revisions
 Everything that becomes public (photo, text, custom address, social preview) first passes `MODERATION_MODEL`. Only an explicit approval publishes; an error asks the person to try again.
 
 Daily limits live in `wrangler.jsonc`: `DAILY_CREATE_LIMIT` per visitor, `DAILY_AI_LIMIT` and `DAILY_MODERATION_LIMIT` for the whole site. A card with its social preview uses two moderation checks. Edits and previews stop at 80% of the moderation budget, so the rest is kept for new cards. A creation that fails on our side is not charged to the visitor, up to twice the limit in attempts. Setting a site-wide limit to `"0"` turns that model off.
+
+## For agents
+
+[`public/llms.txt`](public/llms.txt) tells an agent how to make a card for its human. The button “Fazer com Claude ou Codex” copies a prompt that points to it. The default path is a link with the words in the URL fragment (`/#tema=natal&titulo=…&frase=…&assina=…`, read by `src/core/prefill.ts`), which is not sent to the server; the person still adds the photo, confirms and publishes. `tests/llms.test.ts` compares the file with the themes and limits in the code and runs its examples.
 
 ## Run locally
 

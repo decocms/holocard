@@ -1,8 +1,11 @@
 import { z } from "zod";
 import { brText, storedPixKey } from "./brcode";
 
-export const CARD_TEMPLATES = ["aurora", "confetti", "keepsake"] as const;
-export const CARD_ACCENTS = ["rose", "aqua", "sun", "violet", "mint", "natal", "custom"] as const;
+/** What the text model may choose from. The site makes every new card with azulejo. */
+const MODEL_TEMPLATES = ["aurora", "confetti", "keepsake"] as const;
+const MODEL_ACCENTS = ["rose", "aqua", "sun", "violet", "mint", "natal", "custom"] as const;
+export const CARD_TEMPLATES = [...MODEL_TEMPLATES, "azulejo"] as const;
+export const CARD_ACCENTS = [...MODEL_ACCENTS, "caixinha"] as const;
 export const CARD_FRAMES = ["silver", "gold", "prism", "ink", "copper", "pearl"] as const;
 export const CARD_PATTERNS = ["none", "rays", "grid", "sparkles", "waves", "stars"] as const;
 /** Paid extras. They only show on a card whose Pix was confirmed. */
@@ -44,8 +47,8 @@ export const cardManifestJsonSchema = {
   properties: {
     version: { type: "number", enum: [1] },
     locale: { type: "string", pattern: "^[a-z]{2,3}(?:-[A-Z]{2})?$" },
-    template: { type: "string", enum: [...CARD_TEMPLATES] },
-    accent: { type: "string", enum: [...CARD_ACCENTS] },
+    template: { type: "string", enum: [...MODEL_TEMPLATES] },
+    accent: { type: "string", enum: [...MODEL_ACCENTS] },
     customColor: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
     frame: { type: "string", enum: [...CARD_FRAMES] },
     pattern: { type: "string", enum: [...CARD_PATTERNS] },
@@ -100,6 +103,7 @@ export const INVALID_KEY = "Seu acesso a este cartão venceu. Abra de novo com o
 /** The only events a browser may record through POST /e. The rest is server-side. */
 export const CLIENT_EVENTS = [
   "creator_start",
+  "agent_prompt_copy",
   "share_whatsapp",
   "card_open",
   "card_cta_click",

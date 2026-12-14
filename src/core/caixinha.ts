@@ -1,8 +1,9 @@
 // The /caixinha page: a card that asks for the year-end tip, with the person's own Pix.
+import { azulejoColors } from "./azulejo";
 import type { CardManifest } from "./types";
 
 /** Site background of the page. Also written in caixinha.html, for the first paint. */
-export const CAIXINHA_PAGE = "#7d3a00";
+export const CAIXINHA_PAGE = azulejoColors({ accent: "caixinha", customColor: "" }).deep;
 
 const ASK = "Se quiser deixar uma caixinha, agradeço de coração. Se não der, tudo bem. Boas festas!";
 
@@ -31,8 +32,8 @@ export function caixinhaManifest(words: {
   return {
     version: 1,
     locale: "pt-BR",
-    template: "aurora",
-    accent: "sun",
+    template: "azulejo",
+    accent: "caixinha",
     customColor: "#e72e83",
     frame: "gold",
     pattern: "sparkles",
@@ -42,7 +43,7 @@ export function caixinhaManifest(words: {
     signature: "",
     photoHeight: 56,
     photoPositionX: 50,
-    photoPositionY: 50,
+    photoPositionY: 25,
     ...(words.pix && { pix: words.pix }),
   };
 }

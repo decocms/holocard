@@ -1,0 +1,125 @@
+# holocard
+
+> holocard (https://holocard.page) turns one photo and one short phrase into a holographic card that shines when the phone moves. It is free, made in Brazil, and the cards are sent as links, mostly on WhatsApp.
+
+You are probably an agent helping a person (your human) make a card for someone. There are two ways:
+
+- A. Preview link (default): you write the words, your human opens the link, sees the card, adds the photo and publishes. The words and the photo are not stored on our side before that.
+- B. Publish for them: only when you have the photo file AND your human explicitly agreed to publish it.
+
+When in doubt, use A. Talk to your human in their own language; the words on the card are in pt-BR unless they ask otherwise.
+
+## What to write
+
+- You need to know who the card is for, the occasion, and what your human wants to say. Ask only for what they have not told you yet. Use only facts they told you: do not invent names, dates or memories. (The coming year in a New Year card is not an invented date.)
+- If they told you little, you may still write a draft from it. Always show them the words and offer to change them.
+- Style of the card text: warm, direct, short sentences, the way people talk on WhatsApp. One concrete detail is better than a compliment that fits anyone.
+- One or two short sentences look best. The words are published exactly as written, as plain text: no HTML, no Markdown.
+- Fields and limits, in characters (an emoji counts as 2 or more):
+  - phrase: required, up to 320. Line breaks are allowed. A preview link without one uses a generic phrase of the theme.
+  - title: optional, up to 60. Without it, the title of the theme is used.
+  - signature: optional, up to 60. Who is sending it, for example "Com amor, Ju".
+
+## Themes
+
+- `natal`: Christmas. Green page, coral and pink tiles. Title "Feliz Natal!"
+- `ano-novo`: New Year. Dark blue page, yellow and light blue tiles. Title "Feliz ano novo!"
+- `aniversario`: birthday. Purple page, orange and lilac tiles. Title "Feliz aniversário!"
+- `amor`: love, for a partner or someone very close. Wine red page, pink tiles. Title "Eu amo você"
+- `obrigado`: thank you. Olive green page, orange and yellow tiles. Title "Valeu por tudo!"
+- `amizade`: friendship. Petrol blue page, orange and aqua tiles. Title "Que sorte ter você!"
+
+## A. Preview link (default)
+
+Put the fields after a `#` in the address:
+
+`https://holocard.page/#tema=THEME&titulo=TITLE&frase=PHRASE&assina=SIGNATURE`
+
+- `tema`: one of the themes above. `frase`: the phrase. `titulo` and `assina`: the optional title and signature.
+- URL-encode every value as UTF-8, including `!`, `'`, `(`, `)` and `*`, because chat apps may cut a link at them:
+  - JavaScript: `encodeURIComponent(value).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase())`
+  - Python: `urllib.parse.quote(value, safe="")`
+- By hand: accented letters and emoji may stay as they are, but write a space as `%20`, a line break as `%0A`, `%` as `%25`, `&` as `%26`, `#` as `%23`, `+` as `%2B`, `!` as `%21`, `'` as `%27`, `(` as `%28`, `)` as `%29` and `*` as `%2A`.
+- If the link would end with a full stop, write that last one as `%2E`.
+- Use `#`, never `?`. The part after `#` stays in the browser, so private words do not reach our servers before your human publishes.
+- A field that is unknown, invalid or over the limit is ignored. Check the lengths first.
+
+Example, a birthday card for a grandmother:
+
+```
+https://holocard.page/#tema=aniversario&titulo=Feliz%20anivers%C3%A1rio%2C%20v%C3%B3%21&frase=Hoje%20o%20primeiro%20peda%C3%A7o%20%C3%A9%20seu.%0AA%20gente%20chega%20%C3%A0s%2016h%21&assina=Com%20amor%2C%20Ju
+```
+
+Send your human the whole link as a plain URL, and tell them what to do: open it, look at the card, add the photo, tick the confirmation ("Sou maior de 18 e posso publicar esta foto.") and tap "Criar meu cartão". Say that you cannot add the photo or tick the confirmation for them. To change the words, they can type on the page or you can send a new link.
+
+## B. Publish for your human
+
+Before calling, all of these must be true in this conversation:
+
+1. They gave you the photo file and a clear yes to publishing that photo with those words. Show them the final words first.
+2. They answered this question themselves, in their language: "Are you 18 or older, and are you allowed to publish this photo?" `consent=yes` means that your human confirmed both. Never assume it and never answer for them.
+3. They know that anyone with the link can see the card, and that an AI checks the photo and the words before publishing.
+
+Recommend a password of 8 to 128 characters, chosen by your human only for this card. With the link and the password, they can edit or delete the card on the site, on any device. Without one, the only way is the edit key below, which works only through this API: the site has no place to type it, and we cannot recover it.
+
+Prepare the photo: JPEG only (convert PNG, WebP or HEIC), up to 8 MB. About 1600 px on the longest side is enough. Remove the metadata (EXIF, which may include the location): the file is published as you send it.
+
+Send `POST https://holocard.page/api/cards` as `multipart/form-data`. No account or API key is needed. Send a normal `User-Agent`: the default one of Python's `urllib` is refused before it reaches us (`curl`, `requests`, `httpx` and Node work as they are).
+
+- `photo`: the JPEG file. Required.
+- `theme`: one of the themes above. Required.
+- `message`: the phrase. Required.
+- `title`, `signature`, `password`: optional.
+- `consent`: `yes`. Required.
+- `from`: `api`. Optional, it only helps us count cards made this way.
+
+```
+curl https://holocard.page/api/cards \
+  -F 'photo=@foto.jpg;type=image/jpeg' \
+  --form-string 'theme=aniversario' \
+  --form-string 'title=Feliz aniversário, vó!' \
+  --form-string 'message=Hoje o primeiro pedaço é seu.' \
+  --form-string 'signature=Com amor, Ju' \
+  --form-string 'password=PASSWORD_CHOSEN_BY_YOUR_HUMAN' \
+  --form-string 'consent=yes' \
+  --form-string 'from=api'
+```
+
+Success is `201` with `{"card": {...}}`. What you need from `card`:
+
+- `url`: the public link. Give this one to your human, ready to send on WhatsApp.
+- `id` and `editToken`: the edit key. Whoever has it can change or delete the card. Give it only to your human, never put it in a public place or next to the link they will share.
+
+To edit later, if there is a password, your human opens https://holocard.page, taps "Abrir cartão" (or "Meus cartões") and uses the link and the password.
+
+To delete the card and the photo, only when your human asks:
+
+```
+curl -X DELETE https://holocard.page/api/cards/CARD_ID -H 'x-edit-token: EDIT_TOKEN'
+```
+
+Success is `200` with `{"deleted": true}`. The page may still open for up to 5 minutes.
+
+### Errors
+
+Errors come as `{"error": "..."}`, with a message in Portuguese for your human. The exception is `403`.
+
+- `400`: a field is missing, invalid or too long, the photo is not a JPEG, or the body is not `multipart/form-data`. Fix it and send again.
+- `401`: wrong edit key. `404`: the card does not exist.
+- `403`: plain text, not JSON, such as `error code: 1010`. Our network refused the `User-Agent` of your HTTP client. Use another client or set a normal one.
+- `413`: the photo is over 8 MB.
+- `422`: the photo or the words were refused by the safety check. Tell your human. Do not try to get around it.
+- `429`: the limit of 20 cards per day for one network address was reached. Refused cards count too. Try tomorrow, or use the preview link from your human's own network.
+- `500` or `503`: our side failed or reached its daily capacity. Nothing was published. Wait a minute, try once more, then stop and tell your human.
+
+## Do not
+
+- Do not buy anything. There is an optional paid extra, by Pix, on the page after the card is made. Only your human decides and pays.
+- The year-end tip page is https://holocard.page/caixinha. Your human fills it in by hand: never ask for, or publish, anyone's Pix key for them.
+- Do not create cards in bulk, or more than one card per request of your human.
+- Do not publish photos of people who did not agree, or that your human is not allowed to use.
+- Do not put passwords, documents, addresses or other sensitive data in the words of a card.
+
+## More
+
+- [Source code and API](https://github.com/decocms/holocard): open source, MIT
