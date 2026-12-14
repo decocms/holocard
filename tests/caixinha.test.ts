@@ -225,7 +225,8 @@ describe("making a caixinha", () => {
   });
 
   test("every ready message fits the card, and the page has its color from the first paint", async () => {
-    for (const { label, message } of Object.values(CAIXINHA_JOBS)) {
+    for (const [job, { label, message }] of Object.entries(CAIXINHA_JOBS)) {
+      expect(await Bun.file(new URL(`../public/exemplos/caixinha-${job}.webp`, import.meta.url)).exists()).toBe(true);
       const manifest = caixinhaManifest({ name: "Cida", job: label, message, pix: { key: KEY, name: "Cida" } });
       expect(CardManifestSchema.parse(manifest)).toEqual(manifest);
     }

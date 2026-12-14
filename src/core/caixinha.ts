@@ -9,10 +9,10 @@ const ASK = "Se quiser deixar uma caixinha, agradeço de coração. Se não der,
 
 /** The message follows the job until the person writes their own. */
 export const CAIXINHA_JOBS = {
+  correio: { label: "Correio", message: `Foi um ano levando cartas e pacotes até a sua porta. ${ASK}` },
   portaria: { label: "Portaria", message: `Mais um ano de bom dia e boa noite na portaria. ${ASK}` },
   limpeza: { label: "Limpeza", message: `Foi um ano cuidando da limpeza com capricho. ${ASK}` },
   coleta: { label: "Coleta de lixo", message: `Passei na sua rua o ano inteiro, com sol ou com chuva. ${ASK}` },
-  correio: { label: "Correio", message: `Foi um ano levando cartas e pacotes até a sua porta. ${ASK}` },
   entregas: { label: "Entregas", message: `Foi um ano de entregas, sempre até o seu portão. ${ASK}` },
   outro: { label: "Outro", message: `Foi bom trabalhar para vocês este ano. ${ASK}` },
 } as const;

@@ -13,7 +13,7 @@ import {
 } from "@/core/types";
 import { formatPixKey, PIX_KEY_LABELS, storedPixKey } from "@/core/brcode";
 import { askedRows, azulejoPatterns, azulejoVars, photoRows } from "@/core/azulejo";
-import { caixinhaShareText } from "@/core/caixinha";
+import { type CaixinhaJob, caixinhaShareText } from "@/core/caixinha";
 import { whatsappUrl } from "@/core/card";
 import { type Prefill, readPrefill } from "@/core/prefill";
 import { CARD_THEMES, type CardTheme, phraseOf, themedManifest } from "@/core/themes";
@@ -31,7 +31,7 @@ import { HoloCard, MiniCard } from "./HoloCard";
 import { type CreatedCard, isPaying, keepPixVisit, pixVisit, savedCards, storeCards } from "./saved";
 
 /** public/exemplos: shown until there is a photo, never published. */
-const samplePhoto = (name: CardTheme | "caixinha", size = "") => `/exemplos/${name}${size}.webp`;
+const samplePhoto = (name: CardTheme | `caixinha-${CaixinhaJob}`, size = "") => `/exemplos/${name}${size}.webp`;
 
 const THEMES = Object.entries(CARD_THEMES) as Array<[CardTheme, (typeof CARD_THEMES)[CardTheme]]>;
 
@@ -1544,7 +1544,7 @@ export default function App() {
             <div className="screen-card">
               <HoloCard
                 manifest={preview}
-                photoUrl={photoPreview || samplePhoto(CAIXINHA ? "caixinha" : theme)}
+                photoUrl={photoPreview || samplePhoto(CAIXINHA ? `caixinha-${caixinha.job}` : theme)}
                 photoInputId={photo ? undefined : "photo"}
               />
               {photo ? null : <p className="photo-hint">Imagem de exemplo. Ponha a sua foto.</p>}
