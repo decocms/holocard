@@ -30,7 +30,7 @@ test(`webhook lands ${name}, code ${expired ? "expired" : "valid"}`, async () =>
     if (done || !sql.includes(at)) return s;
     done = true;
     const hook = async () => receivePixWebhook(env, new Request("https://holocard.test/api/pix/webhook", { method: "POST", body: raw, headers: { "x-webhook-secret": "s", "x-webhook-signature": await signPixWebhook(raw) } }), "https://holocard.test");
-    return { bind: (...a: unknown[]) => { const b = s.bind(...a); return { run: async () => (await hook(), b.run()), first: async () => (await hook(), b.first()) }; } };
+    return { bind: (...a: unknown[]) => { const b = s.bind(...a); return { run: async () => (await hook(), b.run()), first: async () => (await hook(), b.first()), all: async () => (await hook(), b.all()) }; } };
   };
   const answer = await startPix(env, req(), { id: card.id, editToken: card.editToken });
   expect(creates).toBe(1);

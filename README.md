@@ -171,7 +171,8 @@ Available tools:
 - `delete_card`
 - `list_orders` — up to 50 Pix orders, paid first; `card_id` narrows it to one card.
 - `check_order` — asks AbacatePay about an order whose webhook never arrived.
-- `refund_order` — returns a paid Pix in full (`confirm: true`) and puts the card back on the free version.
+- `resume_image_sales` — sells AI pictures again after you fixed the OpenRouter key, its limit, the balance or the model.
+- `refund_order` — returns a paid Pix in full (`confirm: true`) and puts the card back on the free version. For a pack of AI pictures, it takes the unused credits back.
 
 ### Handling a report
 
@@ -205,6 +206,34 @@ Pix is off, with no payment UI and no legal pages, until the three seller vars a
 4. `wrangler secret put ABACATEPAY_WEBHOOK_SECRET`, then `wrangler secret put ABACATEPAY_API_KEY`. The key needs `TRANSPARENT:CREATE`, `TRANSPARENT:READ` and `REFUND:CREATE`.
 
 Only AbacatePay unlocks a card: a signed webhook or, if none arrived, their own answer when the server asks (before a replacement charge, or with `check_order`). Either way it must match the stored charge id, the order, the card, the amount, and `metadata.app = "holocard"`, so other products can share the account: their events get a 2xx and change nothing. Orders outlive deleted cards. A payment for a deleted card, or a second payment for the same card, posts to the `pagamentos` room so the owner can refund it.
+
+## AI pictures
+
+For someone without a photo: 1 picture for R$ 2, 7 for R$ 10 or 15 for R$ 20 by Pix, drawn from a request in Portuguese and used as the photo of a card, on the home page and on `/caixinha`. The packs are `IMAGE_PACKS` in `src/core/types.ts`; the code is in `src/worker/images.ts` and `src/client/Images.tsx`.
+
+`AI_IMAGES` has three values. `"off"`: no UI, no API and no mention in the legal pages. `"on"`: everything. `"no-sales"`: no pack is sold, but paid credits, pictures and the legal texts stay. Both of the last two need Pix on and `OPENROUTER_API_KEY`. To turn it on:
+
+1. Read the texts for it in `src/worker/legal.ts`. They name OpenRouter and Google: change them if `IMAGE_MODEL` changes company.
+2. Apply migration 0008: `bun run db:remote`. Always before deploying the code.
+3. Deploy. The first deploy creates the `holocard-images` workflow.
+4. `wrangler secret put OPENROUTER_API_KEY`, with a spending limit on the key itself.
+5. Set `AI_IMAGES` to `"on"` in `wrangler.jsonc` and deploy again.
+
+To stop after a sale, use `"no-sales"`, not `"off"`: `"off"` also hides credits that people paid for.
+
+To go back to a version from before this feature, once packs were sold:
+
+1. Deploy `"no-sales"` first and wait a day, so the open codes expire and late webhooks arrive.
+2. Roll back the Worker. Leave migration 0008 in place: the older code ignores it.
+3. Meanwhile, buyers have no access to their credits. They are safe in the database and return with the feature.
+4. The older code still records the payment of a pack, but posts in `pagamentos` that the card was deleted and needs a refund. Before any refund, look at the order: R$ 2, 10 or 20 is a pack, not a deleted card. Refund it, or keep it if the feature is coming back.
+
+- **Wallet.** There are no accounts. The browser makes a random key and sends it in `x-wallet-key`, a name that Cloudflare redacts in logs, and the server keeps its SHA-256 in `orders.card_id`. The private link `/#imagens=<key>` opens the same credits elsewhere; the site asks for confirmation before accepting one.
+- **Credits.** No balance is stored: it is the credits of the paid orders minus their pictures that did not fail. So a repeated webhook adds nothing, a refund takes the unused credits of that pack only, and a failure gives the credit back by itself. A picture that was drawn and then refused does so up to three times in each pack. One conditional `INSERT` takes a credit, one picture at a time per wallet.
+- **The job.** A Workflow draws, because a request only lives about 30 seconds after the phone leaves. It claims the row before the paid call, so a second run never pays twice. A job that died is given up after 6 minutes, and the credit returns.
+- **Checks.** `MODERATION_MODEL` reads the request before the paid call and the picture after it, with extra rules for real people, known characters and brands. Without an explicit approval there is no picture and no charge.
+- **Limits.** `DAILY_IMAGE_LIMIT` caps the paid calls a day for the whole site. At the cap, or while the provider or the safety check is out, no pack is sold. If OpenRouter refuses the key, its spending limit, the balance or the model, the sales stop and the `pagamentos` room gets one message. They come back when someone with credits gets a picture, or when you fix it and call `resume_image_sales`. There are also limits per wallet, per network and for refused requests.
+- **Files.** A picture is private to its wallet and erased with its request by its owner, or after 30 days by the daily cron. Using it on a card makes a copy that belongs to the card.
 
 ## Caixinha
 

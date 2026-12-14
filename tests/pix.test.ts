@@ -171,6 +171,7 @@ describe("charge", () => {
     for (const answer of [
       () => Promise.reject(new DOMException("slow", "TimeoutError")),
       () => Response.json({ success: false, error: "denied", data: null }, { status: 401 }),
+      () => Response.json({ success: false, error: "Pix QR Code not found", data: null }, { status: 400 }),
       () => Response.json({ data: [{ ...paid, amount: 100 }] }),
       () => Response.json({ data: [{ ...paid, devMode: true }] }),
       () => Response.json({ data: [{ ...paid, metadata: { ...paid.metadata, cardId: "outro" } }] }),
@@ -197,6 +198,13 @@ describe("charge", () => {
     listed[0].status = "PAID";
     expect(await check()).toEqual({ id: order.id, before: "pending", status: "paid" });
     expect(await app.page()).not.toContain(SEAL);
+    const missing = async () => (await app.mcp("check_order", { id: order.id })).error.message;
+    const listing = provider;
+    listed = [];
+    expect(await missing()).toContain("did not find");
+    provider = () => Response.json({ data: null, success: false, error: "Pix QR Code not found" }, { status: 400 });
+    expect(await missing()).toContain("not found");
+    provider = listing;
 
     for (let index = 0; index < 60; index++) {
       app.db.run(
