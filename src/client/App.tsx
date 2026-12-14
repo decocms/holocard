@@ -421,8 +421,9 @@ export default function App() {
   }
 
   async function choosePhoto(file: File | undefined, fromAi = false) {
+    // Not while the card is being published: the end of this would turn the button on again.
+    if (!file || busy !== null) return;
     setError("");
-    if (!file) return;
     markStarted();
     // While it opens, the button must not publish the animal in its place.
     setBusy("photo");
