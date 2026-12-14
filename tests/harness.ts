@@ -10,6 +10,15 @@ mock.module("../src/worker/mcp-resources", () => ({
   readResource: () => null,
 }));
 
+mock.module("cloudflare:workers", () => ({
+  WorkflowEntrypoint: class {
+    constructor(
+      _context: unknown,
+      public env: Env,
+    ) {}
+  },
+}));
+
 type AiCall = { model: string; input: { messages: Array<{ role: string; content: unknown }> } };
 
 export const MANIFEST = {
@@ -45,6 +54,7 @@ export function createEnv({ write = writeCard, moderate = approve as (call: AiCa
     run: async () => ({ meta: { changes: db.query(sql).run(...(args as never[])).changes } }),
   });
   const objects = new Map<string, unknown>();
+  const metadata = new Map<string, unknown>();
   const aiCalls: AiCall[] = [];
   const env = {
     PUBLIC_ORIGIN: "https://holocard.test",
@@ -64,10 +74,13 @@ export function createEnv({ write = writeCard, moderate = approve as (call: AiCa
       },
     },
     CARDS: {
-      put: async (key: string, value: unknown) => void objects.set(key, value),
+      put: async (key: string, value: unknown, options?: { httpMetadata?: unknown }) => {
+        objects.set(key, value);
+        metadata.set(key, options?.httpMetadata);
+      },
       get: async (key: string) =>
         objects.has(key)
-          ? { body: objects.get(key), httpEtag: '"etag"', writeHttpMetadata: () => undefined }
+          ? { body: objects.get(key), httpEtag: '"etag"', httpMetadata: metadata.get(key), writeHttpMetadata: () => undefined }
           : null,
       delete: async (keys: string | string[]) => {
         for (const key of [keys].flat()) objects.delete(key);

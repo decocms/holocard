@@ -8,6 +8,7 @@ import {
   CARD_PATTERNS,
   CARD_TEMPLATES,
   type ClientEvent,
+  type IMAGE_PACKS,
   INVALID_KEY,
   type PublicCard,
 } from "@/core/types";
@@ -28,6 +29,7 @@ import {
 } from "./Caixinha";
 import { drawAzulejoPreview } from "./azulejoPreview";
 import { HoloCard, MiniCard } from "./HoloCard";
+import { AiImages } from "./Images";
 import { type CreatedCard, isPaying, keepPixVisit, pixVisit, savedCards, storeCards } from "./saved";
 
 /** public/exemplos: shown until there is a photo. Only the animals of /caixinha can be published. */
@@ -170,6 +172,10 @@ export default function App() {
   const [announcement, setAnnouncement] = useState("");
   /** Formatted price, or empty while Pix is off. */
   const [price, setPrice] = useState("");
+  /** Paid AI pictures, or nothing while they are off. */
+  const [imagePacks, setImagePacks] = useState<typeof IMAGE_PACKS>();
+  const [imageSales, setImageSales] = useState(false);
+  const aiPhotoRef = useRef(false);
   const [charge, setCharge] = useState<PixCharge | null>(null);
   const [pixError, setPixError] = useState("");
   const [pixCopied, setPixCopied] = useState(false);
@@ -224,6 +230,8 @@ export default function App() {
       .then((pix) => {
         if (!pix.enabled || !pix.priceCents) return;
         setPrice((pix.priceCents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
+        setImagePacks(pix.imagePacks);
+        setImageSales(Boolean(pix.imageSales));
       })
       .catch(() => undefined);
   }, []);
@@ -411,7 +419,7 @@ export default function App() {
     sendEvent("creator_start", link ? "agente" : SOURCE);
   }
 
-  async function choosePhoto(file: File | undefined) {
+  async function choosePhoto(file: File | undefined, fromAi = false) {
     setError("");
     if (!file) return;
     markStarted();
@@ -422,6 +430,7 @@ export default function App() {
       if (photoPreview) URL.revokeObjectURL(photoPreview);
       if (CAIXINHA && !photo) setConsent(false); // it did not speak of a photo
       setPhoto(optimized);
+      aiPhotoRef.current = fromAi;
       setPhotoPreview(URL.createObjectURL(optimized));
       setAnnouncement("Foto pronta para o cartão.");
     } catch (cause) {
@@ -469,6 +478,7 @@ export default function App() {
       remember(created);
       showCard(created);
       setAnnouncement("Cartão publicado.");
+      if (photo && aiPhotoRef.current) sendEvent("image_used");
       setPhoto(null);
       URL.revokeObjectURL(photoPreview);
       setPhotoPreview("");
@@ -1614,6 +1624,14 @@ export default function App() {
                     : `${CAIXINHA ? "Se quiser. " : ""}JPG, PNG ou WebP, até\u00a08\u00a0MB`}
                 </small>
               </label>
+              {imagePacks ? (
+                <AiImages
+                  packs={imagePacks}
+                  selling={imageSales}
+                  onOffer={() => sendEvent("image_offer")}
+                  onUse={(file) => choosePhoto(file, true)}
+                />
+              ) : null}
 
               {CAIXINHA ? (
                 <CaixinhaFields
@@ -1776,6 +1794,8 @@ interface ApiPayload {
   deleted?: boolean;
   enabled?: boolean;
   priceCents?: number;
+  imagePacks?: typeof IMAGE_PACKS;
+  imageSales?: boolean;
   paid?: boolean;
   brCode?: string;
   qr?: string;

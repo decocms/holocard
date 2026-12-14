@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { brText, PIX_KEY_LABELS, readPixKey } from "@/core/brcode";
 import { caixinhaManifest, JOB_MAX } from "@/core/caixinha";
 import { type CardTheme, isCardTheme, themedManifest } from "@/core/themes";
-import { type CardManifest, CardManifestSchema, CLIENT_EVENTS, PRICE_CENTS } from "@/core/types";
+import { type CardManifest, CardManifestSchema, CLIENT_EVENTS, IMAGE_PACKS, PRICE_CENTS } from "@/core/types";
 import { requireMcpAuth } from "./auth";
 import {
   CARD_CACHE_CONTROL,
@@ -26,10 +26,11 @@ import {
   updateCardSlug,
   withCreateLimit,
 } from "./cards";
+import { buyImages, checkPayments, eraseImage, eraseOldImages, ImageJob, readImage, readWallet, startImage } from "./images";
 import { legalPage } from "./legal";
 import { clientAddress } from "./limits";
 import { handleMcp } from "./mcp";
-import { pixEnabled, receivePixWebhook, startPix } from "./pix";
+import { imagesEnabled, pixEnabled, receivePixWebhook, startPix } from "./pix";
 import { recordReport, reportPage } from "./report";
 import { requestCountry, requestDims, track, visitorHash } from "./track";
 
@@ -235,8 +236,47 @@ app.delete("/api/cards/:id", async (context) => {
 });
 
 app.get("/api/pix", (context) =>
-  noStoreJson(pixEnabled(context.env) ? { enabled: true, priceCents: PRICE_CENTS } : { enabled: false }),
+  noStoreJson({
+    ...(pixEnabled(context.env) ? { enabled: true, priceCents: PRICE_CENTS } : { enabled: false }),
+    ...(imagesEnabled(context.env) && {
+      imagePacks: IMAGE_PACKS,
+      imageSales: context.env.AI_IMAGES === ("on" as string),
+    }),
+  }),
 );
+
+// The wallet key travels in x-wallet-key. All of these answer 404 while the pictures are off.
+app.get("/api/images", async (context) => noStoreJson(await readWallet(context.env, context.req.raw)));
+
+app.post("/api/images", async (context) => {
+  const body = await context.req.json<{ id?: unknown; prompt?: unknown } | null>().catch(() => null);
+  return noStoreJson(await startImage(context.env, context.req.raw, body ?? {}));
+});
+
+app.post("/api/images/pix", async (context) => {
+  const body = await context.req.json<{ images?: unknown } | null>().catch(() => null);
+  return noStoreJson(await buyImages(context.env, context.req.raw, body?.images));
+});
+
+app.post("/api/images/check", async (context) =>
+  noStoreJson(await checkPayments(context.env, context.req.raw)),
+);
+
+app.delete("/api/images/:id", async (context) =>
+  noStoreJson(await eraseImage(context.env, context.req.raw, context.req.param("id"))),
+);
+
+app.get("/api/images/:id", async (context) => {
+  const file = await readImage(context.env, context.req.raw, context.req.param("id"));
+  return new Response(file.body, {
+    headers: {
+      "content-type": file.httpMetadata?.contentType ?? "image/jpeg",
+      "cache-control": "private, max-age=86400",
+      vary: "x-wallet-key",
+      "x-content-type-options": "nosniff",
+    },
+  });
+});
 
 app.post("/api/cards/:id/pix", async (context) => {
   const editToken = context.req.header("x-edit-token");
@@ -402,11 +442,14 @@ app.onError((error, context) => {
   return noStoreJson({ error: "Não foi possível concluir agora. Tente novamente." }, 500);
 });
 
+export { ImageJob };
+
 export default {
   fetch: app.fetch,
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
     const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
     await env.DB.prepare("DELETE FROM events WHERE ts < ?").bind(cutoff).run();
+    await eraseOldImages(env);
   },
 };
 

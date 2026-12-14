@@ -11,6 +11,17 @@ export const CARD_PATTERNS = ["none", "rays", "grid", "sparkles", "waves", "star
 /** Paid extras. They only show on a card whose Pix was confirmed. */
 export const CARD_FINISHES = ["snow", "frame"] as const;
 export const PRICE_CENTS = 990;
+/** Pictures made by AI, one credit each. */
+export const IMAGE_PACKS = [
+  { images: 1, cents: 200 },
+  { images: 7, cents: 1000 },
+  { images: 15, cents: 2000 },
+] as const;
+export const IMAGE_PROMPT_MAX = 300;
+/** A drawn picture that the safety check refuses gives the credit back this many times in each pack. */
+export const IMAGE_REFUSALS = 3;
+/** Pictures and requests are erased after this. Credits never expire. */
+export const IMAGE_DAYS = 30;
 
 export const CardManifestSchema = z.object({
   version: z.literal(1).default(1),
@@ -109,6 +120,8 @@ export const CLIENT_EVENTS = [
   "card_cta_click",
   "report_click",
   "pix_copy",
+  "image_offer",
+  "image_used",
 ] as const;
 
 export type ClientEvent = (typeof CLIENT_EVENTS)[number];

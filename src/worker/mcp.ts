@@ -12,6 +12,7 @@ import {
   updateCardPassword,
   updateCardSlug,
 } from "./cards";
+import { resumeSales } from "./images";
 import { IMPROVE_TOOLS } from "./improve";
 import { MCP_APP_MIME, readResource, RESOURCES } from "./mcp-resources";
 import { checkOrder, listOrders, refundOrder } from "./pix";
@@ -224,7 +225,7 @@ const tools: ToolDefinition[] = [
   {
     name: "list_orders",
     description:
-      "List up to 50 Pix orders, paid ones first, then newest. Dates in ms; card_exists 0 means the card was deleted.",
+      "List up to 50 Pix orders, paid ones first, then newest. Dates in ms. credits 0 is the extras of a card, where card_exists 0 means it was deleted. credits 1 or more is a pack of AI pictures: card_id is then a wallet hash, and images_used says how many were made.",
     inputSchema: objectSchema({ card_id: { type: "string", description: "Only the orders of this card." } }, []),
     execute: (env, _request, input) =>
       listOrders(env, input.card_id === undefined ? null : requiredString(input.card_id, "card_id", 64)),
@@ -232,7 +233,7 @@ const tools: ToolDefinition[] = [
   {
     name: "check_order",
     description:
-      "Ask AbacatePay about an order when someone paid and the card did not change. A confirmed payment unlocks the card, with the same checks as the webhook.",
+      "Ask AbacatePay about an order when someone paid and nothing changed. A confirmed payment unlocks the card or the pack of AI pictures, with the same checks as the webhook.",
     inputSchema: objectSchema({ id: { type: "string", description: "Order id from list_orders." } }, ["id"]),
     execute: (env, request, input) =>
       checkOrder(env, requiredString(input.id, "id", 64), resolveOrigin(request, env)),
@@ -240,7 +241,7 @@ const tools: ToolDefinition[] = [
   {
     name: "refund_order",
     description:
-      "Return the whole Pix of a paid order. Moves real money and cannot be undone; the card goes back to the free version. Only call it after the owner approved this exact order.",
+      "Return the whole Pix of a paid order. Moves real money and cannot be undone; a card goes back to the free version, and a pack of AI pictures loses its unused credits. For a pack, tell the owner its images_used from list_orders first. Only call it after the owner approved this exact order.",
     inputSchema: objectSchema(
       {
         id: { type: "string", description: "Order id from list_orders." },
@@ -250,6 +251,13 @@ const tools: ToolDefinition[] = [
     ),
     execute: (env, request, input) =>
       refundOrder(env, requiredString(input.id, "id", 64), input.confirm, resolveOrigin(request, env)),
+  },
+  {
+    name: "resume_image_sales",
+    description:
+      "Sell AI pictures again after the provider refused our key, its limit, our balance or the model. Only call it after the owner fixed that: if it still fails, the next picture stops the sales again.",
+    inputSchema: objectSchema({}, []),
+    execute: (env) => resumeSales(env),
   },
 ];
 

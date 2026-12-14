@@ -13,6 +13,26 @@ const LAST_KEY = "holocard:last-card";
 const CARDS_KEY = "holocard:cards";
 const PIX_KEY = "holocard:pix";
 
+/** The key to the AI pictures bought here. The server only knows its hash. */
+export interface ImageWallet {
+  key: string;
+  /** The person already copied the link that opens it elsewhere. */
+  linkKept?: boolean;
+}
+
+const WALLET_KEY = "holocard:images";
+
+export function savedWallet(): ImageWallet | null {
+  const wallet = read("localStorage", WALLET_KEY) as ImageWallet | null;
+  return /^[0-9a-f]{64}$/.test(wallet?.key ?? "") ? wallet : null;
+}
+
+export const storeWallet = (wallet: ImageWallet) => write("localStorage", WALLET_KEY, wallet);
+
+/** The window of the pictures was on screen when the phone dropped the tab. */
+export const imagesWereOpen = () => read("sessionStorage", WALLET_KEY) === true;
+export const keepImagesOpen = (open: boolean) => write("sessionStorage", WALLET_KEY, open || null);
+
 // What the browser refused to save, good until the page is closed.
 let unsaved: CreatedCard[] = [];
 
