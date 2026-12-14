@@ -300,7 +300,7 @@ export const AZULEJO_STYLES = String.raw`
 .azu-copy>*{flex:none}
 .azu-occasion{padding-bottom:9px;font-size:17px;font-weight:750;line-height:1.15;overflow-wrap:anywhere}
 .azu-title{font-size:calc(65px*var(--t,1));font-weight:880;letter-spacing:-.05em;line-height:.9;overflow-wrap:anywhere}
-.azu-title,.azu-title *,.azu-copy>*{transition:none!important}
+.azu-title,.azu-title *,.azu-copy,.azu-copy>*,.azu-photo,.azu-front,.azu-front>*{transition:none!important}
 .azu-line{display:block;width:max-content;white-space:nowrap}
 .azu-message{margin-top:auto;padding-top:13px;font-size:calc(21.75px*var(--m,1));overflow-wrap:anywhere;white-space:pre-wrap}
 .azu-signature{padding-top:6px;font-size:calc(21.75px*var(--m,1));font-weight:800;line-height:1.2;overflow-wrap:anywhere}
