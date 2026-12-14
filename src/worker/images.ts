@@ -33,8 +33,8 @@ const DOWN_MS = 30 * 60_000;
 /**
  * Why there is no picture. The credit is back, except after too many refused pictures in one pack.
  * text: the request was refused. image: the result was refused. check: the safety check is out.
- * cap: the day is full. down: the provider is out. account: the provider refuses our key or
- * our balance. failed: anything else.
+ * cap: the day is full. down: the provider is out. account: the provider refuses our key, its
+ * limit, our balance or the model. failed: anything else.
  */
 type Failure = "text" | "image" | "check" | "cap" | "down" | "account" | "failed";
 type Pause = "cap" | "down" | "closed";
@@ -345,7 +345,7 @@ async function failImage(env: Env, id: string, reason: Failure, cost = 0): Promi
   ).bind(
     crypto.randomUUID(),
     PAYMENTS_ROOM,
-    "A venda de imagens por IA parou: a OpenRouter recusou a chave ou o saldo acabou. Os créditos já pagos continuam guardados.\nConfira a chave e o saldo. Depois, use resume_image_sales para voltar a vender.",
+    "A venda de imagens por IA parou: a OpenRouter recusou a chave, o limite dela, o saldo ou o modelo. Os créditos já pagos continuam guardados.\nConfira os quatro. Depois, use resume_image_sales para voltar a vender.",
     Date.now(),
   );
   const fail = env.DB.prepare(
@@ -381,11 +381,30 @@ function imageTypeOf(image: ArrayBuffer): string | null {
   return /^RIFF[^]{4}WEBP$/.test(start) ? "image/webp" : null;
 }
 
+interface ProviderAnswer {
+  data?: Array<{ b64_json?: string }>;
+  usage?: { cost?: number };
+  error?: { code?: number; metadata?: Record<string, unknown> };
+}
+
+/** Whose problem it is: this request, our account, or a bad moment. See OpenRouter's "Errors and Debugging". */
+function whyRefused(code: number, retryAfter: string | null, { error }: ProviderAnswer): "text" | "account" | "down" {
+  const about = error?.metadata ?? {};
+  const flagged = ["reasons", "flagged_input", "patterns"].some((field) => field in about);
+  if (flagged || ["content_policy_violation", "refusal"].includes(String(about.error_type))) return "text";
+  if (code === 401 || code === 404) return "account";
+  // Too many pictures at once for a small balance, which passes by itself.
+  if (code === 402) return retryAfter || about.limit_source === "openrouter_in_flight_budget" ? "down" : "account";
+  // A spent limit says so. Any other 403 may be about one request, so it takes a few in a row.
+  return code === 403 && about.limit_source ? "account" : "down";
+}
+
 async function callModel(
   env: Env,
   prompt: string,
-): Promise<(Drawing & { cost: number }) | "down" | "account" | "failed"> {
+): Promise<(Drawing & { cost: number }) | "text" | "down" | "account"> {
   let response: Response;
+  let body: string;
   try {
     response = await fetch(API, {
       method: "POST",
@@ -399,19 +418,22 @@ async function callModel(
       }),
       signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
     });
+    body = await response.text();
   } catch (error) {
     console.error(JSON.stringify({ event: "image_provider_silent", error: String(error) }));
     return "down";
   }
-  if (!response.ok) {
-    console.error(JSON.stringify({ event: "image_provider_refused", status: response.status }));
-    if (response.status === 401 || response.status === 402) return "account"; // the next person would get the same
-    return response.status === 429 || response.status >= 500 ? "down" : "failed";
+  let answer: ProviderAnswer = {};
+  try {
+    answer = JSON.parse(body) ?? {};
+  } catch {} // an error page
+  // A failure after the model started comes inside a 200.
+  if (!response.ok || answer.error) {
+    const code = response.ok ? Number(answer.error?.code) : response.status;
+    const reason = whyRefused(code, response.headers.get("retry-after"), answer);
+    console.error(JSON.stringify({ event: "image_provider_refused", status: code, reason }));
+    return reason;
   }
-  const answer = (await response.json()) as {
-    data?: Array<{ b64_json?: string }>;
-    usage?: { cost?: number };
-  };
   const image = new Uint8Array(Buffer.from(answer.data?.[0]?.b64_json ?? "", "base64")).buffer;
   const imageType = imageTypeOf(image);
   if (!imageType) throw new Error("the provider did not send a picture");

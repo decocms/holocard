@@ -171,7 +171,7 @@ Available tools:
 - `delete_card`
 - `list_orders` — up to 50 Pix orders, paid first; `card_id` narrows it to one card.
 - `check_order` — asks AbacatePay about an order whose webhook never arrived.
-- `resume_image_sales` — sells AI pictures again after you fixed the OpenRouter key or balance.
+- `resume_image_sales` — sells AI pictures again after you fixed the OpenRouter key, its limit, the balance or the model.
 - `refund_order` — returns a paid Pix in full (`confirm: true`) and puts the card back on the free version. For a pack of AI pictures, it takes the unused credits back.
 
 ### Handling a report
@@ -232,7 +232,7 @@ To go back to a version from before this feature, once packs were sold:
 - **Credits.** No balance is stored: it is the credits of the paid orders minus their pictures that did not fail. So a repeated webhook adds nothing, a refund takes the unused credits of that pack only, and a failure gives the credit back by itself. A picture that was drawn and then refused does so up to three times in each pack. One conditional `INSERT` takes a credit, one picture at a time per wallet.
 - **The job.** A Workflow draws, because a request only lives about 30 seconds after the phone leaves. It claims the row before the paid call, so a second run never pays twice. A job that died is given up after 6 minutes, and the credit returns.
 - **Checks.** `MODERATION_MODEL` reads the request before the paid call and the picture after it, with extra rules for real people, known characters and brands. Without an explicit approval there is no picture and no charge.
-- **Limits.** `DAILY_IMAGE_LIMIT` caps the paid calls a day for the whole site. At the cap, or while the provider or the safety check is out, no pack is sold. If OpenRouter refuses the key or the balance, the sales stop and the `pagamentos` room gets one message. They come back when someone with credits gets a picture, or when you fix it and call `resume_image_sales`. There are also limits per wallet, per network and for refused requests.
+- **Limits.** `DAILY_IMAGE_LIMIT` caps the paid calls a day for the whole site. At the cap, or while the provider or the safety check is out, no pack is sold. If OpenRouter refuses the key, its spending limit, the balance or the model, the sales stop and the `pagamentos` room gets one message. They come back when someone with credits gets a picture, or when you fix it and call `resume_image_sales`. There are also limits per wallet, per network and for refused requests.
 - **Files.** A picture is private to its wallet and erased with its request by its owner, or after 30 days by the daily cron. Using it on a card makes a copy that belongs to the card.
 
 ## Caixinha

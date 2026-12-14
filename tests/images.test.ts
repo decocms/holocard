@@ -62,6 +62,10 @@ beforeEach(() => {
   }) as unknown as typeof fetch;
 });
 
+/** An error of OpenRouter. With a status of 200, it happened after the model started. */
+const refusal = (code: number, metadata: Json, status = code) => () =>
+  Response.json({ error: { code, message: "x", metadata } }, { status });
+
 const ON = {
   ABACATEPAY_API_KEY: "k",
   ABACATEPAY_WEBHOOK_SECRET: SECRET,
@@ -246,7 +250,9 @@ describe("buying", () => {
         `o${index}`,
         await sha256(key),
       ]);
-      statuses.push((await app.request("/api/images/check", {}, { "x-wallet-key": key })).status);
+      const response = await app.request("/api/images/check", {}, { "x-wallet-key": key });
+      statuses.push(response.status);
+      if (index === 30) expect(((await response.json()) as Json).error).toContain("mesma rede");
     }
     expect([statuses[29], statuses[30]]).toEqual([200, 429]);
   });
@@ -255,11 +261,21 @@ describe("buying", () => {
     const app = setup();
     await app.buy(1);
     app.db.run("UPDATE orders SET expires_at = 1");
-    provider = () => new Response("down", { status: 500 });
-    expect((await app.buy(1)).status).toBe(503);
-    provider = () => Response.json({ data: null, error: "Not found" }, { status: 404 });
-    expect((await app.buy(1)).status).toBe(200);
-    expect(charges).toHaveLength(2);
+    for (const unsure of [
+      () => new Response("down", { status: 500 }),
+      () => new Response("<h1>Not found</h1>", { status: 404 }),
+      () => Response.json({ message: "not found" }, { status: 404 }),
+      () => Response.json({ data: null, success: false, error: "Invalid id" }, { status: 400 }),
+    ]) {
+      provider = unsure;
+      expect((await app.buy(1)).status).toBe(503);
+    }
+    for (const status of [400, 404]) {
+      provider = () => Response.json({ data: null, success: false, error: "Pix QR Code not found" }, { status });
+      expect((await app.buy(1)).status).toBe(200);
+      app.db.run("UPDATE orders SET expires_at = 1");
+    }
+    expect(charges).toHaveLength(3);
   });
 
   test("the page keeps asking while a code that left the screen can be paid", async () => {
@@ -388,7 +404,15 @@ describe("drawing", () => {
       [() => new Response("no balance", { status: 402 }), "account"],
       [() => Promise.reject(new DOMException("slow", "TimeoutError")), "down"],
       [() => new Response("broken", { status: 502 }), "down"],
-      [() => new Response("refused", { status: 400 }), "failed"],
+      [() => new Response("refused", { status: 400 }), "down"],
+      [() => new Response("slow", { status: 408 }), "down"],
+      [() => new Response("no such model", { status: 404 }), "account"],
+      [() => new Response("in flight", { status: 402, headers: { "retry-after": "5" } }), "down"],
+      [refusal(402, { limit_source: "openrouter_in_flight_budget" }), "down"],
+      [refusal(402, { limit_source: "openrouter_credits" }), "account"],
+      [refusal(403, { limit_source: "openrouter_key_limit" }), "account"],
+      [refusal(403, { error_type: "permission_denied" }), "down"],
+      [refusal(403, { limit_source: "openrouter_key_limit" }, 200), "account"],
       [() => Response.json({ data: [] }), "failed"],
       [() => Response.json({ data: [{ b64_json: "R0lGODlh" }] }), "failed"], // a GIF
     ] as Array<[typeof model, string]>) {
@@ -587,6 +611,43 @@ describe("limits", () => {
     expect((await app.buy(1)).status).toBe(200);
     await app.make(); // it was not fixed
     expect([alerts(), (await app.state()).pause]).toEqual([3, "down"]);
+  });
+
+  test("a prompt that the provider flags stops nobody else, and the person hears why", async () => {
+    const app = setup();
+    await app.paid(1);
+    for (const answer of [
+      refusal(403, { reasons: ["violence"], flagged_input: "x", provider_name: "x" }),
+      refusal(403, { patterns: ["x"] }),
+      refusal(403, { error_type: "content_policy_violation" }),
+      refusal(403, { error_type: "refusal" }, 200),
+    ]) {
+      model = answer;
+      expect(await app.make()).toMatchObject({ status: "failed", error: "text" });
+      expect(await app.state()).toMatchObject({ pause: null, credits: 1 });
+    }
+    expect(app.db.query("SELECT * FROM messages").all()).toEqual([]);
+  });
+
+  test("a spent key limit stops the sales at once and tells the owner; bad moments take three", async () => {
+    for (const answer of [refusal(403, { limit_source: "openrouter_key_limit" }), () => new Response("gone", { status: 404 })]) {
+      const app = setup();
+      await app.paid(1);
+      model = answer;
+      await app.make();
+      expect((await app.state()).pause).toBe("down");
+      expect(app.db.query("SELECT * FROM messages WHERE room = 'pagamentos'").all()).toHaveLength(1);
+    }
+    for (const status of [400, 408, 500]) {
+      const app = setup();
+      await app.paid(1);
+      model = () => new Response("x", { status });
+      for (const pause of [null, null, "down"]) {
+        await app.make();
+        expect((await app.state()).pause).toBe(pause);
+      }
+      expect(app.db.query("SELECT * FROM messages").all()).toEqual([]);
+    }
   });
 
   test("failed tries never hide a finished picture", async () => {

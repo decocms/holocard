@@ -118,6 +118,9 @@ interface Sale {
   isPaid: () => Promise<boolean>;
 }
 
+/** AbacatePay answered that it has no such code. */
+class UnknownCode extends Error {}
+
 /** A wallet can have several codes out, and any of them may be the one that was paid. */
 const PACK_CHECKS = 10;
 
@@ -147,7 +150,8 @@ async function sell(env: Env, request: Request, sale: Sale): Promise<PixAnswer> 
 
   // If the webhook never arrived, the previous Pix may be paid: ask before charging again.
   const previous = await syncUnpaid(env, sale.owner, sale.credits ? PACK_CHECKS : 1, resolveOrigin(request, env));
-  if (previous.asked > 0 && (await sale.isPaid())) return { paid: true };
+  // Of several packs, one may be found while another could not be checked.
+  if ((sale.credits || previous.failed === 0) && previous.asked > 0 && (await sale.isPaid())) return { paid: true };
   if (previous.failed > 0) {
     throw new HttpError(503, "Não conseguimos conferir seu Pix anterior. Tente de novo em um minuto.");
   }
@@ -231,6 +235,7 @@ async function syncUnpaid(env: Env, owner: string, limit: number, origin: string
     try {
       await syncOrder(env, order, origin);
     } catch (error) {
+      if (order.credits && error instanceof UnknownCode) continue; // nobody can have paid it
       console.error(JSON.stringify({ event: "pix_check_failed", order: order.id, error: String(error) }));
       if (++failed === 2) break; // it is out, and each try can take 15 seconds
     }
@@ -250,8 +255,11 @@ export async function checkImagePix(env: Env, request: Request, wallet: string):
   if (!(await consumeLimit(env, key, 1, "minute"))) {
     throw new HttpError(429, "Acabamos de conferir. Espere um minuto e tente de novo.");
   }
-  if (!(await consumeLimit(env, address, 30, "hour")) || !(await consumeLimit(env, key, 12, "hour"))) {
+  if (!(await consumeLimit(env, key, 12, "hour"))) {
     throw new HttpError(429, "Você já conferiu muitas vezes. Se pagou, os créditos aparecem aqui sozinhos. Tente de novo em uma hora.");
+  }
+  if (!(await consumeLimit(env, address, 30, "hour"))) {
+    throw new HttpError(429, "Muita gente conferiu pela mesma rede agora. Se você pagou, os créditos aparecem aqui sozinhos. Tente de novo em uma hora.");
   }
   const { failed } = await syncUnpaid(env, wallet, PACK_CHECKS, resolveOrigin(request, env));
   if (failed > 0) {
@@ -259,16 +267,18 @@ export async function checkImagePix(env: Env, request: Request, wallet: string):
   }
 }
 
-/** Asks AbacatePay about a charge and applies the answer with the webhook's own checks. */
-async function syncOrder(env: Env, order: OrderRow, origin: string) {
+/** Asks AbacatePay about a charge and applies the answer with the webhook's own checks. False when it is not in the answer. */
+async function syncOrder(env: Env, order: OrderRow, origin: string): Promise<boolean> {
   // Not /transparents/check: it answers without the amount, the metadata and devMode.
   const answer = await callProvider(env, `/transparents/list?id=${encodeURIComponent(order.charge_id ?? "")}`);
-  if (answer.status === 404) return; // they do not know this code, so nobody paid it
+  // Their documented answer for "not found" is a 400 with the reason. A bare 404 can be anything.
+  if ([400, 404].includes(answer.status) && answer.refused && /not found/i.test(answer.error)) throw new UnknownCode(answer.error);
   if (!answer.ok || !Array.isArray(answer.data)) throw new Error(answer.error || `status ${answer.status}`);
   const charge = (answer.data as Charge[]).find((item) => item?.id === order.charge_id);
   const event = charge?.status === "REFUNDED" ? "transparent.refunded" : "transparent.completed";
   const result = await applyEvent(env, { event, devMode: charge?.devMode, data: { transparent: charge } }, origin);
   if (charge?.status === "PAID" && result === "ignored") throw new Error("paid, but it does not match the order");
+  return charge !== undefined;
 }
 
 /** Without a body it is a GET. */
@@ -282,9 +292,11 @@ async function callProvider(env: Env, path: string, body?: unknown) {
   const answer = (await response.json().catch(() => null)) as {
     data?: Record<string, unknown> | null;
     error?: unknown;
+    success?: unknown;
   } | null;
   return {
     ok: response.ok && !answer?.error,
+    refused: answer?.success === false,
     status: response.status,
     data: answer?.data,
     error: typeof answer?.error === "string" ? answer.error : "",
@@ -449,7 +461,7 @@ export async function checkOrder(env: Env, id: string, origin: string) {
   const find = () => env.DB.prepare("SELECT * FROM orders WHERE id = ?").bind(id).first<OrderRow>();
   const order = await find();
   if (!order?.charge_id) throw new Error(order ? "This order never got a charge." : "Order not found.");
-  await syncOrder(env, order, origin);
+  if (!(await syncOrder(env, order, origin))) throw new Error("AbacatePay did not find this code.");
   return { id, before: order.status, status: (await find())?.status };
 }
 
