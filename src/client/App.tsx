@@ -30,7 +30,7 @@ import { drawAzulejoPreview } from "./azulejoPreview";
 import { HoloCard, MiniCard } from "./HoloCard";
 import { type CreatedCard, isPaying, keepPixVisit, pixVisit, savedCards, storeCards } from "./saved";
 
-/** public/exemplos: shown until there is a photo, never published. */
+/** public/exemplos: shown until there is a photo. Only the animals of /caixinha can be published. */
 const samplePhoto = (name: CardTheme | `caixinha-${CaixinhaJob}`, size = "") => `/exemplos/${name}${size}.webp`;
 
 const THEMES = Object.entries(CARD_THEMES) as Array<[CardTheme, (typeof CARD_THEMES)[CardTheme]]>;
@@ -163,7 +163,7 @@ export default function App() {
   );
   const [adjusting, setAdjusting] = useState(false);
   const [busy, setBusy] = useState<
-    "create" | "open" | "save" | "slug" | "password" | "revise" | "delete" | "pix" | null
+    "create" | "photo" | "open" | "save" | "slug" | "password" | "revise" | "delete" | "pix" | null
   >(null);
   const [isDirty, setIsDirty] = useState(false);
   const [error, setError] = useState("");
@@ -250,6 +250,10 @@ export default function App() {
 
   // Back on this tab, the key may have been changed on another device.
   const isCaixinha = Boolean(cardPix);
+  /** A caixinha may have no photo, only the animal of the job. */
+  const picture = (card ? isCaixinha : CAIXINHA && !photo) ? "imagem" : "foto";
+  /** What the person answers for when they tick the confirmation. */
+  const publishing = !CAIXINHA ? "esta foto" : photo ? "esta foto e esta chave Pix" : "esta chave Pix";
   // biome-ignore lint/correctness/useExhaustiveDependencies: one listener per card.
   useEffect(() => {
     if (!isCaixinha || !cardId) return;
@@ -411,34 +415,50 @@ export default function App() {
     setError("");
     if (!file) return;
     markStarted();
+    // While it opens, the button must not publish the animal in its place.
+    if (CAIXINHA) setBusy("photo");
     try {
       const optimized = await optimizePhoto(file);
       if (photoPreview) URL.revokeObjectURL(photoPreview);
+      if (CAIXINHA && !photo) setConsent(false); // it did not speak of a photo
       setPhoto(optimized);
       setPhotoPreview(URL.createObjectURL(optimized));
       setAnnouncement("Foto pronta para o cartão.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível abrir essa foto.");
+    } finally {
+      if (CAIXINHA) setBusy(null);
     }
+  }
+
+  function backToAnimal() {
+    setError("");
+    setPhoto(null);
+    URL.revokeObjectURL(photoPreview);
+    setPhotoPreview("");
+    setAnnouncement("O bichinho voltou para o cartão.");
+    document.getElementById("photo")?.focus({ preventScroll: true }); // the button goes away
   }
 
   async function createCard(event: React.FormEvent) {
     event.preventDefault();
     setError("");
-    if (!photo) return setError("Escolha a sua foto primeiro. A imagem do cartão é só um exemplo.");
+    if (!photo && !CAIXINHA) return setError("Escolha a sua foto primeiro. A imagem do cartão é só um exemplo.");
     const fields = CAIXINHA
       ? caixinhaFields(caixinha)
       : phraseLost
         ? "Escreva a sua frase."
         : { theme, message: preview.message, title: preview.title, signature: preview.signature };
     if (typeof fields === "string") return setError(fields);
-    if (!consent) return setError("Confirme que você é maior de 18 e pode publicar esta foto.");
+    if (!consent) return setError(`Confirme que você é maior de 18 e pode publicar ${publishing}.`);
 
     setBusy("create");
     const fragment = location.hash;
     try {
+      const image = photo ?? (await animalPhoto(caixinha.job));
       const data = new FormData();
-      data.set("photo", photo, "photo.jpg");
+      data.set("photo", image, "photo.jpg");
+      if (CAIXINHA) data.set("picture", photo ? "own" : "animal");
       for (const [name, value] of Object.entries(fields)) data.set(name, value);
       data.set("consent", "yes");
       data.set("from", link ? "agente" : SOURCE);
@@ -461,7 +481,7 @@ export default function App() {
       setLink(null);
 
       try {
-        await uploadSocialPreview(created, photo);
+        await uploadSocialPreview(created, image);
       } catch (cause) {
         console.warn("Social preview fallback will use the photo", cause);
       }
@@ -804,7 +824,7 @@ export default function App() {
   async function deleteCard() {
     if (!card) return;
     const extras = card.paid ? " Os extras que você pagou também se perdem." : "";
-    if (!confirm(`Apagar este cartão e a foto permanentemente?${extras}`)) return;
+    if (!confirm(`Apagar este cartão e a ${picture} permanentemente?${extras}`)) return;
     setBusy("delete");
     setError("");
     try {
@@ -819,7 +839,7 @@ export default function App() {
       }
       forget(card.id);
       showCard(null);
-      setAnnouncement("Cartão e foto apagados.");
+      setAnnouncement(`Cartão e ${picture} apagados.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível apagar.");
     } finally {
@@ -1091,7 +1111,7 @@ export default function App() {
                   }
                 />
               </div>
-              {adjusting ? <p>Toque no texto para escrever. Arraste a foto para reposicionar.</p> : null}
+              {adjusting ? <p>Toque no texto para escrever. Arraste a {picture} para reposicionar.</p> : null}
             </div>
 
             <div className="screen-controls">
@@ -1240,7 +1260,7 @@ export default function App() {
                 <div className="visual-control-grid">
                 <div className="control-group">
                   <div className="control-label">
-                    <span>Altura da foto</span>
+                    <span>Altura da {picture}</span>
                     <output>{photoHeightLabel}</output>
                   </div>
                   {azulejo ? (
@@ -1249,7 +1269,7 @@ export default function App() {
                       type="range"
                       min="0"
                       max="3"
-                      aria-label="Altura da foto"
+                      aria-label={`Altura da ${picture}`}
                       aria-valuetext={photoHeightLabel}
                       value={askedRows(card.manifest) === "auto" ? 0 : photoRows(card.manifest) - 2}
                       onChange={(event) =>
@@ -1267,7 +1287,7 @@ export default function App() {
                     />
                   )}
                   <div className="photo-position-actions">
-                    <small>Arraste a foto no cartão para reposicionar.</small>
+                    <small>Arraste a {picture} no cartão para reposicionar.</small>
                     <button
                       type="button"
                       onClick={() => updateManifest({ photoPositionX: 50, photoPositionY: 50 })}
@@ -1504,7 +1524,7 @@ export default function App() {
                 </details>
 
                 <button className="delete-button" type="button" onClick={deleteCard} disabled={busy !== null}>
-                  {busy === "delete" ? "Apagando…" : "Apagar cartão e foto"}
+                  {busy === "delete" ? "Apagando…" : `Apagar cartão e ${picture}`}
                 </button>
                 </div>
               </details>
@@ -1517,8 +1537,8 @@ export default function App() {
                 <>
                   <h1>Sua caixinha de fim de ano, com o seu Pix.</h1>
                   <p>
-                    Um cartão com a sua foto e o seu recado, para mandar no WhatsApp. É grátis, e o Pix cai direto na
-                    sua conta.
+                    Um cartão com o seu recado e, se quiser, a sua foto, para mandar no WhatsApp. É grátis, e o Pix cai
+                    direto na sua conta.
                   </p>
                 </>
               ) : (
@@ -1547,7 +1567,21 @@ export default function App() {
                 photoUrl={photoPreview || samplePhoto(CAIXINHA ? `caixinha-${caixinha.job}` : theme)}
                 photoInputId={photo ? undefined : "photo"}
               />
-              {photo ? null : <p className="photo-hint">Imagem de exemplo. Ponha a sua foto.</p>}
+              {photo ? (
+                CAIXINHA && (
+                  <p>
+                    <button className="text-link" type="button" onClick={backToAnimal} disabled={busy !== null}>
+                      Tirar a foto e usar o bichinho
+                    </button>
+                  </p>
+                )
+              ) : (
+                <p className="photo-hint">
+                  {CAIXINHA
+                    ? "Pode publicar com este bichinho ou pôr a sua foto."
+                    : "Imagem de exemplo. Ponha a sua foto."}
+                </p>
+              )}
               {CAIXINHA ? <p>Embaixo do cartão vão o botão “Copiar Pix” e o QR code.</p> : null}
             </div>
 
@@ -1575,7 +1609,9 @@ export default function App() {
                   }}
                 />
                 <small id="photo-help">
-                  {photo ? "O enquadramento dá para ajustar depois." : "JPG, PNG ou WebP, até\u00a08\u00a0MB"}
+                  {photo
+                    ? "O enquadramento dá para ajustar depois."
+                    : `${CAIXINHA ? "Se quiser. " : ""}JPG, PNG ou WebP, até\u00a08\u00a0MB`}
                 </small>
               </label>
 
@@ -1664,7 +1700,7 @@ export default function App() {
                   checked={consent}
                   onChange={(event) => setConsent(event.target.checked)}
                 />
-                <span>Sou maior de 18 e posso publicar esta foto{CAIXINHA ? " e esta chave Pix" : ""}.</span>
+                <span>Sou maior de 18 e posso publicar {publishing}.</span>
               </label>
               {error ? (
                 <p className="error-message" role="alert">
@@ -1676,8 +1712,8 @@ export default function App() {
               </button>
               </div>
               <p className="screen-note">
-                {CAIXINHA ? "A foto e o Pix ficam públicos" : "A foto fica pública"} para quem tiver o link. Antes,
-                uma IA confere a foto e o texto.
+                {CAIXINHA ? `A ${picture} e o Pix ficam públicos` : "A foto fica pública"} para quem tiver o link. Antes,
+                uma IA confere a {picture} e o texto.
               </p>
               {CAIXINHA ? null : agentPrompt === "blocked" ? (
                 <label className="field">
@@ -1751,7 +1787,14 @@ async function readJson(response: Response): Promise<ApiPayload> {
   return (await response.json().catch(() => ({}))) as ApiPayload;
 }
 
-async function optimizePhoto(file: File): Promise<Blob> {
+/** The animal of the job goes the same way as a photo: JPEG, checked, and stored with the card. */
+async function animalPhoto(job: CaixinhaJob): Promise<Blob> {
+  const response = await fetch(samplePhoto(`caixinha-${job}`));
+  if (!response.ok) throw new Error("Não foi possível abrir a imagem do cartão. Tente de novo.");
+  return optimizePhoto(await response.blob());
+}
+
+async function optimizePhoto(file: Blob): Promise<Blob> {
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
     throw new Error("Use uma imagem JPG, PNG ou WebP.");
   }

@@ -202,6 +202,18 @@ describe("making a caixinha", () => {
     for (const text of elsewhere) expect(text).not.toContain("52998224725");
   });
 
+  test("the funnel tells the animal from an own photo, and nothing else gets in", async () => {
+    const app = site();
+    for (const picture of ["animal", "own", "outra coisa"]) expect((await app.create({ picture })).status).toBe(201);
+    expect((await app.create({ theme: "natal", message: "Feliz Natal", picture: "animal" })).status).toBe(201);
+    expect(events(app.db, "card_created").map(({ dims }) => JSON.parse(dims ?? "").picture)).toEqual([
+      "animal",
+      "own",
+      undefined,
+      undefined,
+    ]);
+  });
+
   test("says what is wrong, before any paid check", async () => {
     const app = site();
     const refused: Array<[Record<string, string>, string]> = [

@@ -84,6 +84,7 @@ app.post("/api/cards", async (context) => {
       from: eventSource(form.get("from")),
       christmas: theme === "natal",
       theme,
+      picture: theme === "caixinha" ? ["own", "animal"].find((kind) => kind === form.get("picture")) : undefined,
     }),
   );
   return noStoreJson({ card }, 201);

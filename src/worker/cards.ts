@@ -150,6 +150,8 @@ export async function createCard(
     manifest?: CardManifest;
     /** For the funnel. */
     theme?: CardTheme | "caixinha";
+    /** For the funnel: "own" photo or the "animal" of the job, on /caixinha. */
+    picture?: string;
   },
 ): Promise<PublicCard & { editToken: string }> {
   if (!input.consent) {
@@ -207,7 +209,11 @@ export async function createCard(
     if (!row) throw new Error("Card insert did not persist");
     await publishCard(env, row, input.origin);
     await track(env, "card_created", {
-      dims: { from: input.from ?? "unknown", ...(input.theme && { theme: input.theme }) },
+      dims: {
+        from: input.from ?? "unknown",
+        ...(input.theme && { theme: input.theme }),
+        ...(input.picture && { picture: input.picture }),
+      },
     });
     return { ...toPublicCard(row, input.origin), editToken };
   } catch (error) {
