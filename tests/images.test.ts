@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createEnv, events, PHOTO } from "./harness";
+import { sha256 } from "../src/worker/auth";
 import { createCard } from "../src/worker/cards";
 import { signPixWebhook } from "../src/worker/pix";
 
@@ -21,12 +22,14 @@ let model: () => Response | Promise<Response>;
 /** What AbacatePay says about a charge, when asked. */
 let listed: Json[];
 let asked: number;
+let atOnce: number;
+let mostAtOnce: number;
 let provider: (() => Response) | null;
 beforeEach(() => {
   charges = [];
   drawn = [];
   listed = [];
-  asked = 0;
+  asked = atOnce = mostAtOnce = 0;
   provider = null;
   model = () => Response.json({ data: [{ b64_json: JPEG }], usage: { cost: 0.05 } });
   globalThis.fetch = (async (url: string, init: RequestInit) => {
@@ -38,6 +41,9 @@ beforeEach(() => {
     }
     if (url.includes("/list")) {
       asked++;
+      mostAtOnce = Math.max(mostAtOnce, ++atOnce);
+      await Bun.sleep(0);
+      atOnce--;
       const id = new URL(url).searchParams.get("id");
       return provider?.() ?? Response.json({ data: listed.filter((charge) => charge.id === id) });
     }
@@ -200,10 +206,12 @@ describe("buying", () => {
     }
   });
 
-  test("asking for a check is limited, costs few reads, and admits when there was no answer", async () => {
+  test("asking for a check is limited, reads one code at a time, and admits when there was no answer", async () => {
     const app = setup();
-    expect((await app.request("/api/images/check", {})).status).toBe(200);
-    expect(asked).toBe(0);
+    const check = (key = KEY) => app.request("/api/images/check", {}, { "x-wallet-key": key });
+    const nextMinute = () => app.db.run("DELETE FROM usage_limits WHERE length(window_start) = 16");
+    expect((await check()).status).toBe(404); // an invented wallet writes and asks nothing
+    expect(app.db.query("SELECT * FROM usage_limits").all()).toEqual([]);
     await app.buy(7);
     for (let index = 0; index < 30; index++) {
       app.db.run(
@@ -211,15 +219,61 @@ describe("buying", () => {
         [`o${index}`],
       );
     }
-    await app.request("/api/images/check", {});
-    expect(asked).toBe(10);
+    const answers = await Promise.all(Array.from({ length: 12 }, () => check()));
+    expect(answers.filter(({ status }) => status === 200)).toHaveLength(1);
+    expect([asked, mostAtOnce]).toEqual([10, 1]);
+    nextMinute();
     provider = () => new Response("down", { status: 500 });
-    expect((await app.request("/api/images/check", {})).status).toBe(503);
+    expect((await check()).status).toBe(503);
+    expect(asked).toBe(12); // two tries are enough to know
     expect((await app.state()).credits).toBe(0);
-    for (let time = 3; time < 12; time++) await app.request("/api/images/check", {});
+    for (let time = 2; time < 12; time++) {
+      nextMinute();
+      expect((await check()).status).toBe(503);
+    }
+    nextMinute();
     const before = asked;
-    expect((await app.request("/api/images/check", {})).status).toBe(429);
+    expect((await check()).status).toBe(429);
     expect(asked).toBe(before);
+  });
+
+  test("one address cannot check for many wallets", async () => {
+    const app = setup();
+    const statuses: number[] = [];
+    for (let index = 0; index < 31; index++) {
+      const key = index.toString(16).padStart(64, "0");
+      app.db.run("INSERT INTO orders (id, card_id, amount_cents, status, expires_at, created_at) VALUES (?, ?, 200, 'expired', 0, 1)", [
+        `o${index}`,
+        await sha256(key),
+      ]);
+      statuses.push((await app.request("/api/images/check", {}, { "x-wallet-key": key })).status);
+    }
+    expect([statuses[29], statuses[30]]).toEqual([200, 429]);
+  });
+
+  test("a code that AbacatePay does not know blocks nothing; an outage does", async () => {
+    const app = setup();
+    await app.buy(1);
+    app.db.run("UPDATE orders SET expires_at = 1");
+    provider = () => new Response("down", { status: 500 });
+    expect((await app.buy(1)).status).toBe(503);
+    provider = () => Response.json({ data: null, error: "Not found" }, { status: 404 });
+    expect((await app.buy(1)).status).toBe(200);
+    expect(charges).toHaveLength(2);
+  });
+
+  test("the page keeps asking while a code that left the screen can be paid", async () => {
+    const app = setup();
+    expect((await app.state()).unpaid).toBe(false);
+    await app.buy(1);
+    await app.buy(7);
+    await app.webhook(app.orders()[0]);
+    expect(await app.state()).toMatchObject({ pix: null, unpaid: true, credits: 1 });
+    await app.webhook(app.orders()[1]);
+    expect(await app.state()).toMatchObject({ unpaid: false, credits: 8 });
+    await app.buy(1);
+    app.db.run("UPDATE orders SET created_at = created_at - ?", [36 * 60_000]);
+    expect((await app.state()).unpaid).toBe(false);
   });
 
   test("a confirmed payment puts the other code away, once, and still honors it", async () => {
@@ -382,7 +436,9 @@ describe("drawing", () => {
       }),
     });
     await app.paid(1);
-    for (let time = 0; time < 3; time++) expect(await app.make()).toMatchObject({ status: "failed", error: "image" });
+    for (let time = 1; time < 4; time++) {
+      expect(await app.make()).toMatchObject({ status: "failed", error: "image", refusals: time });
+    }
     expect((await app.state()).credits).toBe(1);
     expect(await app.make()).toMatchObject({ status: "spent", error: "image" });
     expect((await app.state()).credits).toBe(0);
@@ -480,40 +536,102 @@ describe("limits", () => {
     expect((await app.state()).credits + (await app.state("b".repeat(64))).credits).toBe(1);
   });
 
-  test("one slow answer does not stop the sales; three in a row, or a refused account, do for a while", async () => {
-    const app = setup();
+  test("three outages in a row stop the sales for a while, also with refused requests in between", async () => {
+    const app = setup({
+      moderate: ({ input }) => ({
+        response: { category: JSON.stringify(input.messages[1]).includes("proibido") ? "hate" : "none" },
+      }),
+    });
     await app.paid(1);
     model = () => new Response("busy", { status: 503 });
-    await app.make();
-    await app.make();
-    expect((await app.state()).pause).toBeNull();
-    await app.make();
+    for (let time = 0; time < 3; time++) {
+      expect((await app.state()).pause).toBeNull();
+      expect((await app.make("algo proibido")).error).toBe("text");
+      expect((await app.make()).error).toBe("down");
+    }
     expect((await app.state()).pause).toBe("down");
     expect((await app.buy(7)).status).toBe(503);
-    app.db.run("UPDATE ai_images SET updated_at = updated_at - 1800001");
-    expect((await app.state()).pause).toBeNull();
-    model = () => new Response("no money", { status: 402 });
-    await app.make();
+    expect((await app.make("algo proibido")).error).toBe("text");
     expect((await app.state()).pause).toBe("down");
-    model = () => Response.json({ data: [{ b64_json: JPEG }] });
-    await app.make();
+    app.db.run("UPDATE ai_images SET updated_at = updated_at - 1800001");
     expect((await app.state()).pause).toBeNull();
   });
 
-  test("nothing is sold while the safety check is out or used up for the day", async () => {
-    const app = setup();
-    const { track } = await import("../src/worker/track");
-    for (let time = 0; time < 3; time++) {
-      expect((await app.state()).pause).toBeNull();
-      await track(app.env, "moderation_unavailable", { dims: { stage: "create" } });
-    }
+  test("a refused key or balance stops the sales until a picture is made or the owner says so", async () => {
+    const app = setup({
+      moderate: ({ input }) => ({
+        response: { category: JSON.stringify(input.messages[1]).includes("proibido") ? "hate" : "none" },
+      }),
+    });
+    const alerts = () => app.db.query("SELECT content FROM messages WHERE room = 'pagamentos'").all().length;
+    await app.paid(7);
+    model = () => new Response("no money", { status: 402 });
+    expect((await app.make()).error).toBe("account");
+    await app.make();
+    expect(alerts()).toBe(1);
+    await app.make("algo proibido");
+    model = () => new Response("busy", { status: 503 });
+    for (let time = 0; time < 3; time++) await app.make();
+    const DAYS = 3 * 24 * 60 * 60 * 1000;
+    app.db.run("UPDATE ai_images SET updated_at = updated_at - ?1, created_at = created_at - ?1", [DAYS]);
     expect((await app.state()).pause).toBe("down");
     expect((await app.buy(1)).status).toBe(503);
-    app.db.run("UPDATE events SET ts = ts - 5");
-    await track(app.env, "card_created"); // it works again
+    model = () => Response.json({ data: [{ b64_json: JPEG }] }); // who has credits can still try
+    expect((await app.make()).status).toBe("done");
     expect((await app.state()).pause).toBeNull();
+
+    model = () => new Response("bad key", { status: 401 });
+    await app.make();
+    expect([alerts(), (await app.state()).pause]).toEqual([2, "down"]);
+    expect(await app.mcp("resume_image_sales")).toEqual({ resumed: true, pause: null });
+    expect((await app.buy(1)).status).toBe(200);
+    await app.make(); // it was not fixed
+    expect([alerts(), (await app.state()).pause]).toEqual([3, "down"]);
+  });
+
+  test("failed tries never hide a finished picture", async () => {
+    const app = setup();
+    await app.paid(1);
+    const { id } = await app.make();
+    const insert = (status: string, age: number) =>
+      app.db.run(
+        "INSERT INTO ai_images SELECT lower(hex(randomblob(8))), order_id, 'x', ?, NULL, created_at + ?, 0 FROM ai_images WHERE id = ?",
+        [status, age, id],
+      );
+    for (let index = 1; index <= 70; index++) insert(index % 2 ? "failed" : "done", index);
+    insert("failed", -25 * 60 * 60 * 1000); // old failures have nothing left to say
+    const { images } = await app.state();
+    expect(images).toHaveLength(71);
+    expect(images.at(-1).id).toBe(id);
+  });
+
+  test("nothing is sold while the safety check is out or used up for the day", async () => {
+    let answer: () => unknown = () => Promise.reject(new Error("AI down"));
+    const app = setup({ moderate: () => answer() as never });
+    const { moderate } = await import("../src/worker/ai");
+    const { track } = await import("../src/worker/track");
+    const outage = async () => {
+      for (let time = 0; time < 3; time++) {
+        expect((await app.state()).pause).toBeNull();
+        expect(await moderate(app.env, { text: "oi" })).toBe("unavailable");
+        await track(app.env, "moderation_unavailable", { dims: { stage: "create" } });
+      }
+      expect((await app.state()).pause).toBe("down");
+      expect((await app.buy(1)).status).toBe(503);
+    };
+    for (const category of ["none", "hate"]) {
+      await outage();
+      answer = () => ({ response: { category } });
+      await Bun.sleep(2);
+      await moderate(app.env, { text: "oi" }); // approved or refused, it answers again
+      await Bun.sleep(2);
+      expect((await app.state()).pause).toBeNull();
+      await moderate(app.env, { text: "oi" });
+      answer = () => Promise.reject(new Error("AI down"));
+    }
+    expect(events(app.db, "moderation_answered")).toHaveLength(2); // not one for each check
     app.env.DAILY_MODERATION_LIMIT = "5" as never;
-    app.db.run("INSERT INTO usage_limits VALUES ('global:moderation', ?, 4)", [new Date().toISOString().slice(0, 10)]);
+    app.db.run("UPDATE usage_limits SET count = 4 WHERE identity_hash = 'global:moderation'");
     expect((await app.state()).pause).toBe("cap");
     const refused = await app.buy(1);
     expect(((await refused.json()) as Json).error).toContain("Volte amanhã");

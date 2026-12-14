@@ -234,13 +234,27 @@ export async function moderate(
       },
     } as never));
     const { category } = extractModelValue(output) as { category?: unknown };
-    if (category === "none") return "approved";
-    if (typeof category === "string" && unsafe.includes(category)) return { blocked: category };
+    if (category === "none" || (typeof category === "string" && unsafe.includes(category))) {
+      await moderationAnswered(env);
+      return category === "none" ? "approved" : { blocked: category };
+    }
     throw new Error("Unexpected moderation answer");
   } catch (error) {
     console.error(JSON.stringify({ event: "moderation_unavailable", error: String(error) }));
     return "unavailable";
   }
+}
+
+/** Any answer ends an outage. It is only written down when there was one. */
+async function moderationAnswered(env: Env): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO events (name, value, ts) SELECT 'moderation_answered', 1, ?1
+     WHERE (SELECT MAX(ts) FROM events WHERE name = 'moderation_unavailable')
+       >= COALESCE((SELECT MAX(ts) FROM events WHERE name = 'moderation_answered'), 0)`,
+  )
+    .bind(Date.now())
+    .run()
+    .catch((error) => console.error("track failed", error));
 }
 
 function extractModelValue(output: unknown): unknown {

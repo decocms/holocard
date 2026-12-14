@@ -10,6 +10,8 @@ interface AiImage {
   status: "pending" | "running" | "done" | "failed" | "spent";
   prompt: string;
   error: string | null;
+  /** Of a refused picture: how many its pack already had. */
+  refusals: number | null;
 }
 
 interface WalletState {
@@ -18,6 +20,8 @@ interface WalletState {
   /** Paid packs, the newest first. */
   orders: Array<{ id: string; credits: number; paidAt: number }>;
   images: AiImage[];
+  /** Some recent code, on screen or not, can still be paid. */
+  unpaid: boolean;
   pix: { brCode: string; qr: string; credits: number } | null;
 }
 
@@ -147,8 +151,10 @@ export function AiImages({
       reopenedRef.current = false;
       return;
     }
-    const before = last.images.find(isDrawing);
-    const after = before && next.images.find(({ id }) => id === before.id);
+    // Also a request whose answer was lost: it may have ended before we ever saw it.
+    const watched = last.images.find(isDrawing)?.id ?? requestRef.current.id;
+    const after = next.images.find(({ id }) => id === watched);
+    if (after && !isDrawing(after)) requestRef.current = { id: "", prompt: "" };
     if (after?.status === "done") {
       setShownId(after.id);
       setStep("picture");
@@ -174,7 +180,9 @@ export function AiImages({
       image.status === "spent"
         ? `Este pacote já teve ${IMAGE_REFUSALS} imagens recusadas, então desta vez o crédito foi gasto.`
         : image.error === "image"
-          ? `Seu crédito voltou. Isso só acontece ${IMAGE_REFUSALS} vezes em cada pacote.`
+          ? (image.refusals ?? 0) >= IMAGE_REFUSALS
+            ? "Seu crédito voltou pela última vez neste pacote. Se a próxima imagem também for recusada, o crédito será gasto."
+            : `Seu crédito voltou. Isso só acontece ${IMAGE_REFUSALS} vezes em cada pacote.`
           : "Seu crédito voltou.";
     setError(`${FAILURES[image.error ?? ""] ?? FAILURES.failed} ${back}`);
   }
@@ -222,7 +230,7 @@ export function AiImages({
   }, []);
 
   // While a Pix or a picture is on its way, also with the window closed. The server ends both by itself.
-  const waiting = Boolean(drawing || state?.pix);
+  const waiting = Boolean(drawing || state?.unpaid);
   // biome-ignore lint/correctness/useExhaustiveDependencies: one timer per wait.
   useEffect(() => {
     if (!waiting) return;
@@ -306,8 +314,8 @@ export function AiImages({
     setNotice("");
     try {
       const next = await call<WalletState>(key, "", { ...requestRef.current });
-      requestRef.current = { id: "", prompt: "" };
       show(next);
+      requestRef.current = { id: "", prompt: "" };
     } catch (cause) {
       // The server answered, so the next try is a new request.
       if (!(cause instanceof Offline)) requestRef.current = { id: "", prompt: "" };

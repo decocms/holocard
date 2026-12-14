@@ -6,13 +6,15 @@ import { moderate } from "./ai";
 import { sha256 } from "./auth";
 import { HttpError } from "./cards";
 import { clientAddress, consumeLimit, usedToday } from "./limits";
-import { checkImagePix, imagesEnabled, startImagePix } from "./pix";
+import { checkImagePix, imagesEnabled, PAYMENTS_ROOM, startImagePix } from "./pix";
 import { track } from "./track";
 
 const API = "https://openrouter.ai/api/v1/images";
 const PROVIDER_TIMEOUT_MS = 120_000;
 /** Longer than a job can take: two checks of 25 s, the call above, three more checks. */
 const STALE_MS = 6 * 60_000;
+/** A Pix code lasts 30 minutes, and the news of its payment can take a little longer. */
+const CODE_MS = 35 * 60_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DAILY_CAP = "global:images";
 const WALLET_DAILY_LIMIT = 40;
@@ -21,6 +23,9 @@ const ADDRESS_DAILY_LIMIT = 80;
 const REFUSED_DAILY_LIMIT = 5;
 /** The pictures leave the last part of the day's safety checks to the cards. */
 const CHECKS_SHARE = 0.8;
+/** The last time the provider said something about our account. Only a picture proves that it works. */
+const LAST_ACCOUNT_ANSWER = `SELECT error FROM ai_images WHERE status = 'done' OR error IN ('image', 'account')
+  ORDER BY created_at DESC, rowid DESC LIMIT 1`;
 /** This many outages in a row, inside this time, stop the sales until something works again. */
 const OUTAGES = 3;
 const DOWN_MS = 30 * 60_000;
@@ -39,6 +44,8 @@ interface ImageRow {
   status: "pending" | "running" | "done" | "failed" | "spent";
   prompt: string;
   error: Failure | null;
+  /** Of a refused picture: how many its pack already had. */
+  refusals: number | null;
 }
 
 const fileKey = (id: string) => `images/${id}`;
@@ -60,23 +67,31 @@ async function pauseReason(env: Env): Promise<Pause | null> {
   ) {
     return "cap";
   }
+  // No key or no money does not pass with time: a picture or resumeSales() ends it.
+  const account = await env.DB.prepare(LAST_ACCOUNT_ANSWER).first<{ error: Failure | null }>();
+  if (account?.error === "account") return "down";
   const since = Date.now() - DOWN_MS;
   const { results } = await env.DB.prepare(
-    `SELECT error FROM ai_images WHERE status NOT IN ('pending', 'running') AND updated_at > ? AND created_at > ?
+    `SELECT error FROM ai_images WHERE (status = 'done' OR error IN ('image', 'down')) AND updated_at > ? AND created_at > ?
      ORDER BY created_at DESC, rowid DESC LIMIT ?`,
   )
     .bind(since, since - STALE_MS, OUTAGES)
     .all<{ error: Failure | null }>();
-  if (results[0]?.error === "account") return "down";
-  if (results.length === OUTAGES && results.every(({ error }) => error === "down" || error === "account")) return "down";
+  if (results.length === OUTAGES && results.every(({ error }) => error === "down")) return "down";
   // The same safety check serves the cards, so their failures count too.
   const unchecked = await env.DB.prepare(
     `SELECT COUNT(*) AS count FROM events WHERE name = 'moderation_unavailable' AND ts >
-       max(?1, (SELECT COALESCE(MAX(ts), 0) FROM events WHERE name IN ('card_created', 'image_made') AND ts > ?1))`,
+       max(?1, (SELECT COALESCE(MAX(ts), 0) FROM events WHERE name = 'moderation_answered'))`,
   )
     .bind(since)
     .first<{ count: number }>();
   return (unchecked?.count ?? 0) >= OUTAGES ? "down" : null;
+}
+
+/** The owner fixed the key or the balance. If not, the next picture stops the sales again. */
+export async function resumeSales(env: Env) {
+  const { meta } = await env.DB.prepare("UPDATE ai_images SET error = 'failed' WHERE error = 'account'").run();
+  return { resumed: meta.changes > 0, pause: await pauseReason(env) };
 }
 
 /** Everything the window of the pictures shows. */
@@ -97,11 +112,16 @@ async function walletState(env: Env, wallet: string) {
     .bind(wallet)
     .all<{ id: string; credits: number; paid_at: number; available: number }>();
   const { results: images } = await env.DB.prepare(
-    `SELECT ai_images.id, ai_images.status, prompt, error FROM ai_images
-     JOIN orders ON orders.id = ai_images.order_id
-     WHERE orders.card_id = ? AND prompt IS NOT NULL ORDER BY ai_images.created_at DESC, ai_images.rowid DESC LIMIT 60`,
+    `SELECT ai_images.id, ai_images.status, prompt, error,
+       CASE WHEN error = 'image' THEN
+         (SELECT COUNT(*) FROM ai_images AS other WHERE other.order_id = ai_images.order_id AND other.error = 'image')
+       END AS refusals
+     FROM ai_images JOIN orders ON orders.id = ai_images.order_id
+     WHERE orders.card_id = ?1 AND prompt IS NOT NULL
+       AND (ai_images.status IN ('pending', 'running', 'done') OR ai_images.created_at > ?2)
+     ORDER BY ai_images.created_at DESC, ai_images.rowid DESC`,
   )
-    .bind(wallet)
+    .bind(wallet, Date.now() - DAY_MS)
     .all<ImageRow>();
   const pix = await env.DB.prepare(
     `SELECT br_code, qr, expires_at, credits FROM orders
@@ -109,11 +129,18 @@ async function walletState(env: Env, wallet: string) {
   )
     .bind(wallet, Date.now())
     .first<{ br_code: string; qr: string; expires_at: number; credits: number }>();
+  // A code that left the screen can still be paid while it lasts.
+  const unpaid = await env.DB.prepare(
+    "SELECT 1 FROM orders WHERE card_id = ? AND status IN ('pending', 'expired') AND charge_id IS NOT NULL AND created_at > ?",
+  )
+    .bind(wallet, Date.now() - CODE_MS)
+    .first();
   return {
     pause: await pauseReason(env),
     credits: orders.reduce((sum, order) => sum + order.available, 0),
     orders: orders.slice(0, 10).map(({ id, credits, paid_at }) => ({ id, credits, paidAt: paid_at })),
     images,
+    unpaid: unpaid !== null,
     pix: pix && { brCode: pix.br_code, qr: pix.qr, credits: pix.credits },
   };
 }
@@ -311,15 +338,25 @@ async function check(
  * A refused picture was drawn and paid for, so that only happens a few times in each pack.
  */
 async function failImage(env: Env, id: string, reason: Failure, cost = 0): Promise<void> {
-  await env.DB.prepare(
+  // Before the row changes, so only the first refusal tells the owner.
+  const alert = env.DB.prepare(
+    `INSERT INTO messages (id, room, author, content, created_at) SELECT ?, ?, 'site', ?, ?
+     WHERE COALESCE((${LAST_ACCOUNT_ANSWER}), '') != 'account'`,
+  ).bind(
+    crypto.randomUUID(),
+    PAYMENTS_ROOM,
+    "A venda de imagens por IA parou: a OpenRouter recusou a chave ou o saldo acabou. Os créditos já pagos continuam guardados.\nConfira a chave e o saldo. Depois, use resume_image_sales para voltar a vender.",
+    Date.now(),
+  );
+  const fail = env.DB.prepare(
     `UPDATE ai_images SET error = ?1, updated_at = ?2, status = CASE
        WHEN ?1 = 'image' AND (
          SELECT COUNT(*) FROM ai_images AS other WHERE other.order_id = ai_images.order_id AND other.error = 'image'
        ) >= ?3 THEN 'spent' ELSE 'failed' END
      WHERE id = ?4 AND status IN ('pending', 'running')`,
   )
-    .bind(reason, Date.now(), IMAGE_REFUSALS, id)
-    .run();
+    .bind(reason, Date.now(), IMAGE_REFUSALS, id);
+  await env.DB.batch(reason === "account" ? [alert, fail] : [fail]);
   await track(env, "image_failed", { dims: { reason, cost } });
 }
 

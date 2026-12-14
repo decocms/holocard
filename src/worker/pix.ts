@@ -13,7 +13,7 @@ const PROVIDER_TIMEOUT_MS = 15_000;
 /** A charge about to expire is replaced instead of shown again. */
 const REUSE_MARGIN_MS = 60_000;
 /** Where a payment that needs the owner lands, next to the reports. */
-const PAYMENTS_ROOM = "pagamentos";
+export const PAYMENTS_ROOM = "pagamentos";
 
 /** AbacatePay's public HMAC key: the same for every account and printed in their
  * docs (pages/notificacoes/seguranca). It proves the body is intact, not who sent it. */
@@ -226,21 +226,31 @@ async function syncUnpaid(env: Env, owner: string, limit: number, origin: string
     .bind(owner, limit)
     .all<OrderRow>();
   let failed = 0;
-  await Promise.all(
-    results.map((order) =>
-      syncOrder(env, order, origin).catch((error) => {
-        failed++;
-        console.error(JSON.stringify({ event: "pix_check_failed", order: order.id, error: String(error) }));
-      }),
-    ),
-  );
+  // One at a time: the limit of reads at AbacatePay is shared with everything else we sell there.
+  for (const order of results) {
+    try {
+      await syncOrder(env, order, origin);
+    } catch (error) {
+      console.error(JSON.stringify({ event: "pix_check_failed", order: order.id, error: String(error) }));
+      if (++failed === 2) break; // it is out, and each try can take 15 seconds
+    }
+  }
   return { asked: results.length, failed };
 }
 
 /** The person says they paid for a pack. */
 export async function checkImagePix(env: Env, request: Request, wallet: string): Promise<void> {
-  const key = await sha256(`${env.RATE_LIMIT_SALT ?? "holocard-local"}:pixcheck:${wallet}`);
-  if (!(await consumeLimit(env, key, 12, "hour"))) {
+  // Anyone can invent a wallet, so an unknown one leaves before anything is written or asked.
+  if (!(await env.DB.prepare("SELECT 1 FROM orders WHERE card_id = ? LIMIT 1").bind(wallet).first())) {
+    throw new HttpError(404, "Não achamos nenhum Pix seu. Se você pagou em outro aparelho, abra o seu link de lá.");
+  }
+  const salt = env.RATE_LIMIT_SALT ?? "holocard-local";
+  const key = await sha256(`${salt}:pixcheck:${wallet}`);
+  const address = await sha256(`${salt}:pixcheck:${clientAddress(request)}`);
+  if (!(await consumeLimit(env, key, 1, "minute"))) {
+    throw new HttpError(429, "Acabamos de conferir. Espere um minuto e tente de novo.");
+  }
+  if (!(await consumeLimit(env, address, 30, "hour")) || !(await consumeLimit(env, key, 12, "hour"))) {
     throw new HttpError(429, "Você já conferiu muitas vezes. Se pagou, os créditos aparecem aqui sozinhos. Tente de novo em uma hora.");
   }
   const { failed } = await syncUnpaid(env, wallet, PACK_CHECKS, resolveOrigin(request, env));
@@ -253,6 +263,7 @@ export async function checkImagePix(env: Env, request: Request, wallet: string):
 async function syncOrder(env: Env, order: OrderRow, origin: string) {
   // Not /transparents/check: it answers without the amount, the metadata and devMode.
   const answer = await callProvider(env, `/transparents/list?id=${encodeURIComponent(order.charge_id ?? "")}`);
+  if (answer.status === 404) return; // they do not know this code, so nobody paid it
   if (!answer.ok || !Array.isArray(answer.data)) throw new Error(answer.error || `status ${answer.status}`);
   const charge = (answer.data as Charge[]).find((item) => item?.id === order.charge_id);
   const event = charge?.status === "REFUNDED" ? "transparent.refunded" : "transparent.completed";

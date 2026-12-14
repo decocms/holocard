@@ -12,6 +12,7 @@ import {
   updateCardPassword,
   updateCardSlug,
 } from "./cards";
+import { resumeSales } from "./images";
 import { IMPROVE_TOOLS } from "./improve";
 import { MCP_APP_MIME, readResource, RESOURCES } from "./mcp-resources";
 import { checkOrder, listOrders, refundOrder } from "./pix";
@@ -250,6 +251,13 @@ const tools: ToolDefinition[] = [
     ),
     execute: (env, request, input) =>
       refundOrder(env, requiredString(input.id, "id", 64), input.confirm, resolveOrigin(request, env)),
+  },
+  {
+    name: "resume_image_sales",
+    description:
+      "Sell AI pictures again after the provider refused our key or balance. Only call it after the owner fixed that: if it still fails, the next picture stops the sales again.",
+    inputSchema: objectSchema({}, []),
+    execute: (env) => resumeSales(env),
   },
 ];
 

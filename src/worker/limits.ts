@@ -7,7 +7,7 @@ export async function consumeLimit(
   env: Env,
   key: string,
   max: number,
-  window: "day" | "hour" = "day",
+  window: "day" | "hour" | "minute" = "day",
 ): Promise<boolean> {
   const row = await env.DB.prepare(
     `INSERT INTO usage_limits (identity_hash, window_start, count)
@@ -16,7 +16,7 @@ export async function consumeLimit(
      DO UPDATE SET count = count + 1 WHERE count < ?
      RETURNING count`,
   )
-    .bind(key, new Date().toISOString().slice(0, window === "day" ? 10 : 13), max)
+    .bind(key, new Date().toISOString().slice(0, { day: 10, hour: 13, minute: 16 }[window]), max)
     .first<{ count: number }>();
   return row !== null && row.count <= max;
 }
