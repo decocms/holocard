@@ -99,13 +99,13 @@ async function requireSafeContent(
     await track(env, "moderation_unavailable", { dims: { stage } });
     throw new HttpError(
       503,
-      "Não conseguimos conferir a foto e o texto agora. Nada foi publicado. Espere um minuto e tente de novo.",
+      "Não conseguimos conferir a imagem e o texto agora. Nada foi publicado. Espere um minuto e tente de novo.",
     );
   }
   await track(env, "moderation_block", { dims: { stage, category: verdict.blocked } });
   throw new HttpError(
     422,
-    "Não podemos publicar essa foto ou esse texto. Troque o que puder ofender ou expor alguém e tente de novo.",
+    "Não podemos publicar essa imagem ou esse texto. Troque o que puder ofender ou expor alguém e tente de novo.",
   );
 }
 
@@ -150,7 +150,7 @@ export async function createCard(
     manifest?: CardManifest;
     /** For the funnel. */
     theme?: CardTheme | "caixinha";
-    /** For the funnel: "own" photo or the "animal" of the job, on /caixinha. */
+    /** For the funnel: "own" photo or the "animal" of the theme or job. */
     picture?: string;
   },
 ): Promise<PublicCard & { editToken: string }> {

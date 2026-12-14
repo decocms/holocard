@@ -11,7 +11,7 @@ The model never writes HTML. It returns a small validated manifest; the fixed re
 
 ## What Phase 1 includes
 
-- One-screen creator: photo, message, and theme, with a live preview of the real card. Published word for word, limited per IP/day.
+- One-screen creator: photo (optional), message, and theme, with a live preview of the real card. Without a photo, the card carries the porcelain animal of its theme, or of the job on `/caixinha`. Published word for word, limited per IP/day.
 - Six themes, defined once in `src/core/themes.ts` for the site and the Worker.
 - Optional signature and title, and an optional recovery password after the card exists.
 - Browser-side photo optimization before upload.
@@ -59,7 +59,7 @@ Daily limits live in `wrangler.jsonc`: `DAILY_CREATE_LIMIT` per visitor, `DAILY_
 
 ## For agents
 
-[`public/llms.txt`](public/llms.txt) tells an agent how to make a card for its human. The button “Fazer com Claude ou Codex” copies a prompt that points to it. The default path is a link with the words in the URL fragment (`/#tema=natal&titulo=…&frase=…&assina=…`, read by `src/core/prefill.ts`), which is not sent to the server; the person still adds the photo, confirms and publishes. `tests/llms.test.ts` compares the file with the themes and limits in the code and runs its examples.
+[`public/llms.txt`](public/llms.txt) tells an agent how to make a card for its human. The button “Fazer com Claude ou Codex” copies a prompt that points to it. The default path is a link with the words in the URL fragment (`/#tema=natal&titulo=…&frase=…&assina=…`, read by `src/core/prefill.ts`), which is not sent to the server; the person still adds a photo if they want one, confirms and publishes. `tests/llms.test.ts` compares the file with the themes and limits in the code and runs its examples.
 
 ## Run locally
 
@@ -237,7 +237,7 @@ To go back to a version from before this feature, once packs were sold:
 
 ## Caixinha
 
-`/caixinha` is the same creator for doormen, cleaners, waste collectors, mail carriers and others who ask for a year-end tip. The published card gets a "Copiar Pix" button, a QR code and the name the payer should see. It is free, with no paid extras. The photo is optional: without one, the card carries the porcelain animal of the job.
+`/caixinha` is the same creator for doormen, cleaners, waste collectors, mail carriers and others who ask for a year-end tip. The published card gets a "Copiar Pix" button, a QR code and the name the payer should see. It is free, with no paid extras.
 
 - The code is a static BR Code with no amount, built in `src/core/brcode.ts` with the person's key. Money goes straight to them: no AbacatePay, no totals, no way to know who paid or to refund.
 - The key lives in the manifest (`pix`), so it is deleted with the card. It stays out of events, logs, tags, share text, revision history, the AI calls and MCP answers. Changing it takes an edit token. MCP edits and AI rewrites never do, but the MCP owner can still reach one: `set_card_password`, then opening the card on the site with that password.

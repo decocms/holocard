@@ -210,7 +210,7 @@ describe("making a caixinha", () => {
       "animal",
       "own",
       undefined,
-      undefined,
+      "animal",
     ]);
   });
 

@@ -32,7 +32,7 @@ import { HoloCard, MiniCard } from "./HoloCard";
 import { AiImages } from "./Images";
 import { type CreatedCard, isPaying, keepPixVisit, pixVisit, savedCards, storeCards } from "./saved";
 
-/** public/exemplos: shown until there is a photo. Only the animals of /caixinha can be published. */
+/** public/exemplos: the animals, shown and published while there is no photo. */
 const samplePhoto = (name: CardTheme | `caixinha-${CaixinhaJob}`, size = "") => `/exemplos/${name}${size}.webp`;
 
 const THEMES = Object.entries(CARD_THEMES) as Array<[CardTheme, (typeof CARD_THEMES)[CardTheme]]>;
@@ -61,7 +61,7 @@ function sendEvent(name: ClientEvent, from = SOURCE) {
 }
 
 // What the person pastes into Claude, Codex or any agent that opens links.
-const AGENT_PROMPT = `Leia ${location.origin}/llms.txt e me ajude a fazer um cartão holográfico para alguém especial. Me pergunte para quem é, qual é a ocasião e o que eu quero dizer. Depois me mande o link da prévia, para eu pôr a foto e publicar. Se não conseguir abrir esse endereço, me avise.`;
+const AGENT_PROMPT = `Leia ${location.origin}/llms.txt e me ajude a fazer um cartão holográfico para alguém especial. Me pergunte para quem é, qual é a ocasião e o que eu quero dizer. Depois me mande o link da prévia, para eu pôr uma foto, se quiser, e publicar. Se não conseguir abrir esse endereço, me avise.`;
 /** The card written in the link, if any. /caixinha is filled in by hand: the link has no fields for it. */
 const linkedCard = (): Prefill | null => (CAIXINHA ? null : readPrefill(location.hash));
 const LINK_COPIED = "Link copiado";
@@ -134,7 +134,7 @@ export default function App() {
   });
   const draftManifestRef = useRef<CardManifest | null>(returning?.card.manifest ?? null);
   const sealGoneRef = useRef("");
-  // A card that came written in the link, usually by an agent, waiting for the photo.
+  // A card that came written in the link, usually by an agent, waiting for the person to publish it.
   const [arrived] = useState(() => linkedCard());
   const [link, setLink] = useState(arrived);
   // Opened while something was being saved: applied right after.
@@ -258,10 +258,11 @@ export default function App() {
 
   // Back on this tab, the key may have been changed on another device.
   const isCaixinha = Boolean(cardPix);
-  /** A caixinha may have no photo, only the animal of the job. */
-  const picture = (card ? isCaixinha : CAIXINHA && !photo) ? "imagem" : "foto";
   /** What the person answers for when they tick the confirmation. */
-  const publishing = !CAIXINHA ? "esta foto" : photo ? "esta foto e esta chave Pix" : "esta chave Pix";
+  const publishing =
+    [photo && "esta foto", CAIXINHA && "esta chave Pix"].filter(Boolean).join(" e ") || "este cartão";
+  const picture = photo ? "foto" : "imagem";
+  const animal = samplePhoto(CAIXINHA ? `caixinha-${caixinha.job}` : theme);
   // biome-ignore lint/correctness/useExhaustiveDependencies: one listener per card.
   useEffect(() => {
     if (!isCaixinha || !cardId) return;
@@ -424,11 +425,11 @@ export default function App() {
     if (!file) return;
     markStarted();
     // While it opens, the button must not publish the animal in its place.
-    if (CAIXINHA) setBusy("photo");
+    setBusy("photo");
     try {
       const optimized = await optimizePhoto(file);
       if (photoPreview) URL.revokeObjectURL(photoPreview);
-      if (CAIXINHA && !photo) setConsent(false); // it did not speak of a photo
+      if (!photo) setConsent(false); // it did not speak of a photo
       setPhoto(optimized);
       aiPhotoRef.current = fromAi;
       setPhotoPreview(URL.createObjectURL(optimized));
@@ -436,7 +437,7 @@ export default function App() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível abrir essa foto.");
     } finally {
-      if (CAIXINHA) setBusy(null);
+      setBusy(null);
     }
   }
 
@@ -452,7 +453,6 @@ export default function App() {
   async function createCard(event: React.FormEvent) {
     event.preventDefault();
     setError("");
-    if (!photo && !CAIXINHA) return setError("Escolha a sua foto primeiro. A imagem do cartão é só um exemplo.");
     const fields = CAIXINHA
       ? caixinhaFields(caixinha)
       : phraseLost
@@ -464,10 +464,10 @@ export default function App() {
     setBusy("create");
     const fragment = location.hash;
     try {
-      const image = photo ?? (await animalPhoto(caixinha.job));
+      const image = photo ?? (await animalPhoto(animal));
       const data = new FormData();
       data.set("photo", image, "photo.jpg");
-      if (CAIXINHA) data.set("picture", photo ? "own" : "animal");
+      data.set("picture", photo ? "own" : "animal");
       for (const [name, value] of Object.entries(fields)) data.set(name, value);
       data.set("consent", "yes");
       data.set("from", link ? "agente" : SOURCE);
@@ -834,7 +834,7 @@ export default function App() {
   async function deleteCard() {
     if (!card) return;
     const extras = card.paid ? " Os extras que você pagou também se perdem." : "";
-    if (!confirm(`Apagar este cartão e a ${picture} permanentemente?${extras}`)) return;
+    if (!confirm(`Apagar este cartão e a imagem permanentemente?${extras}`)) return;
     setBusy("delete");
     setError("");
     try {
@@ -849,7 +849,7 @@ export default function App() {
       }
       forget(card.id);
       showCard(null);
-      setAnnouncement(`Cartão e ${picture} apagados.`);
+      setAnnouncement("Cartão e imagem apagados.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível apagar.");
     } finally {
@@ -1121,7 +1121,7 @@ export default function App() {
                   }
                 />
               </div>
-              {adjusting ? <p>Toque no texto para escrever. Arraste a {picture} para reposicionar.</p> : null}
+              {adjusting ? <p>Toque no texto para escrever. Arraste a imagem para reposicionar.</p> : null}
             </div>
 
             <div className="screen-controls">
@@ -1270,7 +1270,7 @@ export default function App() {
                 <div className="visual-control-grid">
                 <div className="control-group">
                   <div className="control-label">
-                    <span>Altura da {picture}</span>
+                    <span>Altura da imagem</span>
                     <output>{photoHeightLabel}</output>
                   </div>
                   {azulejo ? (
@@ -1279,7 +1279,7 @@ export default function App() {
                       type="range"
                       min="0"
                       max="3"
-                      aria-label={`Altura da ${picture}`}
+                      aria-label="Altura da imagem"
                       aria-valuetext={photoHeightLabel}
                       value={askedRows(card.manifest) === "auto" ? 0 : photoRows(card.manifest) - 2}
                       onChange={(event) =>
@@ -1297,7 +1297,7 @@ export default function App() {
                     />
                   )}
                   <div className="photo-position-actions">
-                    <small>Arraste a {picture} no cartão para reposicionar.</small>
+                    <small>Arraste a imagem no cartão para reposicionar.</small>
                     <button
                       type="button"
                       onClick={() => updateManifest({ photoPositionX: 50, photoPositionY: 50 })}
@@ -1534,7 +1534,7 @@ export default function App() {
                 </details>
 
                 <button className="delete-button" type="button" onClick={deleteCard} disabled={busy !== null}>
-                  {busy === "delete" ? "Apagando…" : `Apagar cartão e ${picture}`}
+                  {busy === "delete" ? "Apagando…" : "Apagar cartão e imagem"}
                 </button>
                 </div>
               </details>
@@ -1564,8 +1564,8 @@ export default function App() {
                   ) : null}
                   <p>
                     {link?.title || link?.message || link?.signature
-                      ? "O texto já veio no link. Confira e ponha a sua foto."
-                      : "Sua foto, sua frase, direto no zap. É grátis."}
+                      ? "O texto já veio no link. Confira e, se quiser, ponha a sua foto."
+                      : "Sua foto ou um bichinho, sua frase, direto no zap. É grátis."}
                   </p>
                 </>
               )}
@@ -1574,23 +1574,17 @@ export default function App() {
             <div className="screen-card">
               <HoloCard
                 manifest={preview}
-                photoUrl={photoPreview || samplePhoto(CAIXINHA ? `caixinha-${caixinha.job}` : theme)}
+                photoUrl={photoPreview || animal}
                 photoInputId={photo ? undefined : "photo"}
               />
               {photo ? (
-                CAIXINHA && (
-                  <p>
-                    <button className="text-link" type="button" onClick={backToAnimal} disabled={busy !== null}>
-                      Tirar a foto e usar o bichinho
-                    </button>
-                  </p>
-                )
-              ) : (
-                <p className="photo-hint">
-                  {CAIXINHA
-                    ? "Pode publicar com este bichinho ou pôr a sua foto."
-                    : "Imagem de exemplo. Ponha a sua foto."}
+                <p>
+                  <button className="text-link" type="button" onClick={backToAnimal} disabled={busy !== null}>
+                    Tirar a foto e usar o bichinho
+                  </button>
                 </p>
+              ) : (
+                <p className="photo-hint">Com a sua foto fica mais especial. Sem ela, vai este bichinho.</p>
               )}
               {CAIXINHA ? <p>Embaixo do cartão vão o botão “Copiar Pix” e o QR code.</p> : null}
             </div>
@@ -1621,7 +1615,7 @@ export default function App() {
                 <small id="photo-help">
                   {photo
                     ? "O enquadramento dá para ajustar depois."
-                    : `${CAIXINHA ? "Se quiser. " : ""}JPG, PNG ou WebP, até\u00a08\u00a0MB`}
+                    : "Se quiser. JPG, PNG ou WebP, até\u00a08\u00a0MB"}
                 </small>
               </label>
               {imagePacks ? (
@@ -1730,7 +1724,7 @@ export default function App() {
               </button>
               </div>
               <p className="screen-note">
-                {CAIXINHA ? `A ${picture} e o Pix ficam públicos` : "A foto fica pública"} para quem tiver o link. Antes,
+                A {picture} {CAIXINHA ? "e o Pix ficam públicos" : "fica pública"} para quem tiver o link. Antes,
                 uma IA confere a {picture} e o texto.
               </p>
               {CAIXINHA ? null : agentPrompt === "blocked" ? (
@@ -1807,9 +1801,9 @@ async function readJson(response: Response): Promise<ApiPayload> {
   return (await response.json().catch(() => ({}))) as ApiPayload;
 }
 
-/** The animal of the job goes the same way as a photo: JPEG, checked, and stored with the card. */
-async function animalPhoto(job: CaixinhaJob): Promise<Blob> {
-  const response = await fetch(samplePhoto(`caixinha-${job}`));
+/** The animal goes the same way as a photo: JPEG, checked, and stored with the card. */
+async function animalPhoto(url: string): Promise<Blob> {
+  const response = await fetch(url);
   if (!response.ok) throw new Error("Não foi possível abrir a imagem do cartão. Tente de novo.");
   return optimizePhoto(await response.blob());
 }

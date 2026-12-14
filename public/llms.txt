@@ -4,7 +4,7 @@
 
 You are probably an agent helping a person (your human) make a card for someone. There are two ways:
 
-- A. Preview link (default): you write the words, your human opens the link, sees the card, adds the photo and publishes. The words and the photo are not stored on our side before that.
+- A. Preview link (default): you write the words, your human opens the link, sees the card, adds a photo if they want one, and publishes. The words and the photo are not stored on our side before that.
 - B. Publish for them: only when you have the photo file AND your human explicitly agreed to publish it.
 
 When in doubt, use A. Talk to your human in their own language; the words on the card are in pt-BR unless they ask otherwise.
@@ -50,7 +50,7 @@ Example, a birthday card for a grandmother:
 https://holocard.page/#tema=aniversario&titulo=Feliz%20anivers%C3%A1rio%2C%20v%C3%B3%21&frase=Hoje%20o%20primeiro%20peda%C3%A7o%20%C3%A9%20seu.%0AA%20gente%20chega%20%C3%A0s%2016h%21&assina=Com%20amor%2C%20Ju
 ```
 
-Send your human the whole link as a plain URL, and tell them what to do: open it, look at the card, add the photo, tick the confirmation ("Sou maior de 18 e posso publicar esta foto.") and tap "Criar meu cartão". Say that you cannot add the photo or tick the confirmation for them. To change the words, they can type on the page or you can send a new link.
+Send your human the whole link as a plain URL, and tell them what to do: open it, look at the card, add a photo if they want one, tick the confirmation ("Sou maior de 18 e posso publicar esta foto.", or "este cartão" without a photo) and tap "Criar meu cartão". Without a photo, the card is published with the porcelain animal of the theme that they see on it; a personal photo makes a better card. Say that you cannot add the photo or tick the confirmation for them. To change the words, they can type on the page or you can send a new link.
 
 ## B. Publish for your human
 
