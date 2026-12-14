@@ -57,6 +57,8 @@ The public card route is single-purpose: one centered card, the recipient messag
 
 A caixinha (`/caixinha`) keeps both screens and adds one thing to each: the Pix key in the form, and a white Pix panel after the card on the public page, which then scrolls. On a phone the copy button shows on the first screen and the QR code comes after it; on a wide screen the panel stands beside the card. Its color is cardboard brown.
 
+While the paid AI pictures are on, a white tile “Criar com IA” sits under the photo tile and opens one dialog: packs, Pix, request, picture. The price is on the tile. The result becomes the photo of the card like any other.
+
 The preview image for WhatsApp repeats the photo, the title and the tiles, big enough to be known at 280px wide.
 
 ## Motion

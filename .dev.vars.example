@@ -4,3 +4,5 @@ RATE_LIMIT_SALT=replace-with-another-long-random-token
 # Pix is off unless both, and the SELLER_* vars of wrangler.jsonc, are set.
 # ABACATEPAY_API_KEY=
 # ABACATEPAY_WEBHOOK_SECRET=
+# Paid AI pictures also need AI_IMAGES=on, here or in wrangler.jsonc.
+# OPENROUTER_API_KEY=

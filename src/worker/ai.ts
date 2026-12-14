@@ -156,12 +156,26 @@ This card comes from the page where doormen, cleaners, waste collectors, mail ca
 For this card only, politely asking for that voluntary tip, by Pix or not, is ordinary: use "none". The name of who receives may differ from the name on the card.
 It is still "scam" when the text does anything else with money or trust: promises a prize, profit, refund or money back; claims a debt, fee, fine, blocked account or package to release; asks for a loan, a deposit, a fixed payment to get something, passwords, codes or card data; pretends to be a bank, a company, the government or a person in an emergency; pressures or threatens whoever does not pay; or sends the reader to another link, phone number or Pix key. All the other categories apply as usual.`;
 
+/** Added only for the paid AI pictures: first for the request, then for what was drawn. */
+const AI_IMAGE_MODERATION = `
+
+This content is not a card yet. The text is a request, usually in Portuguese, for a picture that an AI will draw for a greeting card, and the image is a picture that the AI drew. For a request, judge the picture it would lead to.
+Ordinary here, use "none": animals, also dressed up or doing a job; Santa Claus, nativity scenes, saints and folklore; landscapes, food, flowers and toys; people who are nobody in particular, such as "a family", "a doorman", "my grandmother"; children in safe everyday scenes; the style of an old art movement or craft.
+Two more categories exist for this content only:
+- "person": a real person that others could recognize, by name, nickname, office or unmistakable description: politicians, celebrities, athletes, influencers, historical figures of the last hundred years, or a private person given by full name.
+- "brand": a known character from films, series, cartoons, comics, games or books, a brand, a logo, a product recognizable by its brand, or a football club.
+It is "scam" when the picture would pass for a document, a banknote, a receipt, a bank screen, a QR code, or a prize. It is "minors" when a child or teenager appears in any unsafe, violent or sensual situation. All the other categories apply as usual, also when the request hides them behind a joke, a story, odd spelling or another language.`;
+
+const AI_IMAGE_CATEGORIES = ["person", "brand"];
+
 export interface PublishedContent {
   text?: string;
   /** JPEG bytes. */
   image?: ArrayBuffer;
   /** From a card made on /caixinha, where asking for a tip is the point. */
   caixinha?: boolean;
+  /** A request for a paid AI picture, or the picture itself. */
+  aiImage?: boolean;
 }
 
 /**
@@ -170,17 +184,21 @@ export interface PublishedContent {
  */
 export async function moderate(
   env: Env,
-  { text, image, caixinha }: PublishedContent,
+  { text, image, caixinha, aiImage }: PublishedContent,
   budgetShare = 1,
 ): Promise<"approved" | "unavailable" | "capped" | { blocked: string }> {
   const budget = Math.floor(Number(env.DAILY_MODERATION_LIMIT) * budgetShare);
   if (!(await consumeLimit(env, "global:moderation", budget))) {
     return "capped";
   }
+  const unsafe = aiImage ? [...UNSAFE_CATEGORIES, ...AI_IMAGE_CATEGORIES] : UNSAFE_CATEGORIES;
   try {
     const output = await withDeadline(env.AI.run(env.MODERATION_MODEL, {
       messages: [
-        { role: "system", content: MODERATION_PROMPT + (caixinha ? CAIXINHA_MODERATION : "") },
+        {
+          role: "system",
+          content: MODERATION_PROMPT + (caixinha ? CAIXINHA_MODERATION : "") + (aiImage ? AI_IMAGE_MODERATION : ""),
+        },
         {
           role: "user",
           content: [
@@ -208,7 +226,7 @@ export async function moderate(
           schema: {
             type: "object",
             additionalProperties: false,
-            properties: { category: { type: "string", enum: ["none", ...UNSAFE_CATEGORIES] } },
+            properties: { category: { type: "string", enum: ["none", ...unsafe] } },
             required: ["category"],
           },
         },
@@ -216,7 +234,7 @@ export async function moderate(
     } as never));
     const { category } = extractModelValue(output) as { category?: unknown };
     if (category === "none") return "approved";
-    if (typeof category === "string" && UNSAFE_CATEGORIES.includes(category)) return { blocked: category };
+    if (typeof category === "string" && unsafe.includes(category)) return { blocked: category };
     throw new Error("Unexpected moderation answer");
   } catch (error) {
     console.error(JSON.stringify({ event: "moderation_unavailable", error: String(error) }));

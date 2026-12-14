@@ -10,6 +10,15 @@ mock.module("../src/worker/mcp-resources", () => ({
   readResource: () => null,
 }));
 
+mock.module("cloudflare:workers", () => ({
+  WorkflowEntrypoint: class {
+    constructor(
+      _context: unknown,
+      public env: Env,
+    ) {}
+  },
+}));
+
 type AiCall = { model: string; input: { messages: Array<{ role: string; content: unknown }> } };
 
 export const MANIFEST = {

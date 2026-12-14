@@ -21,6 +21,14 @@ export async function consumeLimit(
   return row !== null && row.count <= max;
 }
 
+/** How many uses were counted today, without counting one more. */
+export async function usedToday(env: Env, key: string): Promise<number> {
+  const row = await env.DB.prepare("SELECT count FROM usage_limits WHERE identity_hash = ? AND window_start = ?")
+    .bind(key, new Date().toISOString().slice(0, 10))
+    .first<{ count: number }>();
+  return row?.count ?? 0;
+}
+
 /** Gives back one use counted today. */
 export async function refundLimit(env: Env, key: string): Promise<void> {
   await env.DB.prepare(

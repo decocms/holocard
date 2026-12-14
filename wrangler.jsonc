@@ -12,6 +12,11 @@
     "DAILY_AI_LIMIT": "3000",
     "MODERATION_MODEL": "@cf/google/gemma-4-26b-a4b-it",
     "DAILY_MODERATION_LIMIT": "5000",
+    // Paid AI pictures: off unless this is "on", OPENROUTER_API_KEY is set and Pix is on.
+    "AI_IMAGES": "off",
+    "IMAGE_MODEL": "google/gemini-nano-banana-3",
+    // The spending cap: paid calls a day, for everyone together.
+    "DAILY_IMAGE_LIMIT": "100",
     // Shown on the terms, privacy and refund pages. Pix stays off while any is empty.
     "SELLER_NAME": "DECO PLATAFORMA DIGITAL LTDA.",
     "SELLER_CNPJ": "47.563.279/0001-85",
@@ -39,6 +44,10 @@
     "binding": "AI",
     "remote": true
   },
+  // Draws the paid pictures: goes on when the phone that asked is gone.
+  "workflows": [
+    { "name": "holocard-images", "binding": "IMAGE_JOBS", "class_name": "ImageJob" }
+  ],
   "ratelimits": [
     { "name": "EVENTS_LIMITER", "namespace_id": "20261213", "simple": { "limit": 120, "period": 60 } }
   ],

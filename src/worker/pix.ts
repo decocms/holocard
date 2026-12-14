@@ -1,6 +1,6 @@
 // Pix through AbacatePay (API v2). An account may serve other products too, so
 // every event is matched to an order of ours before anything happens.
-import { PRICE_CENTS } from "@/core/types";
+import { type IMAGE_PACKS, PRICE_CENTS } from "@/core/types";
 import { sha256, timingSafeEqual } from "./auth";
 import { HttpError, republishCard, requireEditableCard, resolveOrigin } from "./cards";
 import { clientAddress, consumeLimit } from "./limits";
@@ -22,6 +22,7 @@ const SIGNING_KEY =
 
 interface OrderRow {
   id: string;
+  /** The card. For a pack of AI pictures, the hash of the wallet. */
   card_id: string;
   charge_id: string | null;
   amount_cents: number;
@@ -30,6 +31,8 @@ interface OrderRow {
   qr: string | null;
   is_test: number;
   expires_at: number;
+  /** Pictures in the pack. 0 for the extras of a card, undefined before migration 0008. */
+  credits?: number;
 }
 
 /** All or nothing: without the webhook someone could pay and never get it, and
@@ -42,6 +45,11 @@ export function pixEnabled(env: Env): boolean {
     env.SELLER_CNPJ,
     env.SELLER_CONTACT,
   ].every((value) => value?.trim());
+}
+
+/** The paid AI pictures have their own switch, and nothing to sell without Pix. */
+export function imagesEnabled(env: Env): boolean {
+  return (env.AI_IMAGES as string) === "on" && Boolean(env.OPENROUTER_API_KEY?.trim()) && pixEnabled(env);
 }
 
 type PixAnswer = { paid: true } | { paid: false; brCode: string; qr: string; expiresInMs: number };
@@ -57,14 +65,64 @@ export async function startPix(
   if ((JSON.parse(card.manifest_json) as { pix?: unknown }).pix) {
     throw new HttpError(409, "A caixinha é grátis. Não tem nada para pagar aqui.");
   }
+  return sell(env, request, {
+    owner: card.id,
+    cents: PRICE_CENTS,
+    description: "Holocard: extras de um cartão",
+    paidBefore: 0,
+    isPaid: async () => Boolean((await requireEditableCard(env, input.id, input.editToken)).paid),
+  });
+}
 
+/** A pack of AI pictures for a wallet, which may buy as many as it wants, one Pix at a time. */
+export async function startImagePix(
+  env: Env,
+  request: Request,
+  wallet: string,
+  pack: (typeof IMAGE_PACKS)[number],
+): Promise<PixAnswer> {
+  // Another pack was picked. The old code can still be paid, and is still honored.
+  await env.DB.prepare(
+    "UPDATE orders SET status = 'expired' WHERE card_id = ? AND status = 'pending' AND credits NOT IN (0, ?)",
+  )
+    .bind(wallet, pack.images)
+    .run();
+  const countPaid = async () =>
+    (
+      await env.DB.prepare("SELECT COUNT(*) AS count FROM orders WHERE card_id = ? AND status = 'paid'")
+        .bind(wallet)
+        .first<{ count: number }>()
+    )?.count ?? 0;
+  const paidBefore = await countPaid();
+  return sell(env, request, {
+    owner: wallet,
+    cents: pack.cents,
+    description: `Holocard: ${pack.images === 1 ? "1 imagem feita por IA" : `${pack.images} imagens feitas por IA`}`,
+    credits: pack.images,
+    paidBefore,
+    isPaid: async () => (await countPaid()) > paidBefore,
+  });
+}
+
+interface Sale {
+  /** Goes in orders.card_id. */
+  owner: string;
+  cents: number;
+  description: string;
+  credits?: number;
+  /** Paid orders of this owner when the sale began. One more means there is nothing left to charge. */
+  paidBefore: number;
+  isPaid: () => Promise<boolean>;
+}
+
+async function sell(env: Env, request: Request, sale: Sale): Promise<PixAnswer> {
   await env.DB.prepare(
     "UPDATE orders SET status = 'expired' WHERE card_id = ? AND status = 'pending' AND expires_at <= ?",
   )
-    .bind(card.id, Date.now() + REUSE_MARGIN_MS)
+    .bind(sale.owner, Date.now() + REUSE_MARGIN_MS)
     .run();
   const pending = await env.DB.prepare("SELECT * FROM orders WHERE card_id = ? AND status = 'pending'")
-    .bind(card.id)
+    .bind(sale.owner)
     .first<OrderRow>();
   if (pending?.br_code && pending.qr) {
     return {
@@ -86,7 +144,7 @@ export async function startPix(
     `SELECT * FROM orders WHERE card_id = ? AND charge_id IS NOT NULL AND status IN ('pending', 'expired')
      ORDER BY created_at DESC LIMIT 1`,
   )
-    .bind(card.id)
+    .bind(sale.owner)
     .first<OrderRow>();
   if (previous) {
     try {
@@ -95,7 +153,7 @@ export async function startPix(
       console.error(JSON.stringify({ event: "pix_check_failed", order: previous.id, error: String(error) }));
       throw new HttpError(503, "Não conseguimos conferir seu Pix anterior. Tente de novo em um minuto.");
     }
-    if ((await requireEditableCard(env, input.id, input.editToken)).paid) return { paid: true };
+    if (await sale.isPaid()) return { paid: true };
   }
 
   // Claims the card before the paid call. An abandoned claim lasts 30 seconds.
@@ -104,23 +162,26 @@ export async function startPix(
   const now = Date.now();
   const claim = await env.DB.prepare(
     `INSERT OR IGNORE INTO orders (id, card_id, amount_cents, expires_at, created_at)
-     SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM orders WHERE card_id = ? AND status = 'paid')`,
+     SELECT ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM orders WHERE card_id = ? AND status = 'paid') <= ?`,
   )
-    .bind(orderId, card.id, PRICE_CENTS, now + REUSE_MARGIN_MS + 30_000, now, card.id)
+    .bind(orderId, sale.owner, sale.cents, now + REUSE_MARGIN_MS + 30_000, now, sale.owner, sale.paidBefore)
     .run();
   if (claim.meta.changes !== 1) {
-    if ((await requireEditableCard(env, input.id, input.editToken)).paid) return { paid: true };
+    if (await sale.isPaid()) return { paid: true };
     throw new HttpError(409, "Seu Pix já está sendo gerado. Espere alguns segundos e tente de novo.");
   }
 
   try {
-    const charge = await createCharge(env, orderId, card.id);
+    if (sale.credits) {
+      await env.DB.prepare("UPDATE orders SET credits = ? WHERE id = ?").bind(sale.credits, orderId).run();
+    }
+    const charge = await createCharge(env, orderId, sale);
     await env.DB.prepare(
       "UPDATE orders SET charge_id = ?, br_code = ?, qr = ?, expires_at = ?, is_test = ? WHERE id = ?",
     )
       .bind(charge.id, charge.brCode, charge.qr, charge.expiresAt, charge.test ? 1 : 0, orderId)
       .run();
-    await track(env, "pix_created", { dims: { order: orderId, test: charge.test } });
+    await track(env, "pix_created", { dims: { order: orderId, test: charge.test, ...(sale.credits && { credits: sale.credits }) } });
     return { paid: false, brCode: charge.brCode, qr: charge.qr, expiresInMs: charge.expiresAt - Date.now() };
   } catch (error) {
     console.error(JSON.stringify({ event: "pix_create_failed", order: orderId, error: String(error) }));
@@ -129,15 +190,15 @@ export async function startPix(
   }
 }
 
-async function createCharge(env: Env, orderId: string, cardId: string) {
+async function createCharge(env: Env, orderId: string, sale: Sale) {
   const { ok, status, data } = await callProvider(env, "/transparents/create", {
     method: "PIX",
     data: {
-      amount: PRICE_CENTS,
-      description: "Holocard: extras de um cartão",
+      amount: sale.cents,
+      description: sale.description,
       expiresIn: CHARGE_SECONDS,
       externalId: orderId,
-      metadata: { app: APP, orderId, cardId },
+      metadata: { app: APP, orderId, cardId: sale.owner },
     },
   });
   const image = typeof data?.brCodeBase64 === "string" ? data.brCodeBase64.replace(/^data:image\/png;base64,/, "") : "";
@@ -146,7 +207,7 @@ async function createCharge(env: Env, orderId: string, cardId: string) {
     typeof data?.id !== "string" ||
     typeof data.brCode !== "string" ||
     !data.brCode ||
-    data.amount !== PRICE_CENTS ||
+    data.amount !== sale.cents ||
     !/^[A-Za-z0-9+/]+=*$/.test(image)
   ) {
     throw new Error(`unexpected answer from the provider (${status})`);
@@ -272,8 +333,9 @@ async function markPaid(env: Env, order: OrderRow, origin: string): Promise<"pai
       `INSERT INTO events (name, value, dims, ts)
        SELECT 'revenue_brl', amount_cents / 100.0, ?, ? FROM orders
        WHERE id = ? AND status IN ('pending', 'expired') AND is_test = 0`,
-    ).bind(JSON.stringify({ order: order.id }), now, order.id),
-    env.DB.prepare(
+    ).bind(JSON.stringify({ order: order.id, ...(order.credits && { credits: order.credits }) }), now, order.id),
+    // A pack needs no card, and buying two is not a mistake.
+    ...(order.credits ? [] : [env.DB.prepare(
       `INSERT INTO messages (id, room, author, content, created_at)
        SELECT ?, ?, 'site', 'Pix pago que precisa de reembolso. ' || problem || char(10) || 'Pedido: ' || id, ?
        FROM (
@@ -284,7 +346,7 @@ async function markPaid(env: Env, order: OrderRow, origin: string): Promise<"pai
          END AS problem
          FROM orders WHERE id = ? AND status IN ('pending', 'expired')
        ) WHERE problem IS NOT NULL`,
-    ).bind(crypto.randomUUID(), PAYMENTS_ROOM, now, order.id),
+    ).bind(crypto.randomUUID(), PAYMENTS_ROOM, now, order.id)]),
     // Never from 'refunded': a late "paid" must not undo a refund.
     env.DB.prepare(
       "UPDATE orders SET status = 'paid', paid_at = ? WHERE id = ? AND status IN ('pending', 'expired')",
@@ -313,7 +375,10 @@ async function markRefunded(env: Env, order: OrderRow, origin: string): Promise<
   return changed ? "refunded" : "duplicate";
 }
 
-/** Owner only (MCP). The whole amount goes back and the card returns to the free version. */
+/**
+ * Owner only (MCP). The whole amount goes back. The card returns to the free version; a pack
+ * loses the credits that were left, because only paid orders have credits.
+ */
 export async function refundOrder(env: Env, id: string, confirm: unknown, origin: string) {
   if (confirm !== true) throw new Error("Refund not made: pass confirm: true after the owner approves this order.");
   if (!env.ABACATEPAY_API_KEY) throw new Error("ABACATEPAY_API_KEY is not configured.");
@@ -330,7 +395,7 @@ export async function refundOrder(env: Env, id: string, confirm: unknown, origin
   // Asking twice is safe: they refuse the second one, and that tells us the first worked.
   const done = answer.ok ? answer.data?.status === "COMPLETE" : /já foi reembolsada/i.test(answer.error);
   if (!answer.ok && !done) throw new Error(`AbacatePay refused the refund: ${answer.error || answer.status}`);
-  if (!done) return { id, status: "paid", note: "Refund accepted; the card changes when the webhook confirms it." };
+  if (!done) return { id, status: "paid", note: "Refund accepted; it takes effect here when the webhook confirms it." };
   await markRefunded(env, order, origin);
   return { id, status: "refunded" };
 }
@@ -348,7 +413,8 @@ export async function checkOrder(env: Env, id: string, origin: string) {
 export async function listOrders(env: Env, cardId: string | null) {
   const { results } = await env.DB.prepare(
     `SELECT id, card_id, charge_id, amount_cents, status, is_test, created_at, expires_at, paid_at, refunded_at,
-       EXISTS (SELECT 1 FROM cards WHERE cards.id = orders.card_id) AS card_exists
+       EXISTS (SELECT 1 FROM cards WHERE cards.id = orders.card_id) AS card_exists, credits,
+       (SELECT COUNT(*) FROM ai_images WHERE order_id = orders.id AND status != 'failed') AS images_used
      FROM orders WHERE ? IS NULL OR card_id = ?
      ORDER BY status = 'paid' DESC, created_at DESC LIMIT 50`,
   )
