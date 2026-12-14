@@ -456,7 +456,7 @@ export default function App() {
       remember(created);
       showCard(created);
       setAnnouncement("Cartão publicado.");
-      if (aiPhotoRef.current) sendEvent("image_used");
+      if (photo && aiPhotoRef.current) sendEvent("image_used");
       setPhoto(null);
       URL.revokeObjectURL(photoPreview);
       setPhotoPreview("");
