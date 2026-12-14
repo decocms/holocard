@@ -170,8 +170,9 @@ const AI_IMAGE_CATEGORIES = ["person", "brand"];
 
 export interface PublishedContent {
   text?: string;
-  /** JPEG bytes. */
+  /** JPEG bytes, unless imageType says otherwise. */
   image?: ArrayBuffer;
+  imageType?: string;
   /** From a card made on /caixinha, where asking for a tip is the point. */
   caixinha?: boolean;
   /** A request for a paid AI picture, or the picture itself. */
@@ -184,7 +185,7 @@ export interface PublishedContent {
  */
 export async function moderate(
   env: Env,
-  { text, image, caixinha, aiImage }: PublishedContent,
+  { text, image, imageType = "image/jpeg", caixinha, aiImage }: PublishedContent,
   budgetShare = 1,
 ): Promise<"approved" | "unavailable" | "capped" | { blocked: string }> {
   const budget = Math.floor(Number(env.DAILY_MODERATION_LIMIT) * budgetShare);
@@ -208,7 +209,7 @@ export async function moderate(
                   {
                     type: "image_url",
                     image_url: {
-                      url: `data:image/jpeg;base64,${Buffer.from(image).toString("base64")}`,
+                      url: `data:${imageType};base64,${Buffer.from(image).toString("base64")}`,
                     },
                   },
                 ]

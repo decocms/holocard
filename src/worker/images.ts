@@ -1,12 +1,12 @@
 // Pictures made by AI, paid with credits. There are no accounts: whoever has the key of a
 // wallet has its credits and its pictures, and the server only knows the hash of the key.
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
-import { IMAGE_DAYS, IMAGE_PACKS, IMAGE_PROMPT_MAX } from "@/core/types";
+import { IMAGE_DAYS, IMAGE_PACKS, IMAGE_PROMPT_MAX, IMAGE_REFUSALS } from "@/core/types";
 import { moderate } from "./ai";
 import { sha256 } from "./auth";
-import { HttpError, requireJpeg } from "./cards";
+import { HttpError } from "./cards";
 import { clientAddress, consumeLimit, usedToday } from "./limits";
-import { imagesEnabled, startImagePix } from "./pix";
+import { checkImagePix, imagesEnabled, startImagePix } from "./pix";
 import { track } from "./track";
 
 const API = "https://openrouter.ai/api/v1/images";
@@ -19,39 +19,64 @@ const WALLET_DAILY_LIMIT = 40;
 const ADDRESS_DAILY_LIMIT = 80;
 /** A refused request gives the credit back but still cost us the checks, and maybe the picture. */
 const REFUSED_DAILY_LIMIT = 5;
-/** After the provider refuses us, nothing is sold until it works again or this passes. */
+/** The pictures leave the last part of the day's safety checks to the cards. */
+const CHECKS_SHARE = 0.8;
+/** This many outages in a row, inside this time, stop the sales until something works again. */
+const OUTAGES = 3;
 const DOWN_MS = 30 * 60_000;
 
 /**
- * Why there is no picture. The credit is back in every case.
+ * Why there is no picture. The credit is back, except after too many refused pictures in one pack.
  * text: the request was refused. image: the result was refused. check: the safety check is out.
- * cap: the day is full. down: the provider is out. failed: anything else.
+ * cap: the day is full. down: the provider is out. account: the provider refuses our key or
+ * our balance. failed: anything else.
  */
-type Failure = "text" | "image" | "check" | "cap" | "down" | "failed";
+type Failure = "text" | "image" | "check" | "cap" | "down" | "account" | "failed";
+type Pause = "cap" | "down" | "closed";
 
 interface ImageRow {
   id: string;
-  status: "pending" | "running" | "done" | "failed";
+  status: "pending" | "running" | "done" | "failed" | "spent";
   prompt: string;
   error: Failure | null;
 }
 
-const fileKey = (id: string) => `images/${id}.jpg`;
+const fileKey = (id: string) => `images/${id}`;
 
 async function requireWallet(env: Env, request: Request): Promise<string> {
   if (!imagesEnabled(env)) throw new HttpError(404, "As imagens por IA não estão disponíveis.");
-  const key = request.headers.get("x-wallet") ?? "";
+  // "key" in the name matters: Cloudflare hides the value of such headers in the logs.
+  const key = request.headers.get("x-wallet-key") ?? "";
   if (!/^[0-9a-f]{64}$/.test(key)) throw new HttpError(401, "Este link de imagens não é válido.");
   return sha256(key);
 }
 
-/** "cap" or "down" while a credit could not be used: then nothing is sold. */
-async function pauseReason(env: Env): Promise<"cap" | "down" | null> {
-  if ((await usedToday(env, DAILY_CAP)) >= Number(env.DAILY_IMAGE_LIMIT)) return "cap";
-  const last = await env.DB.prepare(
-    "SELECT error, updated_at FROM ai_images WHERE status IN ('done', 'failed') ORDER BY created_at DESC, rowid DESC LIMIT 1",
-  ).first<{ error: string | null; updated_at: number }>();
-  return last?.error === "down" && last.updated_at > Date.now() - DOWN_MS ? "down" : null;
+/** Why nothing is sold now: a credit could not be used, or the owner closed the sales. */
+async function pauseReason(env: Env): Promise<Pause | null> {
+  if (env.AI_IMAGES !== ("on" as string)) return "closed";
+  if (
+    (await usedToday(env, DAILY_CAP)) >= Number(env.DAILY_IMAGE_LIMIT) ||
+    (await usedToday(env, "global:moderation")) >= Math.floor(Number(env.DAILY_MODERATION_LIMIT) * CHECKS_SHARE)
+  ) {
+    return "cap";
+  }
+  const since = Date.now() - DOWN_MS;
+  const { results } = await env.DB.prepare(
+    `SELECT error FROM ai_images WHERE status NOT IN ('pending', 'running') AND updated_at > ? AND created_at > ?
+     ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+  )
+    .bind(since, since - STALE_MS, OUTAGES)
+    .all<{ error: Failure | null }>();
+  if (results[0]?.error === "account") return "down";
+  if (results.length === OUTAGES && results.every(({ error }) => error === "down" || error === "account")) return "down";
+  // The same safety check serves the cards, so their failures count too.
+  const unchecked = await env.DB.prepare(
+    `SELECT COUNT(*) AS count FROM events WHERE name = 'moderation_unavailable' AND ts >
+       max(?1, (SELECT COALESCE(MAX(ts), 0) FROM events WHERE name IN ('card_created', 'image_made') AND ts > ?1))`,
+  )
+    .bind(since)
+    .first<{ count: number }>();
+  return (unchecked?.count ?? 0) >= OUTAGES ? "down" : null;
 }
 
 /** Everything the window of the pictures shows. */
@@ -97,19 +122,25 @@ export async function readWallet(env: Env, request: Request) {
   return walletState(env, await requireWallet(env, request));
 }
 
+const NOT_SELLING: Record<Pause, string> = {
+  cap: "Chegamos ao limite de imagens de hoje. Nada foi cobrado. Volte amanhã.",
+  down: "As imagens estão fora do ar agora. Nada foi cobrado. Tente de novo mais tarde.",
+  closed: "Não estamos vendendo imagens agora. Nada foi cobrado.",
+};
+
+/** For a payment that did not show up: asks AbacatePay about every recent code. */
+export async function checkPayments(env: Env, request: Request) {
+  const wallet = await requireWallet(env, request);
+  await checkImagePix(env, request, wallet);
+  return walletState(env, wallet);
+}
+
 export async function buyImages(env: Env, request: Request, images: unknown) {
   const wallet = await requireWallet(env, request);
   const pack = IMAGE_PACKS.find((item) => item.images === images);
   if (!pack) throw new HttpError(400, "Escolha um pacote da lista.");
   const pause = await pauseReason(env);
-  if (pause) {
-    throw new HttpError(
-      503,
-      pause === "cap"
-        ? "Chegamos ao limite de imagens de hoje. Nada foi cobrado. Volte amanhã."
-        : "As imagens estão fora do ar agora. Nada foi cobrado. Tente de novo mais tarde.",
-    );
-  }
+  if (pause) throw new HttpError(503, NOT_SELLING[pause]);
   await startImagePix(env, request, wallet, pack);
   return walletState(env, wallet);
 }
@@ -192,6 +223,21 @@ export async function readImage(env: Env, request: Request, id: string): Promise
   return file;
 }
 
+/** The owner of a picture erases it before its time. The credit it used stays used. */
+export async function eraseImage(env: Env, request: Request, id: string) {
+  const wallet = await requireWallet(env, request);
+  const mine = await env.DB.prepare(
+    `SELECT 1 FROM ai_images JOIN orders ON orders.id = ai_images.order_id
+     WHERE ai_images.id = ? AND orders.card_id = ? AND ai_images.status NOT IN ('pending', 'running')`,
+  )
+    .bind(id, wallet)
+    .first();
+  if (!mine) throw new HttpError(404, "Essa imagem não existe mais.");
+  await env.CARDS.delete(fileKey(id));
+  await env.DB.prepare("UPDATE ai_images SET prompt = NULL WHERE id = ?").bind(id).run();
+  return walletState(env, wallet);
+}
+
 /**
  * A request dies about 30 seconds after the phone leaves, and a picture can take longer.
  * A workflow has its own life, so a picture we paid for is always saved.
@@ -214,7 +260,7 @@ export async function drawImage(env: Env, id: string): Promise<void> {
   if (!job) return;
 
   let cost = 0;
-  const draw = async (): Promise<ArrayBuffer | Failure> => {
+  const draw = async (): Promise<Drawing | Failure> => {
     const refused = await check(env, { text: job.prompt }, 2);
     if (refused) return refused;
     if (!(await consumeLimit(env, DAILY_CAP, Number(env.DAILY_IMAGE_LIMIT)))) return "cap";
@@ -222,13 +268,13 @@ export async function drawImage(env: Env, id: string): Promise<void> {
     if (typeof answer === "string") return answer;
     cost = answer.cost;
     // It is already paid for: insist a little more before giving up on it.
-    return (await check(env, { image: answer.image }, 3)) ?? answer.image;
+    return (await check(env, answer, 3)) ?? answer;
   };
   try {
     const result = await draw();
     if (typeof result === "string") return await failImage(env, id, result, cost);
     const save = () =>
-      env.CARDS.put(fileKey(id), result, { httpMetadata: { contentType: "image/jpeg" } });
+      env.CARDS.put(fileKey(id), result.image, { httpMetadata: { contentType: result.imageType } });
     await save().catch(save);
   } catch (error) {
     console.error(JSON.stringify({ event: "image_failed", id, error: String(error) }));
@@ -245,21 +291,34 @@ export async function drawImage(env: Env, id: string): Promise<void> {
 }
 
 /** Null when approved. The check sometimes hangs, and the next try usually answers at once. */
-async function check(env: Env, content: { text?: string; image?: ArrayBuffer }, tries: number): Promise<Failure | null> {
+async function check(
+  env: Env,
+  { text, image, imageType }: { text?: string } & Partial<Drawing>,
+  tries: number,
+): Promise<Failure | null> {
   for (let attempt = 0; attempt < tries; attempt++) {
-    const verdict = await moderate(env, { ...content, aiImage: true }, 0.8);
+    const verdict = await moderate(env, { text, image, imageType, aiImage: true }, CHECKS_SHARE);
     if (verdict === "approved") return null;
-    if (typeof verdict === "object") return content.text ? "text" : "image";
+    if (verdict === "capped") return "cap";
+    if (typeof verdict === "object") return text ? "text" : "image";
   }
+  await track(env, "moderation_unavailable", { dims: { stage: "image" } });
   return "check";
 }
 
-/** A failed picture does not count against its order, which is how the credit comes back. */
+/**
+ * A failed picture does not count against its order, which is how the credit comes back.
+ * A refused picture was drawn and paid for, so that only happens a few times in each pack.
+ */
 async function failImage(env: Env, id: string, reason: Failure, cost = 0): Promise<void> {
   await env.DB.prepare(
-    "UPDATE ai_images SET status = 'failed', error = ?, updated_at = ? WHERE id = ? AND status IN ('pending', 'running')",
+    `UPDATE ai_images SET error = ?1, updated_at = ?2, status = CASE
+       WHEN ?1 = 'image' AND (
+         SELECT COUNT(*) FROM ai_images AS other WHERE other.order_id = ai_images.order_id AND other.error = 'image'
+       ) >= ?3 THEN 'spent' ELSE 'failed' END
+     WHERE id = ?4 AND status IN ('pending', 'running')`,
   )
-    .bind(reason, Date.now(), id)
+    .bind(reason, Date.now(), IMAGE_REFUSALS, id)
     .run();
   await track(env, "image_failed", { dims: { reason, cost } });
 }
@@ -272,7 +331,23 @@ Follow the style they asked for. If they did not ask for one, make it warm, colo
 One clear main subject, whole and centered, easy to recognize at a small size, on a simple background with some free space at every edge.
 No text, letters, numbers, logos, watermarks, borders or frames. No real identifiable people, no known characters, no brands.`;
 
-async function callModel(env: Env, prompt: string): Promise<{ image: ArrayBuffer; cost: number } | "down" | "failed"> {
+interface Drawing {
+  image: ArrayBuffer;
+  imageType: string;
+}
+
+/** Looks at the bytes. The browser turns any of these into a JPEG before it goes on a card. */
+function imageTypeOf(image: ArrayBuffer): string | null {
+  const start = Buffer.from(image).toString("latin1", 0, 12);
+  if (start.startsWith("\xff\xd8\xff")) return "image/jpeg";
+  if (start.startsWith("\x89PNG\r\n")) return "image/png";
+  return /^RIFF[^]{4}WEBP$/.test(start) ? "image/webp" : null;
+}
+
+async function callModel(
+  env: Env,
+  prompt: string,
+): Promise<(Drawing & { cost: number }) | "down" | "account" | "failed"> {
   let response: Response;
   try {
     response = await fetch(API, {
@@ -293,16 +368,17 @@ async function callModel(env: Env, prompt: string): Promise<{ image: ArrayBuffer
   }
   if (!response.ok) {
     console.error(JSON.stringify({ event: "image_provider_refused", status: response.status }));
-    // No money, no key, too busy or broken: the next person would get the same.
-    return [401, 402, 429].includes(response.status) || response.status >= 500 ? "down" : "failed";
+    if (response.status === 401 || response.status === 402) return "account"; // the next person would get the same
+    return response.status === 429 || response.status >= 500 ? "down" : "failed";
   }
   const answer = (await response.json()) as {
     data?: Array<{ b64_json?: string }>;
     usage?: { cost?: number };
   };
   const image = new Uint8Array(Buffer.from(answer.data?.[0]?.b64_json ?? "", "base64")).buffer;
-  requireJpeg(image);
-  return { image, cost: Number(answer.usage?.cost) || 0 };
+  const imageType = imageTypeOf(image);
+  if (!imageType) throw new Error("the provider did not send a picture");
+  return { image, imageType, cost: Number(answer.usage?.cost) || 0 };
 }
 
 /** Daily. What was put on a card is a copy that belongs to the card, so it stays. */

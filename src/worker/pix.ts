@@ -47,9 +47,12 @@ export function pixEnabled(env: Env): boolean {
   ].every((value) => value?.trim());
 }
 
-/** The paid AI pictures have their own switch, and nothing to sell without Pix. */
+/**
+ * The paid AI pictures have their own switch: "on", "off", or "no-sales", where what was
+ * already paid for keeps working and nothing new is sold. They also need Pix.
+ */
 export function imagesEnabled(env: Env): boolean {
-  return (env.AI_IMAGES as string) === "on" && Boolean(env.OPENROUTER_API_KEY?.trim()) && pixEnabled(env);
+  return ["on", "no-sales"].includes(env.AI_IMAGES) && Boolean(env.OPENROUTER_API_KEY?.trim()) && pixEnabled(env);
 }
 
 type PixAnswer = { paid: true } | { paid: false; brCode: string; qr: string; expiresInMs: number };
@@ -115,6 +118,9 @@ interface Sale {
   isPaid: () => Promise<boolean>;
 }
 
+/** A wallet can have several codes out, and any of them may be the one that was paid. */
+const PACK_CHECKS = 10;
+
 async function sell(env: Env, request: Request, sale: Sale): Promise<PixAnswer> {
   await env.DB.prepare(
     "UPDATE orders SET status = 'expired' WHERE card_id = ? AND status = 'pending' AND expires_at <= ?",
@@ -140,20 +146,10 @@ async function sell(env: Env, request: Request, sale: Sale): Promise<PixAnswer> 
   }
 
   // If the webhook never arrived, the previous Pix may be paid: ask before charging again.
-  const previous = await env.DB.prepare(
-    `SELECT * FROM orders WHERE card_id = ? AND charge_id IS NOT NULL AND status IN ('pending', 'expired')
-     ORDER BY created_at DESC LIMIT 1`,
-  )
-    .bind(sale.owner)
-    .first<OrderRow>();
-  if (previous) {
-    try {
-      await syncOrder(env, previous, resolveOrigin(request, env));
-    } catch (error) {
-      console.error(JSON.stringify({ event: "pix_check_failed", order: previous.id, error: String(error) }));
-      throw new HttpError(503, "Não conseguimos conferir seu Pix anterior. Tente de novo em um minuto.");
-    }
-    if (await sale.isPaid()) return { paid: true };
+  const previous = await syncUnpaid(env, sale.owner, sale.credits ? PACK_CHECKS : 1, resolveOrigin(request, env));
+  if (previous.asked > 0 && (await sale.isPaid())) return { paid: true };
+  if (previous.failed > 0) {
+    throw new HttpError(503, "Não conseguimos conferir seu Pix anterior. Tente de novo em um minuto.");
   }
 
   // Claims the card before the paid call. An abandoned claim lasts 30 seconds.
@@ -219,6 +215,38 @@ async function createCharge(env: Env, orderId: string, sale: Sale) {
     expiresAt: Date.parse(String(data.expiresAt)) || Date.now() + CHARGE_SECONDS * 1000,
     test: data.devMode === true,
   };
+}
+
+/** Asks AbacatePay about the newest codes that nobody told us were paid. */
+async function syncUnpaid(env: Env, owner: string, limit: number, origin: string) {
+  const { results } = await env.DB.prepare(
+    `SELECT * FROM orders WHERE card_id = ? AND charge_id IS NOT NULL AND status IN ('pending', 'expired')
+     ORDER BY created_at DESC LIMIT ?`,
+  )
+    .bind(owner, limit)
+    .all<OrderRow>();
+  let failed = 0;
+  await Promise.all(
+    results.map((order) =>
+      syncOrder(env, order, origin).catch((error) => {
+        failed++;
+        console.error(JSON.stringify({ event: "pix_check_failed", order: order.id, error: String(error) }));
+      }),
+    ),
+  );
+  return { asked: results.length, failed };
+}
+
+/** The person says they paid for a pack. */
+export async function checkImagePix(env: Env, request: Request, wallet: string): Promise<void> {
+  const key = await sha256(`${env.RATE_LIMIT_SALT ?? "holocard-local"}:pixcheck:${wallet}`);
+  if (!(await consumeLimit(env, key, 12, "hour"))) {
+    throw new HttpError(429, "Você já conferiu muitas vezes. Se pagou, os créditos aparecem aqui sozinhos. Tente de novo em uma hora.");
+  }
+  const { failed } = await syncUnpaid(env, wallet, PACK_CHECKS, resolveOrigin(request, env));
+  if (failed > 0) {
+    throw new HttpError(503, "Não conseguimos conferir todos os seus Pix agora. Não pague de novo. Tente em um minuto.");
+  }
 }
 
 /** Asks AbacatePay about a charge and applies the answer with the webhook's own checks. */
@@ -334,8 +362,12 @@ async function markPaid(env: Env, order: OrderRow, origin: string): Promise<"pai
        SELECT 'revenue_brl', amount_cents / 100.0, ?, ? FROM orders
        WHERE id = ? AND status IN ('pending', 'expired') AND is_test = 0`,
     ).bind(JSON.stringify({ order: order.id, ...(order.credits && { credits: order.credits }) }), now, order.id),
-    // A pack needs no card, and buying two is not a mistake.
-    ...(order.credits ? [] : [env.DB.prepare(
+    // A pack needs no card, and buying two is not a mistake. But a code still on screen would ask
+    // for a second payment, so it is put away. If it gets paid anyway, it is honored.
+    order.credits ? env.DB.prepare(
+      `UPDATE orders SET status = 'expired' WHERE card_id = ? AND status = 'pending' AND id != ?
+         AND EXISTS (SELECT 1 FROM orders WHERE id = ? AND status IN ('pending', 'expired'))`,
+    ).bind(order.card_id, order.id, order.id) : env.DB.prepare(
       `INSERT INTO messages (id, room, author, content, created_at)
        SELECT ?, ?, 'site', 'Pix pago que precisa de reembolso. ' || problem || char(10) || 'Pedido: ' || id, ?
        FROM (
@@ -346,7 +378,7 @@ async function markPaid(env: Env, order: OrderRow, origin: string): Promise<"pai
          END AS problem
          FROM orders WHERE id = ? AND status IN ('pending', 'expired')
        ) WHERE problem IS NOT NULL`,
-    ).bind(crypto.randomUUID(), PAYMENTS_ROOM, now, order.id)]),
+    ).bind(crypto.randomUUID(), PAYMENTS_ROOM, now, order.id),
     // Never from 'refunded': a late "paid" must not undo a refund.
     env.DB.prepare(
       "UPDATE orders SET status = 'paid', paid_at = ? WHERE id = ? AND status IN ('pending', 'expired')",

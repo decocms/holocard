@@ -1,7 +1,7 @@
 // Who sells and the contact come from the SELLER_* vars; pixEnabled() keeps the
 // pages off without them.
 import { escapeHtml } from "@/core/card";
-import { IMAGE_DAYS, IMAGE_PACKS, PRICE_CENTS } from "@/core/types";
+import { IMAGE_DAYS, IMAGE_PACKS, IMAGE_REFUSALS, PRICE_CENTS } from "@/core/types";
 import { imagesEnabled } from "./pix";
 import { plainPage } from "./report";
 
@@ -33,11 +33,11 @@ const PAGES: Record<LegalPath, (seller: string, contact: string, images: boolean
   <p>A caixinha com Pix também é grátis: não tem taxa${images ? ". Só a imagem feita por IA é paga, se você quiser uma" : " nem extras pagos"}.</p>
   <h2>O que é pago</h2>
   <p>Por ${PRICE}, uma vez só, um cartão fica sem o selo e ganha dois acabamentos: neve animada e moldura especial. O pagamento é por Pix e vale só para aquele cartão. Não é assinatura. Os extras entram quando o Pix é confirmado, quase sempre em segundos. As condições de devolução estão em <a href="/reembolso">Reembolso</a>.</p>${images ? `
-  <p>Quem não tem foto pode comprar imagens feitas por IA: ${PACKS}. Também é por Pix e não é assinatura. Cada crédito faz uma imagem, e os créditos não vencem. Se a imagem não sair, por falha ou porque o pedido foi recusado, o crédito volta sozinho.</p>
+  <p>Quem não tem foto pode comprar imagens feitas por IA: ${PACKS}. Também é por Pix e não é assinatura. Cada crédito faz uma imagem, e os créditos não vencem. Se der falha ou o pedido for recusado, o crédito volta sozinho.</p>
   <h2>Imagens feitas por IA</h2>
   <ul>
     <li>Você escreve o pedido e uma IA desenha. O resultado pode sair diferente do que você imaginou, e isso gasta o crédito.</li>
-    <li>Não fazemos imagens de pessoas reais, de personagens conhecidos nem de marcas, nem nada do que está em “O que não pode”. Uma verificação automática confere o pedido e a imagem, e pode errar. Depois de alguns pedidos recusados, é preciso esperar um dia.</li>
+    <li>Não fazemos imagens de pessoas reais, de personagens conhecidos nem de marcas, nem nada do que está em “O que não pode”. Uma verificação automática confere o pedido e a imagem, e pode errar. Depois de alguns pedidos recusados, é preciso esperar um dia. Quando a imagem já foi feita e a verificação a recusa, o crédito volta até ${IMAGE_REFUSALS} vezes em cada pacote. Depois disso, ele é gasto.</li>
     <li>Por dia, fazemos um número limitado de imagens. Quando ele acaba, o site avisa antes de vender, e quem já tem créditos usa no dia seguinte.</li>
     <li>Não existe conta. Quem tem o seu link particular usa os seus créditos e vê as suas imagens. Guarde o link: sem ele e sem o navegador em que você comprou, não conseguimos devolver o acesso.</li>
     <li>Imagens que você não usar são apagadas depois de ${IMAGE_DAYS} dias. A que você puser em um cartão fica com o cartão.</li>
@@ -77,6 +77,7 @@ const PAGES: Record<LegalPath, (seller: string, contact: string, images: boolean
   <h2>O que guardamos das imagens feitas por IA</h2>
   <ul>
     <li>O pedido que você escreveu e a imagem, por ${IMAGE_DAYS} dias. Só quem tem o seu link particular consegue ver. Se você usar a imagem em um cartão, a cópia do cartão segue as regras do cartão.</li>
+    <li>Para apagar uma imagem antes, abra “Criar com IA” e toque em “Apagar esta imagem”. O pedido escrito vai junto, e o crédito continua usado. O texto do pedido ainda pode ficar até 30 dias nas cópias de segurança do banco de dados.</li>
     <li>A chave do seu link particular, transformada em código. O link em si fica só com você e no seu navegador.</li>
     <li>Depois desse prazo, só o registro de que um crédito foi usado, com a data.</li>
   </ul>` : ""}
@@ -98,7 +99,7 @@ const PAGES: Record<LegalPath, (seller: string, contact: string, images: boolean
   <h2>Como apagar</h2>
   <p>Abra o cartão em “Meus cartões”, toque em “Ajustar” e escolha “Apagar cartão e foto”. A foto, o texto, as versões, a senha e a chave Pix da caixinha saem do site na hora. O cartão ainda pode aparecer por até 5 minutos, quem já abriu pode ter uma cópia no aparelho, e o texto e a chave Pix podem ficar até 30 dias nas cópias de segurança do banco de dados.</p>
   <p>Apagar o cartão não apaga os dados de uso, as denúncias, os códigos contra abuso nem os pedidos de Pix. Eles seguem os prazos acima.</p>
-  <p>Perdeu o acesso ao cartão? Escreva para o contato no fim desta página.${images ? " Para apagar antes do prazo uma imagem feita por IA, escreva também." : ""}</p>
+  <p>Perdeu o acesso ao cartão? Escreva para o contato no fim desta página.</p>
   <p>Apareceu em um cartão sem autorizar? Use o link “Denunciar”, embaixo do cartão.</p>
   ${seller}
   ${LINKS}`,
@@ -119,7 +120,7 @@ const PAGES: Record<LegalPath, (seller: string, contact: string, images: boolean
     <li>Vale a mesma regra: em até 7 dias depois do pagamento, devolvemos o valor inteiro do pacote.</li>
     <li>Em vez do link do cartão, mande o número do pedido. Ele está na janela das imagens, em “Meu link e meus pedidos”. Não mande o seu link particular para ninguém, nem para nós.</li>
     <li>Com a devolução, os créditos que sobraram daquele pacote saem. As imagens já feitas continuam com você.</li>
-    <li>Se uma imagem não sair, você não precisa pedir nada: o crédito volta sozinho.</li>
+    <li>Se der falha em uma imagem, você não precisa pedir nada: o crédito volta sozinho.</li>
   </ul>` : ""}
   <h2>Se você apagar o cartão</h2>
   <p>Apagar o cartão não devolve o dinheiro sozinho. Dentro dos 7 dias, o pedido de reembolso continua valendo.</p>

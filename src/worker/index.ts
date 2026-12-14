@@ -26,7 +26,7 @@ import {
   updateCardSlug,
   withCreateLimit,
 } from "./cards";
-import { buyImages, eraseOldImages, ImageJob, readImage, readWallet, startImage } from "./images";
+import { buyImages, checkPayments, eraseImage, eraseOldImages, ImageJob, readImage, readWallet, startImage } from "./images";
 import { legalPage } from "./legal";
 import { clientAddress } from "./limits";
 import { handleMcp } from "./mcp";
@@ -237,11 +237,14 @@ app.delete("/api/cards/:id", async (context) => {
 app.get("/api/pix", (context) =>
   noStoreJson({
     ...(pixEnabled(context.env) ? { enabled: true, priceCents: PRICE_CENTS } : { enabled: false }),
-    ...(imagesEnabled(context.env) && { imagePacks: IMAGE_PACKS }),
+    ...(imagesEnabled(context.env) && {
+      imagePacks: IMAGE_PACKS,
+      imageSales: context.env.AI_IMAGES === ("on" as string),
+    }),
   }),
 );
 
-// The wallet key travels in x-wallet. All of these answer 404 while the pictures are off.
+// The wallet key travels in x-wallet-key. All of these answer 404 while the pictures are off.
 app.get("/api/images", async (context) => noStoreJson(await readWallet(context.env, context.req.raw)));
 
 app.post("/api/images", async (context) => {
@@ -254,13 +257,21 @@ app.post("/api/images/pix", async (context) => {
   return noStoreJson(await buyImages(context.env, context.req.raw, body?.images));
 });
 
+app.post("/api/images/check", async (context) =>
+  noStoreJson(await checkPayments(context.env, context.req.raw)),
+);
+
+app.delete("/api/images/:id", async (context) =>
+  noStoreJson(await eraseImage(context.env, context.req.raw, context.req.param("id"))),
+);
+
 app.get("/api/images/:id", async (context) => {
   const file = await readImage(context.env, context.req.raw, context.req.param("id"));
   return new Response(file.body, {
     headers: {
-      "content-type": "image/jpeg",
+      "content-type": file.httpMetadata?.contentType ?? "image/jpeg",
       "cache-control": "private, max-age=86400",
-      vary: "x-wallet",
+      vary: "x-wallet-key",
       "x-content-type-options": "nosniff",
     },
   });

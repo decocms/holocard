@@ -174,6 +174,7 @@ export default function App() {
   const [price, setPrice] = useState("");
   /** Paid AI pictures, or nothing while they are off. */
   const [imagePacks, setImagePacks] = useState<typeof IMAGE_PACKS>();
+  const [imageSales, setImageSales] = useState(false);
   const aiPhotoRef = useRef(false);
   const [charge, setCharge] = useState<PixCharge | null>(null);
   const [pixError, setPixError] = useState("");
@@ -230,6 +231,7 @@ export default function App() {
         if (!pix.enabled || !pix.priceCents) return;
         setPrice((pix.priceCents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
         setImagePacks(pix.imagePacks);
+        setImageSales(Boolean(pix.imageSales));
       })
       .catch(() => undefined);
   }, []);
@@ -1587,7 +1589,12 @@ export default function App() {
                 </small>
               </label>
               {imagePacks ? (
-                <AiImages packs={imagePacks} onOffer={() => sendEvent("image_offer")} onUse={(file) => choosePhoto(file, true)} />
+                <AiImages
+                  packs={imagePacks}
+                  selling={imageSales}
+                  onOffer={() => sendEvent("image_offer")}
+                  onUse={(file) => choosePhoto(file, true)}
+                />
               ) : null}
 
               {CAIXINHA ? (
@@ -1752,6 +1759,7 @@ interface ApiPayload {
   enabled?: boolean;
   priceCents?: number;
   imagePacks?: typeof IMAGE_PACKS;
+  imageSales?: boolean;
   paid?: boolean;
   brCode?: string;
   qr?: string;

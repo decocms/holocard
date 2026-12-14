@@ -18,6 +18,8 @@ export const IMAGE_PACKS = [
   { images: 15, cents: 2000 },
 ] as const;
 export const IMAGE_PROMPT_MAX = 300;
+/** A drawn picture that the safety check refuses gives the credit back this many times in each pack. */
+export const IMAGE_REFUSALS = 3;
 /** Pictures and requests are erased after this. Credits never expire. */
 export const IMAGE_DAYS = 30;
 

@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS ai_images (
   order_id TEXT NOT NULL,
   -- NULL once the file and the request were erased. The row stays: it is a used credit.
   prompt TEXT,
-  status TEXT NOT NULL CHECK (status IN ('pending', 'running', 'done', 'failed')),
+  -- failed gave the credit back; spent did not.
+  status TEXT NOT NULL CHECK (status IN ('pending', 'running', 'done', 'failed', 'spent')),
   error TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL

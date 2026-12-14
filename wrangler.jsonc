@@ -12,7 +12,8 @@
     "DAILY_AI_LIMIT": "3000",
     "MODERATION_MODEL": "@cf/google/gemma-4-26b-a4b-it",
     "DAILY_MODERATION_LIMIT": "5000",
-    // Paid AI pictures: off unless this is "on", OPENROUTER_API_KEY is set and Pix is on.
+    // Paid AI pictures: "on", "off", or "no-sales" (only what was already paid for works).
+    // They also need OPENROUTER_API_KEY and Pix.
     "AI_IMAGES": "off",
     "IMAGE_MODEL": "google/gemini-nano-banana-3",
     // The spending cap: paid calls a day, for everyone together.

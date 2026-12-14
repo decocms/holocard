@@ -2,19 +2,20 @@
 // The browser only holds the key of the wallet. Credits, Pix and pictures always come from the server.
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { IMAGE_DAYS, type IMAGE_PACKS, IMAGE_PROMPT_MAX } from "@/core/types";
+import { IMAGE_DAYS, type IMAGE_PACKS, IMAGE_PROMPT_MAX, IMAGE_REFUSALS } from "@/core/types";
 import { type ImageWallet, imagesWereOpen, keepImagesOpen, savedWallet, storeWallet } from "./saved";
 
 interface AiImage {
   id: string;
-  status: "pending" | "running" | "done" | "failed";
+  status: "pending" | "running" | "done" | "failed" | "spent";
   prompt: string;
   error: string | null;
 }
 
 interface WalletState {
-  pause: "cap" | "down" | null;
+  pause: "cap" | "down" | "closed" | null;
   credits: number;
+  /** Paid packs, the newest first. */
   orders: Array<{ id: string; credits: number; paidAt: number }>;
   images: AiImage[];
   pix: { brCode: string; qr: string; credits: number } | null;
@@ -29,12 +30,21 @@ const SUGGESTIONS = [
 
 const FAILURES: Record<string, string> = {
   text: "Não podemos fazer essa imagem. Peça sem pessoas reais, personagens, marcas ou algo que possa ofender.",
-  image: "A imagem saiu com algo que não podemos mostrar. Mude um pouco o pedido.",
-  check: "Não conseguimos conferir o pedido agora. Espere um minuto e tente de novo.",
+  image: "A imagem saiu com algo que não podemos mostrar. Mude o pedido.",
+  check: "A verificação automática não respondeu agora. Tente de novo mais tarde.",
   cap: "Chegamos ao limite de imagens de hoje. Volte amanhã.",
   down: "A IA não respondeu agora. Tente de novo mais tarde.",
+  account: "A IA está fora do ar. Tente de novo mais tarde.",
   failed: "A imagem não saiu. Tente de novo ou mude um pouco o pedido.",
 };
+
+const NOT_SELLING = {
+  cap: "Hoje já fizemos todas as imagens do dia, então não estamos vendendo mais. Volte amanhã.",
+  down: "As imagens estão fora do ar agora, então não estamos vendendo. Tente de novo mais tarde.",
+  closed: "Não estamos vendendo imagens agora.",
+};
+
+class Offline extends Error {}
 
 const brl = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const count = (images: number) => (images === 1 ? "1 imagem" : `${images} imagens`);
@@ -45,15 +55,15 @@ function newKey(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function call<T>(key: string, path = "", body?: object): Promise<T> {
+async function call<T>(key: string, path = "", body?: object, method = body ? "POST" : "GET"): Promise<T> {
   const response = await fetch(`/api/images${path}`, {
-    method: body ? "POST" : "GET",
-    headers: { "x-wallet": key, ...(body && { "content-type": "application/json" }) },
+    method,
+    headers: { "x-wallet-key": key, ...(body && { "content-type": "application/json" }) },
     body: body && JSON.stringify(body),
     // One slow answer must not hold back the next check.
-    ...(!body && { cache: "no-store", signal: AbortSignal.timeout(10_000) }),
+    ...(method === "GET" && { cache: "no-store", signal: AbortSignal.timeout(10_000) }),
   }).catch(() => {
-    throw new Error("Sem internet. Tente de novo.");
+    throw new Offline("Sem internet. Tente de novo.");
   });
   const payload = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (!response.ok) throw new Error(payload.error ?? "Não deu certo agora. Tente de novo.");
@@ -62,10 +72,13 @@ async function call<T>(key: string, path = "", body?: object): Promise<T> {
 
 export function AiImages({
   packs,
+  selling,
   onUse,
   onOffer,
 }: {
   packs: typeof IMAGE_PACKS;
+  /** False when only what was already paid for still works. */
+  selling: boolean;
   onUse: (file: File) => void;
   onOffer: () => void;
 }) {
@@ -84,10 +97,10 @@ export function AiImages({
   const [linkKey, setLinkKey] = useState<string | null>(null);
   const [unsaved, setUnsaved] = useState(false);
   const [pack, setPack] = useState<number>(packs[1].images);
-  const [step, setStep] = useState<"auto" | "shop" | "write">("auto");
+  const [step, setStep] = useState<"auto" | "shop" | "pix" | "write" | "picture">("auto");
   const [prompt, setPrompt] = useState("");
   const [shownId, setShownId] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"pix" | "draw" | null>(null);
+  const [busy, setBusy] = useState<"pix" | "draw" | "check" | "erase" | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
@@ -107,15 +120,21 @@ export function AiImages({
         ? "drawing"
         : step === "shop"
           ? "shop"
-          : state?.pix
+          : state?.pix && step === "pix"
             ? "pix"
             : step === "write" && credits > 0
               ? "write"
-              : shown
+              : step === "picture" && shown
                 ? "picture"
-                : credits > 0
-                  ? "write"
-                  : "shop";
+                : state?.pix && credits === 0 // what was already paid for comes before a new Pix
+                  ? "pix"
+                  : shown
+                    ? "picture"
+                    : credits > 0
+                      ? "write"
+                      : "shop";
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   /** Puts an answer of the server on screen and says what changed since the last one. */
   function show(next: WalletState) {
@@ -124,7 +143,7 @@ export function AiImages({
     setState(next);
     if (!last) {
       const [latest] = next.images;
-      if (latest?.status === "failed" && reopenedRef.current) explainFailure(latest);
+      if ((latest?.status === "failed" || latest?.status === "spent") && reopenedRef.current) explainFailure(latest);
       reopenedRef.current = false;
       return;
     }
@@ -132,16 +151,16 @@ export function AiImages({
     const after = before && next.images.find(({ id }) => id === before.id);
     if (after?.status === "done") {
       setShownId(after.id);
-      setStep("auto");
+      setStep("picture");
       setPrompt("");
       setNotice("Sua imagem está pronta.");
-    } else if (after?.status === "failed") {
+    } else if (after?.status === "failed" || after?.status === "spent") {
       explainFailure(after);
-    } else if (next.orders.length > last.orders.length) {
+    } else if ((next.orders[0]?.paidAt ?? 0) > (last.orders[0]?.paidAt ?? 0)) {
       setStep("write");
       setError("");
       setNotice(`Pix confirmado! Você tem ${count(next.credits)} para criar.`);
-    } else if (last.pix && !next.pix) {
+    } else if (last.pix && !next.pix && viewRef.current === "pix") {
       setStep("shop");
       setNotice("Esse Pix venceu. Se você já pagou, espere um minuto e toque em “Conferir o pagamento”.");
     }
@@ -151,7 +170,13 @@ export function AiImages({
     setStep("write");
     setPrompt(image.prompt);
     setNotice("");
-    setError(`${FAILURES[image.error ?? ""] ?? FAILURES.failed} Seu crédito voltou.`);
+    const back =
+      image.status === "spent"
+        ? `Este pacote já teve ${IMAGE_REFUSALS} imagens recusadas, então desta vez o crédito foi gasto.`
+        : image.error === "image"
+          ? `Seu crédito voltou. Isso só acontece ${IMAGE_REFUSALS} vezes em cada pacote.`
+          : "Seu crédito voltou.";
+    setError(`${FAILURES[image.error ?? ""] ?? FAILURES.failed} ${back}`);
   }
 
   async function refresh(quiet = true) {
@@ -229,8 +254,41 @@ export function AiImages({
         keyRef.current = mine.key;
         keepWallet(mine);
       }
+      setStep("pix");
+      show(next);
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function checkPayment() {
+    if (!key) return;
+    setBusy("check");
+    setError("");
+    setNotice("");
+    try {
+      const next = await call<WalletState>(key, "/check", {});
+      setNotice("Ainda não achamos o pagamento. Se você pagou agora, espere um minuto e confira de novo.");
+      show(next); // says it instead, if it was found
+    } catch (cause) {
+      setError((cause as Error).message);
+      refresh(); // one of the codes may have been confirmed
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function erase(id: string) {
+    if (!key || !confirm("Apagar esta imagem e o pedido? O crédito continua usado. Um cartão que já usa a imagem não muda.")) return;
+    setBusy("erase");
+    setError("");
+    try {
+      const next = await call<WalletState>(key, `/${id}`, undefined, "DELETE");
       setStep("auto");
       show(next);
+      setNotice("Imagem apagada.");
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -251,6 +309,8 @@ export function AiImages({
       requestRef.current = { id: "", prompt: "" };
       show(next);
     } catch (cause) {
+      // The server answered, so the next try is a new request.
+      if (!(cause instanceof Offline)) requestRef.current = { id: "", prompt: "" };
       setError((cause as Error).message);
       refresh();
     } finally {
@@ -276,14 +336,22 @@ export function AiImages({
   ) : null;
   const needsLink = wallet && (unsaved || (!wallet.linkKept && (state?.orders.length ?? 0) > 0));
 
+  const paidButton = key ? (
+    <button className="skip-button" type="button" onClick={checkPayment} disabled={busy !== null}>
+      {busy === "check" ? "Conferindo…" : "Conferir o pagamento"}
+    </button>
+  ) : null;
+
   return (
     <>
-      <button className="ai-offer" type="button" onClick={open}>
+      <button className="ai-offer" type="button" onClick={open} hidden={!selling && !wallet && !linkKey}>
         <strong>{drawing ? "Criando a imagem…" : "Criar com IA"}</strong>
         <small>
           {credits > 0
             ? `Você tem ${count(credits)} para criar`
-            : `${packs.slice(0, 2).map((item) => `${item.images} por ${brl(item.cents).replace(",00", "")}`).join(" · ")}`}
+            : !selling
+              ? "Minhas imagens"
+              : `${packs.slice(0, 2).map((item) => `${item.images} por ${brl(item.cents).replace(",00", "")}`).join(" · ")}`}
         </small>
       </button>
       {createPortal(
@@ -382,9 +450,7 @@ export function AiImages({
             {view === "shop" ? (
               state?.pause ? (
                 <p>
-                  {state.pause === "cap"
-                    ? "Hoje já fizemos todas as imagens do dia, então não estamos vendendo mais. Volte amanhã."
-                    : "As imagens estão fora do ar agora, então não estamos vendendo. Tente de novo mais tarde."}
+                  {NOT_SELLING[state.pause]}
                   {credits > 0 ? ` Você ainda tem ${count(credits)}, e os créditos não vencem.` : null}
                 </p>
               ) : (
@@ -411,7 +477,7 @@ export function AiImages({
                     {busy === "pix" ? "Gerando seu Pix…" : `Pagar ${brl(chosen.cents)} com Pix`}
                   </button>
                   <small>
-                    Uma vez só, sem assinatura, e os créditos não vencem. Se a imagem não sair, o crédito volta. Se as
+                    Uma vez só, sem assinatura, e os créditos não vencem. Se der falha, o crédito volta. Se as
                     imagens do dia acabarem, você usa no dia seguinte. Não fazemos pessoas reais, personagens nem marcas. Veja os{" "}
                     <a href="/termos" target="_blank" rel="noopener">
                       termos
@@ -430,11 +496,7 @@ export function AiImages({
                 Voltar
               </button>
             ) : null}
-            {view === "shop" && key && !credits ? (
-              <button className="skip-button" type="button" onClick={() => refresh(false)}>
-                Conferir o pagamento
-              </button>
-            ) : null}
+            {view === "shop" ? paidButton : null}
 
             {view === "pix" && state?.pix ? (
               <>
@@ -443,9 +505,22 @@ export function AiImages({
                 <p className="pix-wait" role="status">
                   Esperando o pagamento de {count(state.pix.credits)}. A confirmação aparece aqui sozinha.
                 </p>
-                <button className="skip-button" type="button" onClick={() => setStep("shop")}>
+                {paidButton}
+                <button
+                  className="skip-button"
+                  type="button"
+                  onClick={() => {
+                    setNotice("");
+                    setStep("shop");
+                  }}
+                >
                   Escolher outro pacote
                 </button>
+                {credits > 0 ? (
+                  <button className="skip-button" type="button" onClick={() => write(prompt)}>
+                    {credits === 1 ? "Usar o crédito que já tenho" : `Usar os ${credits} créditos que já tenho`}
+                  </button>
+                ) : null}
               </>
             ) : null}
 
@@ -499,6 +574,11 @@ export function AiImages({
                 <button className="skip-button" type="button" onClick={() => (credits > 0 ? write() : setStep("shop"))}>
                   {credits > 0 ? `Criar outra (você tem ${count(credits)})` : "Comprar mais imagens"}
                 </button>
+                {shown ? (
+                  <button className="skip-button" type="button" onClick={() => erase(shown.id)} disabled={busy !== null}>
+                    {busy === "erase" ? "Apagando…" : "Apagar esta imagem"}
+                  </button>
+                ) : null}
                 <small>
                   Só você vê esta imagem, até usar em um cartão. Guardamos por {IMAGE_DAYS} dias. No cartão, ela fica
                   enquanto o cartão existir.
@@ -512,7 +592,7 @@ export function AiImages({
                 walletKey={key}
                 onPick={(id) => {
                   setShownId(id);
-                  setStep("auto");
+                  setStep("picture");
                   setNotice("");
                   setError("");
                 }}
@@ -521,6 +601,11 @@ export function AiImages({
             {view === "write" ? (
               <button className="skip-button" type="button" onClick={() => setStep("shop")}>
                 Comprar mais imagens
+              </button>
+            ) : null}
+            {state?.pix && (view === "write" || view === "picture" || view === "shop") ? (
+              <button className="skip-button" type="button" onClick={() => setStep("pix")}>
+                Ver o Pix que está esperando
               </button>
             ) : null}
             {wallet && state?.orders.length && view !== "link" ? (
@@ -625,7 +710,7 @@ function usePicture(id: string, walletKey: string) {
   useEffect(() => {
     let url = "";
     let gone = false;
-    fetch(`/api/images/${id}`, { headers: { "x-wallet": walletKey } })
+    fetch(`/api/images/${id}`, { headers: { "x-wallet-key": walletKey } })
       .then((response) => (response.ok ? response.blob() : Promise.reject(new Error(String(response.status)))))
       .then((blob) => {
         if (gone) return;

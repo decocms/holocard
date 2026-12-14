@@ -455,6 +455,10 @@ main {
   transition: background 180ms ease;
 }
 
+.ai-offer[hidden] {
+  display: none;
+}
+
 .ai-offer:hover {
   background: var(--pale);
 }
