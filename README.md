@@ -11,7 +11,7 @@ The model never writes HTML. It returns a small validated manifest; the fixed re
 
 ## What Phase 1 includes
 
-- One-screen creator: photo, message, and theme, with a live preview of the real card. Published word for word, limited per IP/day.
+- One-screen creator: photo (optional), message, and theme, with a live preview of the real card. Without a photo, the card carries the porcelain animal of its theme, or of the job on `/caixinha`. Published word for word, limited per IP/day.
 - Six themes, defined once in `src/core/themes.ts` for the site and the Worker.
 - Optional signature and title, and an optional recovery password after the card exists.
 - Browser-side photo optimization before upload.
@@ -59,7 +59,7 @@ Daily limits live in `wrangler.jsonc`: `DAILY_CREATE_LIMIT` per visitor, `DAILY_
 
 ## For agents
 
-[`public/llms.txt`](public/llms.txt) tells an agent how to make a card for its human. The button “Fazer com Claude ou Codex” copies a prompt that points to it. The default path is a link with the words in the URL fragment (`/#tema=natal&titulo=…&frase=…&assina=…`, read by `src/core/prefill.ts`), which is not sent to the server; the person still adds the photo, confirms and publishes. `tests/llms.test.ts` compares the file with the themes and limits in the code and runs its examples.
+[`public/llms.txt`](public/llms.txt) tells an agent how to make a card for its human. The button “Fazer com Claude ou Codex” copies a prompt that points to it. The default path is a link with the words in the URL fragment (`/#tema=natal&titulo=…&frase=…&assina=…`, read by `src/core/prefill.ts`), which is not sent to the server; the person still adds a photo if they want one, confirms and publishes. `tests/llms.test.ts` compares the file with the themes and limits in the code and runs its examples.
 
 ## Run locally
 

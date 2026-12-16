@@ -97,7 +97,7 @@ const PAGES: Record<LegalPath, (seller: string, contact: string, images: boolean
     <li>OpenRouter e Google, empresas dos Estados Unidos: recebem o texto do seu pedido de imagem para a IA desenhar, e nada mais sobre você. Mandamos cada pedido com a opção de não guardar e não usar para treinar a IA. Mesmo assim, não escreva dados pessoais no pedido.</li>` : ""}
   </ul>
   <h2>Como apagar</h2>
-  <p>Abra o cartão em “Meus cartões”, toque em “Ajustar” e escolha “Apagar cartão e foto”. A foto, o texto, as versões, a senha e a chave Pix da caixinha saem do site na hora. O cartão ainda pode aparecer por até 5 minutos, quem já abriu pode ter uma cópia no aparelho, e o texto e a chave Pix podem ficar até 30 dias nas cópias de segurança do banco de dados.</p>
+  <p>Abra o cartão em “Meus cartões”, toque em “Ajustar” e escolha “Apagar cartão e imagem”. A foto, o texto, as versões, a senha e a chave Pix da caixinha saem do site na hora. O cartão ainda pode aparecer por até 5 minutos, quem já abriu pode ter uma cópia no aparelho, e o texto e a chave Pix podem ficar até 30 dias nas cópias de segurança do banco de dados.</p>
   <p>Apagar o cartão não apaga os dados de uso, as denúncias, os códigos contra abuso nem os pedidos de Pix. Eles seguem os prazos acima.</p>
   <p>Perdeu o acesso ao cartão? Escreva para o contato no fim desta página.</p>
   <p>Apareceu em um cartão sem autorizar? Use o link “Denunciar”, embaixo do cartão.</p>
