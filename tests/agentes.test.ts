@@ -172,11 +172,16 @@ describe("the prompt the site copies for an agent", () => {
     const example = file("public/llms.txt").match(/^\{"theme": "caixinha".*\}$/m)?.[0] ?? "";
     expect(example).toContain("YOUR_HUMANS_OWN_PIX_KEY");
     const { env } = agentEnv();
-    const response = await postJson(env, JSON.parse(example.replace("YOUR_HUMANS_OWN_PIX_KEY", "ze@example.com")));
+    const response = await postJson(env, JSON.parse(example.replace("YOUR_HUMANS_OWN_PIX_KEY", "ze.portaria@gmail.com")));
     expect(response.status).toBe(201);
     const { card } = await json(response);
-    expect(card.manifest).toMatchObject({ title: "Seu Zé", occasion: "Caixinha · Portaria", pix: { key: "ze@example.com" } });
+    expect(card.manifest).toMatchObject({ title: "Seu Zé", occasion: "Caixinha · Portaria", pix: { key: "ze.portaria@gmail.com" } });
     // Left as written, the placeholder is refused: an agent that copies it publishes nothing.
     expect((await postJson(env, JSON.parse(example))).status).toBe(400);
+    // So is an example key an agent made up to fill the blank.
+    for (const key of ["ze@example.com", "pix@exemplo.example", "a@b.test", "00000000-0000-0000-0000-000000000000"]) {
+      const refused = await postJson(env, JSON.parse(example.replace("YOUR_HUMANS_OWN_PIX_KEY", key)));
+      expect([refused.status, (await json(refused)).error]).toEqual([400, "Essa chave Pix é um exemplo. Use a sua chave de verdade."]);
+    }
   });
 });

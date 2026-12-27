@@ -593,6 +593,10 @@ function chosenPixKey(typed: string, kind: string): PixKey {
     const options = readings.map((reading) => PIX_KEY_LABELS[reading.kind]).join(" ou ");
     throw new HttpError(400, `Diga qual é o tipo da sua chave Pix: ${options}.`);
   }
+  // An example filled in by an agent would publish a Pix that never pays (RFC 2606/6761 names, the zero key).
+  if (/@(.+\.)?example(\.(com|net|org))?$|\.(test|invalid|localhost|example)$/.test(chosen.key) || /^[0-]+$/.test(chosen.key)) {
+    throw new HttpError(400, "Essa chave Pix é um exemplo. Use a sua chave de verdade.");
+  }
   return chosen;
 }
 
