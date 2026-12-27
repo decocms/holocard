@@ -340,7 +340,7 @@ app.post("/e", async (context) => {
         path: typeof body.path === "string" ? body.path.slice(0, 256) : undefined,
         dims: {
           from: eventSource(body.from) ?? "unknown",
-          ...(name === "link_click" && { kind: LINK_KINDS.find((kind) => kind === body.kind) ?? "unknown" }),
+          ...(name === "link_click" && { kind: [...LINK_KINDS, "pix"].find((kind) => kind === body.kind) ?? "unknown" }),
           ...requestDims(request),
         },
         visitor: await visitorHash(context.env, request),

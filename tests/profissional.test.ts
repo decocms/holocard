@@ -317,4 +317,17 @@ describe("money on a cartão profissional", () => {
     expect(moved.card.slug).toMatch(/^caixinha-da-cida-1a2b3c4d-[0-9a-f]{8}$/);
   });
 
+  test("the copy button counts as a Pix click, and the key stays out of head, events and history", async () => {
+    const app = site();
+    const { card } = await app.create({ pixKey: RANDOM_KEY });
+    const click = { name: "link_click", path: `/${card.slug}`, from: "cartao", kind: "pix" };
+    expect((await app.request("/e", { method: "POST", body: JSON.stringify(click) })).status).toBe(200);
+    const dims = app.db.query("SELECT dims FROM events WHERE name = 'link_click'").all() as Array<{ dims: string }>;
+    expect(JSON.parse(dims[0]?.dims ?? "{}").kind).toBe("pix");
+    const html = app.html(card.id);
+    expect(html.slice(0, html.indexOf("</head>"))).not.toContain(RANDOM_KEY);
+    expect(JSON.stringify(app.db.query("SELECT * FROM card_revisions").all())).not.toContain(RANDOM_KEY);
+    expect(JSON.stringify(app.db.query("SELECT * FROM events").all())).not.toContain(RANDOM_KEY);
+    expect(JSON.stringify(app.aiCalls)).not.toContain(RANDOM_KEY);
+  });
 });
