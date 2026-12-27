@@ -13,6 +13,8 @@ import {
 } from "@/core/profissional";
 import { type Animal, ANIMAIS, animalJson, findAnimal, themeAnimal } from "@/core/animais";
 import { type CardTheme, CARD_THEMES, isCardTheme, themedManifest } from "@/core/themes";
+import { azulejoColors } from "@/core/azulejo";
+import { themeOrder } from "@/core/datas";
 import { type CardManifest, CardManifestSchema, CLIENT_EVENTS, IMAGE_PACKS, PRICE_CENTS } from "@/core/types";
 import { requireMcpAuth } from "./auth";
 import {
@@ -421,10 +423,34 @@ async function trackPageview(
   });
 }
 
+/**
+ * The home opens in the colors and the animal of the date coming up, before the app runs:
+ * index.html has those of Natal, which /natal keeps. The app orders the themes the same way.
+ */
+function homeFirstPaint(response: Response): Response {
+  if (response.status !== 200 || !response.headers.get("content-type")?.startsWith("text/html")) return response;
+  const theme = themeOrder()[0]!;
+  const colors = azulejoColors({ accent: CARD_THEMES[theme].accent, customColor: "" });
+  const vars = Object.entries(colors).map(([name, value]) => `--${name}:${value};`).join("");
+  const painted = new HTMLRewriter()
+    .on('meta[name="theme-color"]', { element: (meta) => void meta.setAttribute("content", colors.deep) })
+    .on('link[rel="preload"][as="image"]', {
+      element: (link) => void link.setAttribute("href", `/exemplos/${themeAnimal(theme).file}.webp`),
+    })
+    .on("head", { element: (head) => void head.append(`<style>:root{--page:${colors.deep};${vars}}</style>`, { html: true }) })
+    .transform(response);
+  // The body changes with the date but the file's ETag does not: a 304 would keep yesterday's colors.
+  const fresh = new Response(painted.body, painted);
+  fresh.headers.delete("etag");
+  return fresh;
+}
+
 for (const path of ["/", "/natal", "/caixinha", "/profissional"]) {
   app.get(path, async (context) => {
     const request = context.req.raw;
-    const response = await context.env.ASSETS.fetch(request);
+    // The home is painted per day: never answered with a 304 for an older paint.
+    const asset = await context.env.ASSETS.fetch(path === "/" ? new Request(request.url) : request);
+    const response = path === "/" ? homeFirstPaint(asset) : asset;
     context.executionCtx.waitUntil(trackPageview(context.env, request, path, response));
     return response;
   });

@@ -89,6 +89,34 @@ const FAMILIES: Record<Exclude<Accent, "custom">, { colors: Palette; shapes: Sha
     colors: palette([0.35, 0.08, 48], 0.095, [0.78, 0.16, 68], [0.93, 0.055, 85], [0.87, 0.16, 90]),
     shapes: ["box", "coin", "bow", "box"],
   },
+  carnaval: {
+    colors: palette([0.33, 0.14, 345], 0.16, [0.86, 0.17, 110], [0.9, 0.07, 200], [0.88, 0.15, 95]),
+    shapes: ["mask", "diamond", "star", "diamond"],
+  },
+  pascoa: {
+    colors: palette([0.3, 0.05, 35], 0.065, [0.82, 0.11, 155], [0.92, 0.05, 350], [0.88, 0.13, 95]),
+    shapes: ["egg", "flower", "egg", "leaf"],
+  },
+  maes: {
+    colors: palette([0.34, 0.08, 185], 0.095, [0.78, 0.13, 0], [0.93, 0.045, 350], [0.87, 0.1, 355]),
+    shapes: ["flower", "heart", "leaf", "flower"],
+  },
+  namorados: {
+    colors: palette([0.31, 0.12, 8], 0.14, [0.66, 0.22, 25], [0.92, 0.04, 20], [0.87, 0.1, 10]),
+    shapes: ["heart", "ring", "heart", "star"],
+  },
+  junina: {
+    colors: palette([0.31, 0.06, 85], 0.075, [0.68, 0.19, 38], [0.92, 0.07, 95], [0.88, 0.15, 95]),
+    shapes: ["flag", "flame", "flag", "triangle"],
+  },
+  pais: {
+    colors: palette([0.3, 0.05, 245], 0.065, [0.79, 0.14, 65], [0.92, 0.03, 245], [0.86, 0.14, 80]),
+    shapes: ["tie", "star", "quarter", "tie"],
+  },
+  criancas: {
+    colors: palette([0.32, 0.12, 290], 0.14, [0.84, 0.17, 90], [0.9, 0.07, 200], [0.87, 0.15, 95]),
+    shapes: ["kite", "ball", "star", "kite"],
+  },
 };
 
 /** A color picked by the person keeps its hue; the rest is set so that the words read well. */
@@ -129,6 +157,13 @@ const SHAPES = {
   box: { upright: true, d: "M8 22H92V42H8ZM14 48H44V92H14ZM56 48H86V92H56Z" },
   coin: { upright: true, d: "M50 8A42 42 0 1 1 49.9 8ZM44 28V72H56V28Z" },
   bow: { upright: false, d: "M0 14L50 50L0 86ZM100 14V86L50 50Z" },
+  mask: { upright: true, d: "M4 30C30 22 40 34 50 40C60 34 70 22 96 30C98 62 80 74 62 66C56 62 54 56 50 56C46 56 44 62 38 66C20 74 2 62 4 30ZM16 46A10 7 0 1 0 36 46A10 7 0 1 0 16 46ZM64 46A10 7 0 1 0 84 46A10 7 0 1 0 64 46Z" },
+  diamond: { upright: true, d: "M50 0L100 50L50 100L0 50Z" },
+  egg: { upright: true, d: "M50 6C72 6 86 42 86 62A36 32 0 0 1 14 62C14 42 28 6 50 6Z" },
+  flower: { upright: false, d: "M50 2A18 18 0 1 1 49.9 2ZM80 32A18 18 0 1 1 79.9 32ZM50 62A18 18 0 1 1 49.9 62ZM20 32A18 18 0 1 1 19.9 32ZM50 40A10 10 0 1 1 49.9 40Z" },
+  flame: { upright: true, d: "M50 2C70 30 86 46 86 66A36 32 0 0 1 14 66C14 46 30 30 50 2ZM50 56C58 66 62 72 62 80A12 12 0 0 1 38 80C38 72 42 66 50 56Z" },
+  tie: { upright: true, d: "M36 4H64L57 20H43ZM43 24H57L70 78L50 96L30 78Z" },
+  kite: { upright: true, d: "M50 2L82 40L50 80L18 40ZM48 80H52V100H48Z" },
 } as const;
 
 type Shape = keyof typeof SHAPES;

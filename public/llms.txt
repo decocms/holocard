@@ -41,12 +41,21 @@ It answers `201` with `card.url`: the link to send on WhatsApp.
 - `amor`: love, for a partner or someone very close. Wine red page, pink tiles. Title "Eu amo você"
 - `obrigado`: thank you. Olive green page, orange and yellow tiles. Title "Valeu por tudo!"
 - `amizade`: friendship. Petrol blue page, orange and aqua tiles. Title "Que sorte ter você!"
+- `carnaval`: Carnival. Magenta page, lime and aqua tiles, masks. Title "Bora pro bloco!"
+- `pascoa`: Easter. Chocolate page, mint and pink tiles, eggs. Title "Feliz Páscoa!"
+- `maes`: Mother's Day. Teal page, pink tiles, flowers. Title "Feliz Dia das Mães!"
+- `namorados`: Brazilian Valentine's Day (June 12). Dark red page, red tiles, hearts. Title "Feliz Dia dos Namorados!"
+- `junina`: festa junina (June). Olive page, orange and straw tiles, bunting and bonfires. Title "Bora pro arraiá!"
+- `pais`: Father's Day. Slate blue page, amber tiles, ties. Title "Feliz Dia dos Pais!"
+- `criancas`: Children's Day (October 12). Indigo page, yellow and aqua tiles, kites. Title "Feliz Dia das Crianças!"
+
+The site lists the date coming up first. Every theme works on any day.
 
 ## Animals
 
 Porcelain animals ready to go on a card, instead of a photo. See them at https://holocard.page/animais, or as JSON at `GET https://holocard.page/api/animais` (`id`, `name` in pt-BR, `theme` it was made for, `image` and `thumb` URLs). Any animal works with any theme. Without a photo and without `animal`, a card gets the animal of its theme.
 
-- `gato-cachorro-amizade`, `araras-amor`, `tucano-aniversario`, `capivara-ano-novo`, `caramelo-natal`, `coelho-obrigado`: one per theme.
+- `gato-cachorro-amizade`, `araras-amor`, `tucano-aniversario`, `capivara-ano-novo`, `caramelo-natal`, `coelho-obrigado`: one per theme. The dates of the year have their own: `mico-carnaval`, `prea-pascoa`, `capivaras-maes`, `quatis-namorados`, `tatu-junina`, `lobos-guara-pais`, `tamandua-criancas`.
 - `tatu-caixinha`, `onca-coleta`, `cachorro-correio`, `tucano-entregas`, `capivara-limpeza`, `gato-caixinha`, `coruja-portaria`: workers (doorman, mail, delivery, cleaning, garbage collection), good for thanking them.
 
 ## A. Preview link

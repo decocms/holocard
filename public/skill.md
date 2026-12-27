@@ -13,7 +13,7 @@ Who the card is for, the occasion, what your human wants to say, and who signs i
 
 ## 2. Pick a theme and an animal
 
-Themes: `natal` (Christmas), `ano-novo` (New Year), `aniversario` (birthday), `amor` (love), `obrigado` (thank you), `amizade` (friendship).
+Themes: `natal` (Christmas), `ano-novo` (New Year), `aniversario` (birthday), `amor` (love), `obrigado` (thank you), `amizade` (friendship), `carnaval` (Carnival), `pascoa` (Easter), `maes` (Mother's Day), `namorados` (Brazilian Valentine's Day, June 12), `junina` (festa junina), `pais` (Father's Day), `criancas` (Children's Day).
 
 Animals (porcelain figurines, no photo needed): see https://holocard.page/animais, or `GET https://holocard.page/api/animais` for the list as JSON. Without `animal` and without a photo, the card gets the animal of its theme. Some good matches:
 

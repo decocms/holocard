@@ -3,6 +3,8 @@ import type { CardManifest } from "./types";
 
 interface Theme extends Pick<CardManifest, "accent" | "frame" | "pattern" | "occasion" | "title"> {
   label: string;
+  /** How the headline says it: "Faça um cartão de {name} que brilha." */
+  name: string;
   /** The phrase of the card, shown and published, when the person writes nothing. */
   example: string;
   /** Site background while this theme is on. White text must read well on it. */
@@ -18,6 +20,7 @@ const pageOf = (accent: CardManifest["accent"]) => azulejoColors({ accent, custo
 export const CARD_THEMES = {
   natal: {
     label: "Natal",
+    name: "Natal",
     page: pageOf("natal"),
     accent: "natal",
     frame: "gold",
@@ -28,6 +31,7 @@ export const CARD_THEMES = {
   },
   "ano-novo": {
     label: "Ano-novo",
+    name: "Ano Novo",
     page: pageOf("sun"),
     accent: "sun",
     frame: "gold",
@@ -38,6 +42,7 @@ export const CARD_THEMES = {
   },
   aniversario: {
     label: "Aniversário",
+    name: "aniversário",
     page: pageOf("violet"),
     accent: "violet",
     frame: "prism",
@@ -48,6 +53,7 @@ export const CARD_THEMES = {
   },
   amor: {
     label: "Amor",
+    name: "amor",
     page: pageOf("rose"),
     accent: "rose",
     frame: "pearl",
@@ -58,6 +64,7 @@ export const CARD_THEMES = {
   },
   obrigado: {
     label: "Obrigado",
+    name: "obrigado",
     page: pageOf("mint"),
     accent: "mint",
     frame: "copper",
@@ -68,6 +75,7 @@ export const CARD_THEMES = {
   },
   amizade: {
     label: "Amizade",
+    name: "amizade",
     page: pageOf("aqua"),
     accent: "aqua",
     frame: "silver",
@@ -75,6 +83,83 @@ export const CARD_THEMES = {
     occasion: "Nossa amizade",
     title: "Que sorte ter você!",
     example: "Amizade boa é assim: pode passar o tempo que for, a risada continua a mesma.",
+  },
+  carnaval: {
+    label: "Carnaval",
+    name: "Carnaval",
+    page: pageOf("carnaval"),
+    accent: "carnaval",
+    frame: "prism",
+    pattern: "sparkles",
+    occasion: "É Carnaval",
+    title: "Bora pro bloco!",
+    example: "Que o seu Carnaval tenha muito confete, serpentina e alegria. Bora cair na folia!",
+  },
+  pascoa: {
+    label: "Páscoa",
+    name: "Páscoa",
+    page: pageOf("pascoa"),
+    accent: "pascoa",
+    frame: "copper",
+    pattern: "waves",
+    occasion: "É Páscoa",
+    title: "Feliz Páscoa!",
+    example: "Que a sua Páscoa seja doce, com a família reunida e muito chocolate.",
+  },
+  maes: {
+    label: "Mães",
+    name: "Dia das Mães",
+    page: pageOf("maes"),
+    accent: "maes",
+    frame: "pearl",
+    pattern: "waves",
+    occasion: "Para você, mãe",
+    title: "Feliz Dia das Mães!",
+    example: "Mãe, valeu por cada colo, cada conselho e cada abraço. Te amo muito!",
+  },
+  namorados: {
+    label: "Namorados",
+    name: "Dia dos Namorados",
+    page: pageOf("namorados"),
+    accent: "namorados",
+    frame: "gold",
+    pattern: "sparkles",
+    occasion: "Para o meu amor",
+    title: "Feliz Dia dos Namorados!",
+    example: "Ao seu lado, todo dia tem um pouco de 12 de junho. Te amo!",
+  },
+  junina: {
+    label: "Festa Junina",
+    name: "festa junina",
+    page: pageOf("junina"),
+    accent: "junina",
+    frame: "copper",
+    pattern: "grid",
+    occasion: "Arraiá",
+    title: "Bora pro arraiá!",
+    example: "Que não falte pipoca, quentão, quadrilha e muita alegria. Viva São João!",
+  },
+  pais: {
+    label: "Pais",
+    name: "Dia dos Pais",
+    page: pageOf("pais"),
+    accent: "pais",
+    frame: "silver",
+    pattern: "grid",
+    occasion: "Para você, pai",
+    title: "Feliz Dia dos Pais!",
+    example: "Pai, valeu por cada conselho, cada abraço e cada piada ruim. Te amo!",
+  },
+  criancas: {
+    label: "Crianças",
+    name: "Dia das Crianças",
+    page: pageOf("criancas"),
+    accent: "criancas",
+    frame: "prism",
+    pattern: "rays",
+    occasion: "É dia de brincar",
+    title: "Feliz Dia das Crianças!",
+    example: "Que o seu dia seja de brincadeira, doce e muita risada. Você é demais!",
   },
 } as const satisfies Record<string, Theme>;
 

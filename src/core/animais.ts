@@ -19,6 +19,13 @@ export const ANIMAIS = [
   { id: "capivara-limpeza", name: "Capivara da limpeza com vassoura", theme: "caixinha", file: "caixinha-limpeza" },
   { id: "gato-caixinha", name: "Gato de avental com presente", theme: "caixinha", file: "caixinha-outro" },
   { id: "coruja-portaria", name: "Coruja porteira com presente", theme: "caixinha", file: "caixinha-portaria" },
+  { id: "mico-carnaval", name: "Mico-leão-dourado de máscara jogando confete", theme: "carnaval", file: "carnaval" },
+  { id: "prea-pascoa", name: "Preá com cesta de ovos de chocolate", theme: "pascoa", file: "pascoa" },
+  { id: "capivaras-maes", name: "Capivara mãe e filhote com flores", theme: "maes", file: "maes" },
+  { id: "quatis-namorados", name: "Quatis namorados com rabos em coração", theme: "namorados", file: "namorados" },
+  { id: "tatu-junina", name: "Tatu caipira com milho e fogueira", theme: "junina", file: "junina" },
+  { id: "lobos-guara-pais", name: "Lobo-guará pai e filhote de gravata", theme: "pais", file: "pais" },
+  { id: "tamandua-criancas", name: "Tamanduá filhote soltando pipa", theme: "criancas", file: "criancas" },
 ] as const satisfies ReadonlyArray<{ id: string; name: string; theme: CardTheme | "caixinha"; file: string }>;
 
 export type Animal = (typeof ANIMAIS)[number];
@@ -26,7 +33,8 @@ export type Animal = (typeof ANIMAIS)[number];
 export const findAnimal = (id: unknown): Animal | undefined => ANIMAIS.find((animal) => animal.id === id);
 
 /** The animal the site shows on a theme while there is no photo. */
-export const themeAnimal = (theme: CardTheme): Animal | undefined => ANIMAIS.find((animal) => animal.file === theme);
+export const themeAnimal = (theme: CardTheme): Animal =>
+  ANIMAIS.find((animal) => animal.file === theme)!;
 
 /** What GET /api/animais answers: absolute URLs, ready for an agent. */
 export const animalJson = ({ id, name, theme, file }: Animal, origin: string) => ({
