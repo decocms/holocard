@@ -48,8 +48,21 @@ test("the first paint already has the color of the first theme", async () => {
   // The home leads with the date coming up: the Worker paints it before the app runs.
   const setup = createEnv();
   const html = await Bun.file(new URL("../index.html", import.meta.url)).text();
-  setup.env.ASSETS = { fetch: async () => new Response(html, { headers: { "content-type": "text/html" } }) } as never;
-  const home = await (await worker.fetch(new Request("https://holocard.test/"), setup.env, context)).text();
+  // Like the assets binding: the file's ETag, and a 304 when the browser sends it back.
+  setup.env.ASSETS = {
+    fetch: async (request: Request) =>
+      request.headers.has("if-none-match")
+        ? new Response(null, { status: 304 })
+        : new Response(html, { headers: { "content-type": "text/html", etag: '"file"' } }),
+  } as never;
+  const answer = await worker.fetch(
+    new Request("https://holocard.test/", { headers: { "if-none-match": '"file"' } }),
+    setup.env,
+    context,
+  );
+  // Yesterday's paint is never revalidated: a full page, without the file's ETag.
+  expect([answer.status, answer.headers.get("etag")]).toEqual([200, null]);
+  const home = await answer.text();
   const first = themeOrder()[0]!;
   expect(home).toContain(`<meta name="theme-color" content="${CARD_THEMES[first].page}" />`);
   expect(home).toContain(`<style>:root{--page:${CARD_THEMES[first].page};`);

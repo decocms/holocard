@@ -432,19 +432,24 @@ function homeFirstPaint(response: Response): Response {
   const theme = themeOrder()[0]!;
   const colors = azulejoColors({ accent: CARD_THEMES[theme].accent, customColor: "" });
   const vars = Object.entries(colors).map(([name, value]) => `--${name}:${value};`).join("");
-  return new HTMLRewriter()
+  const painted = new HTMLRewriter()
     .on('meta[name="theme-color"]', { element: (meta) => void meta.setAttribute("content", colors.deep) })
     .on('link[rel="preload"][as="image"]', {
       element: (link) => void link.setAttribute("href", `/exemplos/${themeAnimal(theme).file}.webp`),
     })
     .on("head", { element: (head) => void head.append(`<style>:root{--page:${colors.deep};${vars}}</style>`, { html: true }) })
     .transform(response);
+  // The body changes with the date but the file's ETag does not: a 304 would keep yesterday's colors.
+  const fresh = new Response(painted.body, painted);
+  fresh.headers.delete("etag");
+  return fresh;
 }
 
 for (const path of ["/", "/natal", "/caixinha", "/profissional"]) {
   app.get(path, async (context) => {
     const request = context.req.raw;
-    const asset = await context.env.ASSETS.fetch(request);
+    // The home is painted per day: never answered with a 304 for an older paint.
+    const asset = await context.env.ASSETS.fetch(path === "/" ? new Request(request.url) : request);
     const response = path === "/" ? homeFirstPaint(asset) : asset;
     context.executionCtx.waitUntil(trackPageview(context.env, request, path, response));
     return response;
