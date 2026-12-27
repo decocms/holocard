@@ -88,10 +88,12 @@ export function previewDocument(manifest: CardManifest, photoUrl: string, origin
   ].join("; ");
   // socialImageUrl "": the photo is a data URL; og:image and JSON-LD would copy it three more times.
   // The click guard: a link would load the site (or wa.me) inside this frame instead of the card.
+  // Esc inside the frame never reaches the dialog's page, so the frame asks it to close.
   return renderCardDocument(manifest, { photoUrl, productUrl: origin, socialImageUrl: "" }).replace(
     "<head>",
     `<head>\n  <meta http-equiv="Content-Security-Policy" content="${csp}" />
-  <script>addEventListener("click", (event) => event.target.closest?.("a[href]") && event.preventDefault(), true)</script>`,
+  <script>addEventListener("click", (event) => event.target.closest?.("a[href]") && event.preventDefault(), true);
+  addEventListener("keydown", (event) => event.key === "Escape" && parent.postMessage("preview-close", "*"))</script>`,
   );
 }
 

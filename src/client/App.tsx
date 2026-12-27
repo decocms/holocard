@@ -191,6 +191,18 @@ export default function App() {
   const [pixDeadline, setPixDeadline] = useState(returning?.deadline);
   const [recipientView, setRecipientView] = useState<{ html: string; example: boolean; fakePix: boolean } | null>(null);
   const cardId = card?.id;
+  const recipientFrame = useRef<HTMLIFrameElement>(null);
+
+  // Esc pressed inside the preview reaches its frame, not this page: the frame tells us.
+  useEffect(() => {
+    if (!recipientView) return;
+    const onMessage = (event: MessageEvent) => {
+      const frame = recipientFrame.current;
+      if (event.data === "preview-close" && frame && event.source === frame.contentWindow) frame.closest("dialog")?.close();
+    };
+    addEventListener("message", onMessage);
+    return () => removeEventListener("message", onMessage);
+  }, [recipientView]);
 
   /** The link brought a phrase that does not fit: the one of the theme must not take its place. */
   const phraseLost = Boolean(link?.messageTooLong && !message.trim());
@@ -976,7 +988,7 @@ export default function App() {
               ×
             </button>
           </div>
-          <iframe title="Cartão como chega para quem recebe" sandbox="allow-scripts" allow="accelerometer; gyroscope" srcDoc={recipientView.html} />
+          <iframe ref={recipientFrame} title="Cartão como chega para quem recebe" sandbox="allow-scripts" allow="accelerometer; gyroscope" srcDoc={recipientView.html} />
         </dialog>
       ) : null}
 
