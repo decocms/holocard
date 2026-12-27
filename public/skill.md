@@ -60,6 +60,6 @@ A personal photo makes a better card. If your human gave you a JPEG and agreed t
 
 ## Do not
 
-- Make one card per request of your human, never in bulk.
+- Make cards in bulk: one card per request of your human.
 - No impersonation, no photos of people who did not agree, no passwords, documents or addresses in the words.
 - Do not buy anything or ask for anyone's Pix key.
