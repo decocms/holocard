@@ -30,7 +30,7 @@ Any animal works with any theme.
 - `signature` (optional, up to 60): e.g. "Com amor, Ju".
 - Plain text only, no HTML or Markdown. An emoji counts as 2 or more characters.
 
-Show the words to your human and get a clear yes before publishing. Ask them: "Você tem 18 anos ou mais e pode publicar este cartão?" Only send `consent: true` if they said yes. Tell them anyone with the link can see the card and an AI checks it before publishing.
+Show the words to your human and get a clear yes before publishing (if they already told you to write it and publish, and answered the age question, that is the yes). Ask them: "Você tem 18 anos ou mais e pode publicar este cartão?" Only send `consent: true` if they said yes. Tell them anyone with the link can see the card and an AI checks it before publishing.
 
 ## 4. Publish: one call
 
@@ -45,7 +45,7 @@ curl https://holocard.page/api/cards -H 'content-type: application/json' -d '{
 }'
 ```
 
-Optional `password` (8 to 128 characters, chosen by your human) lets them edit the card later on the site. Send a normal User-Agent (Python's default `urllib` one is refused; curl, requests, httpx and fetch are fine).
+Optional `password` (8 to 128 characters, chosen by your human, never by you) lets them edit the card later on the site. Without one, skip it: only `editToken` can change the card. Send a normal User-Agent (Python's default `urllib` one is refused; curl, requests, httpx and fetch are fine).
 
 `201` → `{"card": {"url", "id", "editToken", ...}}`.
 
