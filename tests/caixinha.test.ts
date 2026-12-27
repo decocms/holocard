@@ -176,6 +176,36 @@ describe("making a caixinha", () => {
     expect(page.headers.get("content-security-policy")).toContain("default-src 'none'");
   });
 
+  test("pages let the Cloudflare Web Analytics beacon in, and nothing else new", async () => {
+    const app = site();
+    const { card } = await app.create();
+    const directives = (csp: string | null) => Object.fromEntries((csp ?? "").split("; ").map((d) => [d.split(" ")[0], d]));
+    const cardCsp = directives((await app.request(`/${card.slug}`)).headers.get("content-security-policy"));
+    expect(cardCsp).toEqual({
+      "default-src": "default-src 'none'",
+      "img-src": "img-src 'self' data:",
+      "manifest-src": "manifest-src 'self'",
+      "style-src": "style-src 'unsafe-inline'",
+      "font-src": "font-src 'self'",
+      "script-src": "script-src 'unsafe-inline' https://static.cloudflareinsights.com",
+      "connect-src": "connect-src 'self' https://cloudflareinsights.com",
+      "base-uri": "base-uri 'none'",
+      "form-action": "form-action 'none'",
+      "frame-ancestors": "frame-ancestors 'self'",
+    });
+    const reportCsp = directives((await app.request(`/denunciar/${card.id}`)).headers.get("content-security-policy"));
+    expect(reportCsp).toEqual({
+      "default-src": "default-src 'none'",
+      "style-src": "style-src 'unsafe-inline'",
+      "font-src": "font-src 'self'",
+      "script-src": "script-src https://static.cloudflareinsights.com",
+      "connect-src": "connect-src https://cloudflareinsights.com",
+      "form-action": "form-action 'self'",
+      "base-uri": "base-uri 'none'",
+      "frame-ancestors": "frame-ancestors 'none'",
+    });
+  });
+
   test("the key is only in the Pix code: not in tags, links, events, history, AI or MCP", async () => {
     const app = site();
     const { card } = await app.create({ pixKey: "529.982.247-25" });

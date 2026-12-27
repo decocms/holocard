@@ -585,13 +585,17 @@ function plainHtml(html: string, status = 200): Response {
     headers: {
       "content-type": "text/html; charset=UTF-8",
       "cache-control": "no-store",
-      "content-security-policy":
-        "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+      "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; script-src ${CF_INSIGHTS_SCRIPT}; connect-src ${CF_INSIGHTS_CONNECT}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
       "x-content-type-options": "nosniff",
       "x-robots-tag": "noindex",
     },
   });
 }
+
+// The zone injects the Cloudflare Web Analytics beacon into every HTML response;
+// it loads from static.cloudflareinsights.com and posts to cloudflareinsights.com/cdn-cgi/rum.
+const CF_INSIGHTS_SCRIPT = "https://static.cloudflareinsights.com";
+const CF_INSIGHTS_CONNECT = "https://cloudflareinsights.com";
 
 function cardContentSecurityPolicy(): string {
   return [
@@ -600,8 +604,8 @@ function cardContentSecurityPolicy(): string {
     "manifest-src 'self'",
     "style-src 'unsafe-inline'",
     "font-src 'self'",
-    "script-src 'unsafe-inline'",
-    "connect-src 'self'",
+    `script-src 'unsafe-inline' ${CF_INSIGHTS_SCRIPT}`,
+    `connect-src 'self' ${CF_INSIGHTS_CONNECT}`,
     "base-uri 'none'",
     "form-action 'none'",
     "frame-ancestors 'self'",
