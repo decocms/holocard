@@ -12,7 +12,8 @@ import {
 /** What the text model may choose from. The site makes every new card with azulejo. */
 const MODEL_TEMPLATES = ["aurora", "confetti", "keepsake"] as const;
 const MODEL_ACCENTS = ["rose", "aqua", "sun", "violet", "mint", "natal", "custom"] as const;
-export const CARD_TEMPLATES = [...MODEL_TEMPLATES, "azulejo"] as const;
+/** "hibrido" is made by the workflow of the cartão híbrido only: no edit turns a card into one, or one into another. */
+export const CARD_TEMPLATES = [...MODEL_TEMPLATES, "azulejo", "hibrido"] as const;
 export const CARD_ACCENTS = [...MODEL_ACCENTS, "caixinha"] as const;
 export const CARD_FRAMES = ["silver", "gold", "prism", "ink", "copper", "pearl"] as const;
 export const CARD_PATTERNS = ["none", "rays", "grid", "sparkles", "waves", "stars"] as const;
@@ -160,6 +161,9 @@ export const CLIENT_EVENTS = [
   "image_used",
   "link_click",
   "motion_permission",
+  // Cartão híbrido: the owner saw the price, and sent the link after paying.
+  "unlock_pay_view",
+  "unlock_share",
 ] as const;
 
 export type ClientEvent = (typeof CLIENT_EVENTS)[number];

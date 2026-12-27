@@ -1,5 +1,6 @@
 // Pix through AbacatePay (API v2). An account may serve other products too, so
 // every event is matched to an order of ours before anything happens.
+import { HYBRID_PRICE_CENTS } from "@/core/hibrido";
 import { type IMAGE_PACKS, PRICE_CENTS } from "@/core/types";
 import { sha256, timingSafeEqual } from "./auth";
 import { HttpError, republishCard, requireEditableCard, resolveOrigin } from "./cards";
@@ -65,13 +66,20 @@ export async function startPix(
   if (!pixEnabled(env)) throw new HttpError(404, "O Pix não está disponível.");
   const card = await requireEditableCard(env, input.id, input.editToken);
   if (card.paid) return { paid: true };
-  if ((JSON.parse(card.manifest_json) as { pix?: unknown }).pix) {
+  const manifest = JSON.parse(card.manifest_json) as { pix?: unknown; template?: string };
+  if (manifest.pix) {
     throw new HttpError(409, "A caixinha é grátis. Não tem nada para pagar aqui.");
+  }
+  // A cartão híbrido is sold only once its art exists: the person saw what they pay for.
+  const hybrid = manifest.template === "hibrido";
+  if (hybrid) {
+    const ready = await env.DB.prepare("SELECT 1 FROM hybrids WHERE card_id = ? AND status = 'done'").bind(card.id).first();
+    if (!ready) throw new HttpError(409, "O cartão ainda não está pronto. Espere ele aparecer para pagar.");
   }
   return sell(env, request, {
     owner: card.id,
-    cents: PRICE_CENTS,
-    description: "Holocard: extras de um cartão",
+    cents: hybrid ? HYBRID_PRICE_CENTS : PRICE_CENTS,
+    description: hybrid ? "Holocard: liberar o link de um cartão com IA" : "Holocard: extras de um cartão",
     paidBefore: 0,
     isPaid: async () => Boolean((await requireEditableCard(env, input.id, input.editToken)).paid),
   });
@@ -410,7 +418,11 @@ async function markPaid(env: Env, order: OrderRow, origin: string): Promise<"pai
   // Always, from the database: a repeat, or the slower of two deliveries at once,
   // fixes a page the other one failed to publish.
   await republishCard(env, order.card_id, origin);
-  return results.at(-1)?.meta.changes === 1 ? "paid" : "duplicate";
+  const paid = results.at(-1)?.meta.changes === 1;
+  if (paid && order.amount_cents === HYBRID_PRICE_CENTS && !order.credits) {
+    await track(env, "unlock_paid", { value: order.amount_cents / 100, dims: { order: order.id, test: order.is_test === 1 } });
+  }
+  return paid ? "paid" : "duplicate";
 }
 
 async function markRefunded(env: Env, order: OrderRow, origin: string): Promise<"refunded" | "duplicate"> {

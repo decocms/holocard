@@ -6,3 +6,4 @@ RATE_LIMIT_SALT=replace-with-another-long-random-token
 # ABACATEPAY_WEBHOOK_SECRET=
 # Paid AI pictures also need AI_IMAGES=on, here or in wrangler.jsonc.
 # OPENROUTER_API_KEY=
+# Cartão híbrido also needs HYBRID=on. Local runs without paid calls: OPENROUTER_BASE_URL=http://localhost:8790

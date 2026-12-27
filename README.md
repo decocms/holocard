@@ -235,6 +235,20 @@ To go back to a version from before this feature, once packs were sold:
 - **Limits.** `DAILY_IMAGE_LIMIT` caps the paid calls a day for the whole site. At the cap, or while the provider or the safety check is out, no pack is sold. If OpenRouter refuses the key, its spending limit, the balance or the model, the sales stop and the `pagamentos` room gets one message. They come back when someone with credits gets a picture, or when you fix it and call `resume_image_sales`. There are also limits per wallet, per network and for refused requests.
 - **Files.** A picture is private to its wallet and erased with its request by its owner, or after 30 days by the daily cron. Using it on a card makes a copy that belongs to the card.
 
+## Cartão híbrido (card from one photo)
+
+`/hibrido`: one photo and one phrase become a card where the person's own photo (never redrawn) stands in AI-painted scenery, with AI-made pieces in front and the phrase as real text. Code: `src/worker/hibrido-arte.ts` (the pipeline), `src/worker/hibrido.ts` (routes, lock, job), `src/core/hibrido.ts` (the page), `src/client/Hibrido.tsx`.
+
+**Pay to unlock the link.** The card is drawn before any payment. Until a Pix of R$ 2,99 (`HYBRID_PRICE_CENTS`), only the device that made it sees the front: an HttpOnly cookie `hco_<id>` holds its edit key (never in a URL). Everyone else gets the locked back, a 404 on `/api/cards/:id`, `/denunciar/:id` and every `/media/:id/*` file, and a neutral preview image (`public/hibrido-trancado.jpg`). The stored and edge-cached page is always the locked one; the owner's page is rendered per request with `private, no-store`. After the Pix, the card republishes open for everyone, with the WhatsApp preview the creator's browser drew from the card.
+
+**The pipeline**, about US$ 0.17 and 60–80 s, all through OpenRouter with `data_collection: deny` and `zdr: true`: a cheap read of the photo (`HYBRID_READ_MODEL`) that refuses blurred, dark, distant or empty photos before any picture; then `IMAGE_MODEL` three times: a matte of the people (retried once if a head is missing), the scenery, and the front pieces on a key colour. The Worker keys, places and checks the pixels itself (`src/worker/png.ts`, with `jpeg-js` for the JPEGs the model returns). Both pictures go through `MODERATION_MODEL` before publishing.
+
+**Limits, because every unpaid card costs us:** 2 a minute per address (`HYBRID_LIMITER` binding), 4 a day per address, `DAILY_HYBRID_LIMIT` (150) a day for the site, 3 attempts per card for failures on our side (a refused photo cannot be retried). Unpaid cards are erased with their files after `HYBRID_UNPAID_DAYS` (7) by the daily cron.
+
+**Funnel events:** `unlock_generated` (with cost), `unlock_pay_view`, `unlock_paid`, `unlock_share`; `hybrid_failed` with the reason; `card_cta_click` from the card's "Faça o seu" link (`/hibrido?de=cartao`, counted as `creator_start` from `hibrido-cartao`).
+
+To turn it on: read its texts in `src/worker/legal.ts`; `bun run db:remote` for migration 0009; deploy (creates the `holocard-hybrids` workflow); set `HYBRID` to `"on"` and deploy again. It also needs Pix and `OPENROUTER_API_KEY`. For a local run without paid calls, `OPENROUTER_BASE_URL` points the pipeline at a stand-in.
+
 ## Caixinha
 
 `/caixinha` is the same creator for doormen, cleaners, waste collectors, mail carriers and others who ask for a year-end tip. The published card gets a "Copiar Pix" button, a QR code and the name the payer should see. It is free, with no paid extras.

@@ -80,6 +80,7 @@ const TEMPLATE_LABELS: Record<CardManifest["template"], string> = {
   confetti: "Confete",
   keepsake: "Lembrança",
   azulejo: "Azulejo",
+  hibrido: "Cartão com IA",
 };
 const ACCENT_LABELS: Record<CardManifest["accent"], string> = {
   rose: "Rosa",

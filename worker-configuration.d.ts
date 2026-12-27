@@ -5,6 +5,7 @@ interface __BaseEnv_Env {
 	CARDS: R2Bucket;
 	DB: D1Database;
 	EVENTS_LIMITER: RateLimit;
+	HYBRID_LIMITER: RateLimit;
 	AI: Ai;
 	ASSETS: Fetcher;
 	PUBLIC_ORIGIN: "https://holocard.page";
@@ -17,12 +18,16 @@ interface __BaseEnv_Env {
 	AI_IMAGES: "on";
 	IMAGE_MODEL: "google/gemini-nano-banana-3";
 	DAILY_IMAGE_LIMIT: "100";
+	HYBRID: "off";
+	HYBRID_READ_MODEL: "google/gemini-3.8-flash";
+	DAILY_HYBRID_LIMIT: "150";
 	SELLER_NAME: "DECO PLATAFORMA DIGITAL LTDA.";
 	SELLER_CNPJ: "47.563.279/0001-85";
 	SELLER_CONTACT: "support@decocms.com";
 	MCP_AUTH_TOKEN: string;
 	RATE_LIMIT_SALT: string;
 	IMAGE_JOBS: Workflow /* ImageJob */;
+	HYBRID_JOBS: Workflow /* HybridJob */;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {
@@ -35,7 +40,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "PUBLIC_ORIGIN" | "CREATE_MODEL" | "REVISION_MODEL" | "DAILY_CREATE_LIMIT" | "DAILY_AI_LIMIT" | "MODERATION_MODEL" | "DAILY_MODERATION_LIMIT" | "AI_IMAGES" | "IMAGE_MODEL" | "DAILY_IMAGE_LIMIT" | "SELLER_NAME" | "SELLER_CNPJ" | "SELLER_CONTACT" | "MCP_AUTH_TOKEN" | "RATE_LIMIT_SALT">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "PUBLIC_ORIGIN" | "CREATE_MODEL" | "REVISION_MODEL" | "DAILY_CREATE_LIMIT" | "DAILY_AI_LIMIT" | "MODERATION_MODEL" | "DAILY_MODERATION_LIMIT" | "AI_IMAGES" | "IMAGE_MODEL" | "DAILY_IMAGE_LIMIT" | "HYBRID" | "HYBRID_READ_MODEL" | "DAILY_HYBRID_LIMIT" | "SELLER_NAME" | "SELLER_CNPJ" | "SELLER_CONTACT" | "MCP_AUTH_TOKEN" | "RATE_LIMIT_SALT">> {}
 }
 declare module "*.html" {
 	const value: string;

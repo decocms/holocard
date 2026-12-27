@@ -1,3 +1,4 @@
+import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { Hono } from "hono";
 import { brText, PIX_KEY_LABELS, type PixKey, readPixKey } from "@/core/brcode";
 import { caixinhaManifest, JOB_MAX } from "@/core/caixinha";
@@ -30,6 +31,7 @@ import {
   resolveOrigin,
   reviseCard,
   setSocialImage,
+  toPublicCard,
   unlockCard,
   updateCardManifest,
   updateCardPassword,
@@ -37,6 +39,20 @@ import {
   withCreateLimit,
 } from "./cards";
 import { buyImages, checkPayments, eraseImage, eraseOldImages, ImageJob, readImage, readWallet, startImage } from "./images";
+import {
+  createHybrid,
+  eraseUnpaidHybrids,
+  HYBRID_FILES,
+  type HybridFile,
+  drawHybrid,
+  hybridEnabled,
+  hybridStatus,
+  isOwner,
+  mediaAccess,
+  ownerCookie,
+  ownerPage,
+  retryHybrid,
+} from "./hibrido";
 import { legalPage } from "./legal";
 import { clientAddress } from "./limits";
 import { handleMcp } from "./mcp";
@@ -123,12 +139,49 @@ app.post("/api/cards/open", async (context) => {
 });
 
 app.get("/api/cards/:id", async (context) => {
-  const card = await getPublicCardById(
-    context.env,
-    context.req.param("id"),
-    resolveOrigin(context.req.raw, context.env),
-  );
+  const card = await visibleCard(context.env, context.req.raw, context.req.param("id"));
   return noStoreJson({ card });
+});
+
+/** A cartão híbrido that nobody paid for is its owner's alone: everyone else gets a 404, not its words. */
+async function visibleCard(env: Env, request: Request, id: string) {
+  const card = await getPublicCardById(env, id, resolveOrigin(request, env));
+  if (card.manifest.template === "hibrido" && !card.paid && !(await isOwner(env, request, id))) {
+    throw new HttpError(404, "Cartão não encontrado.");
+  }
+  return card;
+}
+
+// Cartão híbrido. All of these answer 404 while HYBRID is not "on".
+app.post("/api/hibrido", async (context) => {
+  const form = await context.req.formData().catch(() => {
+    throw new HttpError(400, "Envie a foto em JPG, a frase e a ocasião.");
+  });
+  const origin = resolveOrigin(context.req.raw, context.env);
+  const card = await createHybrid(context.env, context.req.raw, form, origin);
+  const response = noStoreJson({ card }, 201);
+  response.headers.append("set-cookie", ownerCookie(card.id, card.editToken, new URL(context.req.url).protocol === "https:"));
+  return response;
+});
+
+app.get("/api/hibrido/:id", async (context) => {
+  if (!hybridEnabled(context.env)) throw new HttpError(404, "O cartão com IA não está disponível.");
+  return noStoreJson(await hybridStatus(context.env, context.req.raw, context.req.param("id")));
+});
+
+app.post("/api/hibrido/:id/retry", async (context) => {
+  if (!hybridEnabled(context.env)) throw new HttpError(404, "O cartão com IA não está disponível.");
+  return noStoreJson(await retryHybrid(context.env, context.req.raw, context.req.param("id")));
+});
+
+/** Gives this browser its owner cookie again, from the key it kept. The key travels in a header, never in a URL. */
+app.post("/api/cards/:id/owner", async (context) => {
+  const id = context.req.param("id");
+  const editToken = context.req.header("x-edit-token") ?? "";
+  if (!(await isOwner(context.env, context.req.raw, id))) throw new HttpError(401, "Chave de edição inválida.");
+  const response = noStoreJson({ ok: true });
+  response.headers.append("set-cookie", ownerCookie(id, editToken, new URL(context.req.url).protocol === "https:"));
+  return response;
 });
 
 /** Lets the site keep a key that never expires instead of the 30-day one of a password. */
@@ -312,13 +365,17 @@ app.all("/mcp/*", (context) => handleMcp(context.req.raw, context.env));
 
 app.get("/media/:id/:kind", async (context) => {
   const kind = context.req.param("kind");
-  if (kind !== "photo" && kind !== "social") return context.notFound();
-  const object = await getMedia(context.env, context.req.param("id"), kind);
-  if (!object) return context.notFound();
+  const hybrid = HYBRID_FILES[kind as HybridFile];
+  if (kind !== "photo" && kind !== "social" && !hybrid) return context.notFound();
+  const found = await getMedia(context.env, context.req.param("id"), hybrid ? `hybrid:${hybrid}` : (kind as "photo" | "social"));
+  // Before payment, the files of a cartão híbrido only go to the device that made it.
+  const cacheControl = found && (await mediaAccess(context.env, context.req.raw, found.row));
+  if (!found || !cacheControl) return context.notFound();
+  const { object } = found;
   const headers = new Headers();
   object.writeHttpMetadata(headers);
   headers.set("etag", object.httpEtag);
-  headers.set("cache-control", "public, max-age=31536000, immutable");
+  headers.set("cache-control", cacheControl);
   headers.set("x-content-type-options", "nosniff");
   headers.set("x-robots-tag", "noindex");
   return new Response(object.body, { headers });
@@ -353,13 +410,11 @@ app.post("/e", async (context) => {
 });
 
 app.get("/denunciar/:id", async (context) => {
-  const origin = resolveOrigin(context.req.raw, context.env);
-  return plainHtml(reportPage(await getPublicCardById(context.env, context.req.param("id"), origin)));
+  return plainHtml(reportPage(await visibleCard(context.env, context.req.raw, context.req.param("id"))));
 });
 
 app.post("/denunciar/:id", async (context) => {
-  const origin = resolveOrigin(context.req.raw, context.env);
-  const card = await getPublicCardById(context.env, context.req.param("id"), origin);
+  const card = await visibleCard(context.env, context.req.raw, context.req.param("id"));
   const { reason } = await context.req.parseBody();
   try {
     await recordReport(context.env, context.req.raw, card, reason);
@@ -385,6 +440,14 @@ async function trackPageview(
   });
 }
 
+app.get("/hibrido", async (context, next) => {
+  if (!hybridEnabled(context.env)) return next();
+  const request = context.req.raw;
+  const response = await context.env.ASSETS.fetch(request);
+  context.executionCtx.waitUntil(trackPageview(context.env, request, "/hibrido", response));
+  return response;
+});
+
 for (const path of ["/", "/natal", "/caixinha", "/profissional"]) {
   app.get(path, async (context) => {
     const request = context.req.raw;
@@ -398,6 +461,13 @@ app.get("/:slug", async (context) => {
   const slug = context.req.param("slug");
   if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(slug)) return context.notFound();
   const request = context.req.raw;
+  const origin = resolveOrigin(request, context.env);
+  // The owner of an unpaid cartão híbrido sees the whole card; the cache only has the locked one.
+  const mine = await ownerPage(context.env, request, slug, origin, (row) => toPublicCard(row, origin));
+  if (mine) {
+    context.executionCtx.waitUntil(trackPageview(context.env, request, `/${slug}`, mine));
+    return mine;
+  }
   const cache = await caches.open(CARD_CACHE_NAME);
   const cached = await cache.match(request);
   if (cached) {
@@ -457,6 +527,15 @@ app.onError((error, context) => {
   return noStoreJson({ error: "Não foi possível concluir agora. Tente novamente." }, 500);
 });
 
+export class HybridJob extends WorkflowEntrypoint<Env, { id: string }> {
+  async run(event: WorkflowEvent<{ id: string }>, step: WorkflowStep) {
+    // No retries: a second run would pay for the pictures again. A job that dies is given up after STALE_MS.
+    await step.do("draw", { retries: { limit: 0, delay: 0 }, timeout: "9 minutes" }, () =>
+      drawHybrid(this.env, event.payload.id),
+    );
+  }
+}
+
 export { ImageJob };
 
 export default {
@@ -465,6 +544,7 @@ export default {
     const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
     await env.DB.prepare("DELETE FROM events WHERE ts < ?").bind(cutoff).run();
     await eraseOldImages(env);
+    await eraseUnpaidHybrids(env, env.PUBLIC_ORIGIN);
   },
 };
 
@@ -577,7 +657,7 @@ function modelRequest(form: FormData): { prompt: string } {
 /** Where in the product an event started. Anything else is dropped. */
 function eventSource(value: unknown): string | undefined {
   // "agente": a link an agent filled in. "api": an agent that published by itself (llms.txt).
-  return ["home", "natal", "caixinha", "profissional", "cartao", "editor", "agente", "api"].find((source) => source === value);
+  return ["home", "natal", "caixinha", "profissional", "hibrido", "hibrido-cartao", "cartao", "editor", "agente", "api"].find((source) => source === value);
 }
 
 function plainHtml(html: string, status = 200): Response {

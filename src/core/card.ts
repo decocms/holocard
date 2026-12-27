@@ -128,7 +128,7 @@ export const MOTION_JS = String.raw`
   };`;
 
 /** Cards from before azulejo get, to the byte, the script they always had (but the tilt fix). */
-const interactionScript = (azulejo: boolean) => {
+export const interactionScript = (azulejo: boolean) => {
   const only = (code: string) => (azulejo ? `\n${code}` : "");
   return String.raw`
 (() => {
