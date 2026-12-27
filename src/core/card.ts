@@ -102,7 +102,32 @@ export const CARD_STYLES = String.raw`
 @media (prefers-reduced-motion:reduce){.holo-snow::before,.holo-snow::after{animation:none}.holo-card{transform:none!important;will-change:auto}.holo-flipper{transition:none}.holo-photo-foil,.holo-sparkle,.holo-back-foil{animation:none}.holo-glare,.holo-lines,.holo-back-glare{display:none}}
 `;
 
-/** Cards from before azulejo get, to the byte, the script they always had. */
+/**
+ * The phone's own tilt, in card degrees [rx, ry]. The neutral is not the first reading but a
+ * moving average of the last few seconds (time constant 3 s), so a new way of holding the phone
+ * still becomes the new normal. A sudden jump (the screen turned, the phone went past upright and
+ * its angles flipped) starts the neutral over instead of throwing the card. beta and gamma follow
+ * the phone, not the screen: turned sideways, the axes turn with it. `m` is the caller's memory.
+ */
+export const MOTION_JS = String.raw`
+  const motionTilt = (m, beta, gamma, turn, now) => {
+    const wrap = (d, p) => (((d % p) + p * 1.5) % p) - p / 2;
+    if (m.turn !== turn || Math.abs(wrap(beta - m.lastBeta, 360)) > 45 || Math.abs(wrap(gamma - m.lastGamma, 180)) > 45) {
+      Object.assign(m, { beta, gamma, turn });
+    } else {
+      const k = 1 - Math.exp(-Math.min(.25, Math.max(0, now - m.at) / 1000) / 3);
+      m.beta = wrap(m.beta + wrap(beta - m.beta, 360) * k, 360);
+      m.gamma = wrap(m.gamma + wrap(gamma - m.gamma, 180) * k, 180);
+    }
+    Object.assign(m, { lastBeta: beta, lastGamma: gamma, at: now });
+    const b = wrap(beta - m.beta, 360);
+    const g = wrap(gamma - m.gamma, 180);
+    const cos = Math.round(Math.cos(turn * Math.PI / 180));
+    const sin = Math.round(Math.sin(turn * Math.PI / 180));
+    return [-(cos * b - sin * g) * .45, (sin * b + cos * g) * .45];
+  };`;
+
+/** Cards from before azulejo get, to the byte, the script they always had (but the tilt fix). */
 const interactionScript = (azulejo: boolean) => {
   const only = (code: string) => (azulejo ? `\n${code}` : "");
   return String.raw`
@@ -116,13 +141,13 @@ const interactionScript = (azulejo: boolean) => {
     // Closed by the script that opens it: without scripts the card is open, and its words scroll.
     only('  publishedCard?.setAttribute("inert", "");\n  publishedCard?.setAttribute("aria-hidden", "true");')
   }
-  if (!stage || !card) return;
+  if (!stage || !card) return;${MOTION_JS}
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const finePointer = matchMedia("(hover: hover) and (pointer: fine)").matches;
   const state = {
     rx: 0, ry: 0, tx: 0, ty: 0, active: false, raf: 0,
     dragging: false, moved: false, startX: 0, startY: 0,
-    baseBeta: null, baseGamma: null, orientationReceiving: false,
+    mrx: 0, mry: 0, frx: 0, fry: 0, motion: {}, orientationReceiving: false,
     orientationEnabled: false, orientationGranted: false, permissionBusy: false
   };
   let motionButton = null;
@@ -241,9 +266,11 @@ const interactionScript = (azulejo: boolean) => {
     state.active = active;
     loop();
   };
+  // The phone's tilt and the finger's add up: one never silences the other.
+  const compose = () => setTarget(state.mrx + state.frx, state.mry + state.fry, state.dragging || state.orientationReceiving);
 
   stage.addEventListener("pointerdown", (event) => {
-    if (reduceMotion || finePointer || state.orientationReceiving) return;
+    if (reduceMotion || finePointer) return;
     state.dragging = true;
     state.moved = false;
     state.startX = event.clientX;
@@ -260,18 +287,21 @@ const interactionScript = (azulejo: boolean) => {
       setTarget((.5-y)*28, (x-.5)*28);
       return;
     }
-    if (state.dragging && !state.orientationReceiving) {
+    if (state.dragging) {
       const dx = event.clientX - state.startX;
       const dy = event.clientY - state.startY;
       if (Math.hypot(dx, dy) > 7) state.moved = true;
-      setTarget((-dy / box.height) * 28, (dx / box.width) * 28);
+      state.frx = (-dy / box.height) * 28;
+      state.fry = (dx / box.width) * 28;
+      compose();
     }
   });
 
   const endDrag = () => {
     if (!state.dragging) return;
     state.dragging = false;
-    setTarget(0, 0, false);
+    state.frx = state.fry = 0;
+    compose();
   };
   stage.addEventListener("pointerup", endDrag);
   stage.addEventListener("pointercancel", endDrag);
@@ -281,12 +311,10 @@ const interactionScript = (azulejo: boolean) => {
 
   const onOrientation = (event) => {
     if (event.beta == null || event.gamma == null) return;
-    if (state.baseBeta == null) {
-      state.baseBeta = event.beta;
-      state.baseGamma = event.gamma;
-    }
+    const turn = screen.orientation?.angle ?? window.orientation ?? 0;
+    [state.mrx, state.mry] = motionTilt(state.motion, event.beta, event.gamma, turn, event.timeStamp);
     state.orientationReceiving = true;
-    setTarget(-(event.beta - state.baseBeta) * .45, (event.gamma - state.baseGamma) * .45);
+    compose();
   };
 
   const enableOrientation = () => {
@@ -509,7 +537,7 @@ const PRO_SCRIPT = String.raw`
     navigator.sendBeacon?.("/e", JSON.stringify({ name: target.dataset.event, path: location.pathname, from: "cartao", ...(kind && { kind }) }));
   });
   if (!stage || !card || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const state = { rx: 0, ry: 0, tx: 0, ty: 0, raf: 0, start: null, moved: false };
+  const state = { rx: 0, ry: 0, tx: 0, ty: 0, mrx: 0, mry: 0, frx: 0, fry: 0, motion: {}, raf: 0, start: null, moved: false };${MOTION_JS}
   const set = (name, value) => card.style.setProperty(name, value);
   const tick = () => {
     state.rx += (state.tx - state.rx) * .14;
@@ -530,17 +558,18 @@ const PRO_SCRIPT = String.raw`
     state.ty = Math.max(-14, Math.min(14, ry));
     if (!state.raf) state.raf = requestAnimationFrame(tick);
   };
+  // The phone's tilt and the finger's add up: one never silences the other.
+  const compose = () => aim(state.mrx + state.frx, state.mry + state.fry);
   const nudges = [];
   const stopNudge = () => nudges.splice(0).forEach(clearTimeout);
   stage.addEventListener("pointerdown", (event) => {
     stopNudge();
     state.mouse = event.pointerType === "mouse";
-    if (state.mouse || state.tilting) return;
+    if (state.mouse) return;
     state.start = { x: event.clientX, y: event.clientY };
     state.moved = false;
   });
   stage.addEventListener("pointermove", (event) => {
-    if (state.tilting) return;
     const box = card.getBoundingClientRect();
     if (event.pointerType === "mouse") {
       aim((.5 - (event.clientY - box.top) / box.height) * 28, ((event.clientX - box.left) / box.width - .5) * 28);
@@ -550,11 +579,14 @@ const PRO_SCRIPT = String.raw`
     const dx = event.clientX - state.start.x;
     const dy = event.clientY - state.start.y;
     if (Math.hypot(dx, dy) > 7) state.moved = true;
-    aim((-dy / box.height) * 28, (dx / box.width) * 28);
+    state.frx = (-dy / box.height) * 28;
+    state.fry = (dx / box.width) * 28;
+    compose();
   });
   const end = () => {
     state.start = null;
-    if (!state.tilting) aim(0, 0);
+    state.frx = state.fry = 0;
+    compose();
   };
   for (const type of ["pointerup", "pointercancel", "pointerleave"]) stage.addEventListener(type, end);
   // The first scroll with the card in sight tilts it one way, then the other: it shows that it moves.
@@ -573,17 +605,10 @@ const PRO_SCRIPT = String.raw`
   // phone itself tilts the card.
   const tilt = (event) => {
     if (event.beta == null || event.gamma == null) return;
-    // beta and gamma follow the phone, not the screen: turned sideways, the axes turn with it, and
-    // the way it is held starts over.
     const turn = screen.orientation?.angle ?? window.orientation ?? 0;
-    if (state.base?.turn !== turn) state.base = { beta: event.beta, gamma: event.gamma, turn };
-    const beta = event.beta - state.base.beta;
-    const gamma = event.gamma - state.base.gamma;
-    const cos = Math.round(Math.cos(turn * Math.PI / 180));
-    const sin = Math.round(Math.sin(turn * Math.PI / 180));
+    [state.mrx, state.mry] = motionTilt(state.motion, event.beta, event.gamma, turn, event.timeStamp);
     state.tilting = true;
-    state.start = null;
-    aim(-(cos * beta - sin * gamma) * .45, (sin * beta + cos * gamma) * .45);
+    compose();
   };
   const askMotion = async () => {
     const Orientation = window.DeviceOrientationEvent;

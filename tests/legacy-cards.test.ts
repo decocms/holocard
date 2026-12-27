@@ -1,5 +1,7 @@
 // Cards made before the azulejo template must not change by a single byte. The hashes were
-// written by this same code at commit 6c87742, before the template existed.
+// written by this same code at commit 6c87742, before the template existed, and moved once on
+// purpose: the tilt fix (finger works with motion on, the neutral follows the phone) reaches every
+// card's script when it is next published. The look did not change.
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { renderCardDocument, renderCardMarkup } from "../src/core/card";
@@ -84,9 +86,9 @@ test("a manifest from before a field existed still reads with the old look", () 
 
 const GOLDEN = {
   templates: {
-    aurora: "db866f8a0270dcdbee1bdf82d673d2b74a6f446c791ccb9f005256effe67ef66",
-    confetti: "7b196631838fa05cda24bc73e7af4c57a28f2ae3522cec2b305cfcf310487247",
-    keepsake: "3dd267b9ecdb173822bccb6c7768f4b46e83753dcb48a81d7d8ffcc220fab9e9",
+    aurora: "0483d71ffb2675d03e36d587ecf4f6eb5fda1cfe3aff77421f78c5f32c273334",
+    confetti: "de5c000e660121cf2f195187792b0118415e2bf3d10d0f342f0f38f070aad2ab",
+    keepsake: "4518b5ec12c5df2a2dc9ffd475c133f0cf152d28e00e26c3bfd63c859eb3743b",
   },
-  caixinha: "902c1f0c0e2e054d0e43ddbb4d145ef8a16f9d5751210742b9dd5ff9756d5452",
+  caixinha: "f472954c39d03f9984cfd7d2221f647aef20cb8c6544139fdc53217496d376bf",
 };
