@@ -45,7 +45,6 @@ It answers `201` with `card.url`: the link to send on WhatsApp.
 - `pascoa`: Easter. Chocolate page, mint and pink tiles, eggs. Title "Feliz Páscoa!"
 - `maes`: Mother's Day. Teal page, pink tiles, flowers. Title "Feliz Dia das Mães!"
 - `namorados`: Brazilian Valentine's Day (June 12). Dark red page, red tiles, hearts. Title "Feliz Dia dos Namorados!"
-- `junina`: festa junina (June). Olive page, orange and straw tiles, bunting and bonfires. Title "Bora pro arraiá!"
 - `pais`: Father's Day. Slate blue page, amber tiles, ties. Title "Feliz Dia dos Pais!"
 - `criancas`: Children's Day (October 12). Indigo page, yellow and aqua tiles, kites. Title "Feliz Dia das Crianças!"
 
