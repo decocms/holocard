@@ -15,7 +15,7 @@ import {
 import { formatPixKey, PIX_KEY_LABELS, storedPixKey } from "@/core/brcode";
 import { askedRows, azulejoPatterns, azulejoVars, photoRows } from "@/core/azulejo";
 import { type CaixinhaJob, caixinhaShareText } from "@/core/caixinha";
-import { whatsappUrl } from "@/core/card";
+import { whatsappUrl } from "@/core/card-styles";
 import { type Prefill, readPrefill } from "@/core/prefill";
 import { CARD_THEMES, type CardTheme, phraseOf, themedManifest } from "@/core/themes";
 import {
