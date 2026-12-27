@@ -1881,3 +1881,68 @@ footer .deco-link i {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* "Ver como chega": under the card in the creator. */
+.preview-button {
+  min-height: 48px;
+  margin-top: 14px;
+  padding: 10px 20px;
+  border: 2px solid white;
+  background: var(--deep);
+  color: white;
+  font-stretch: 112%;
+  font-weight: 850;
+  cursor: pointer;
+  transition: background 180ms ease, color 180ms ease;
+}
+
+.preview-button:hover {
+  background: white;
+  color: var(--dark);
+}
+
+/* The page as the recipient gets it, over the whole screen. */
+.recipient-dialog {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--deep);
+  color: var(--ink);
+}
+
+.recipient-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.recipient-bar {
+  --focus: var(--dark);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: max(8px, env(safe-area-inset-top)) 12px 8px 16px;
+  background: white;
+}
+
+.recipient-bar h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-stretch: 112%;
+  font-weight: 850;
+}
+
+.recipient-bar p {
+  margin: 2px 0 0;
+  font-size: 0.95rem;
+}
+
+.recipient-dialog iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}

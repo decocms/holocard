@@ -62,8 +62,8 @@ const SOURCE = new URLSearchParams(location.search).get("de") === "cartao"
         ? "profissional"
         : "home";
 
-function sendEvent(name: ClientEvent, from = SOURCE) {
-  navigator.sendBeacon?.("/e", JSON.stringify({ name, path: location.pathname, from }));
+function sendEvent(name: ClientEvent, from = SOURCE, extra?: Record<string, string>) {
+  navigator.sendBeacon?.("/e", JSON.stringify({ name, path: location.pathname, from, ...extra }));
 }
 
 // What the person pastes into Claude, Codex or any agent that opens links.
@@ -189,6 +189,7 @@ export default function App() {
   const [pixStarted, setPixStarted] = useState(returning !== null);
   const [pixOpen, setPixOpen] = useState(returning?.open ?? false);
   const [pixDeadline, setPixDeadline] = useState(returning?.deadline);
+  const [recipientView, setRecipientView] = useState<{ html: string; example: boolean; fakePix: boolean } | null>(null);
   const cardId = card?.id;
 
   /** The link brought a phrase that does not fit: the one of the theme must not take its place. */
@@ -422,6 +423,27 @@ export default function App() {
     const cards = savedCards().filter((item) => item.id !== id);
     setKeysUnsaved(!storeCards(cards));
     setSaved(cards);
+  }
+
+  /** "Ver como chega": the page the recipient gets, built here from the form. Nothing is sent. */
+  async function showRecipientView() {
+    try {
+      const view = await import("./preview");
+      const shown = CAIXINHA
+        ? view.caixinhaShown(caixinha, Boolean(photo))
+        : PRO
+          ? view.proShown(pro, Boolean(photo))
+          : view.themeShown(theme, { message, title, signature }, Boolean(photo));
+      // A data URL: the preview has no origin of its own, so it cannot read this page's blobs.
+      const photoUrl = photo ? await dataUrl(photo) : new URL(animal, location.href).href;
+      setRecipientView({ html: view.previewDocument(shown.manifest, photoUrl, location.origin), ...shown });
+      sendEvent("preview_open", SOURCE, {
+        kind: view.previewKind(CAIXINHA, PRO, theme),
+        content: shown.example ? "example" : "own",
+      });
+    } catch {
+      setError("Não foi possível mostrar o cartão agora. Tente de novo.");
+    }
   }
 
   function markStarted() {
@@ -924,6 +946,39 @@ export default function App() {
           {saved.length > 0 ? "Meus cartões" : "Abrir cartão"}
         </button>
       </header>
+
+      {recipientView ? (
+        <dialog
+          className="recipient-dialog"
+          ref={(node) => {
+            if (node && !node.open) node.showModal();
+          }}
+          aria-labelledby="recipient-title"
+          onClose={() => setRecipientView(null)}
+        >
+          <div className="recipient-bar">
+            <div>
+              <h2 id="recipient-title">Assim chega para quem recebe</h2>
+              {recipientView.example || recipientView.fakePix ? (
+                <p>
+                  {recipientView.example
+                    ? "Um exemplo, com nomes e dados inventados. Preencha o formulário para ver o seu."
+                    : "O Pix deste QR code é de exemplo. Preencha a sua chave para ver a sua."}
+                </p>
+              ) : null}
+            </div>
+            <button
+              className="dialog-close"
+              type="button"
+              aria-label="Fechar e voltar a editar"
+              onClick={(event) => event.currentTarget.closest("dialog")?.close()}
+            >
+              ×
+            </button>
+          </div>
+          <iframe title="Cartão como chega para quem recebe" sandbox="allow-scripts" allow="accelerometer; gyroscope" srcDoc={recipientView.html} />
+        </dialog>
+      ) : null}
 
       <dialog className="open-card-dialog" ref={openDialogRef} aria-labelledby="open-title">
         <form onSubmit={openExistingCard}>
@@ -1606,6 +1661,9 @@ export default function App() {
                 photoUrl={photoPreview || animal}
                 photoInputId={photo ? undefined : "photo"}
               />
+              <button className="preview-button" type="button" onClick={showRecipientView}>
+                Ver como chega
+              </button>
               {photo ? (
                 <p>
                   <button className="text-link" type="button" onClick={backToAnimal} disabled={busy !== null}>
@@ -1853,6 +1911,15 @@ async function animalPhoto(url: string): Promise<Blob> {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Não foi possível abrir a imagem do cartão. Tente de novo.");
   return optimizePhoto(await response.blob());
+}
+
+function dataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
 }
 
 async function optimizePhoto(file: Blob): Promise<Blob> {
