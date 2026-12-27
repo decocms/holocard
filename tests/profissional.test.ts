@@ -180,6 +180,10 @@ describe("making a cartão profissional", () => {
     const motion = { name: "motion_permission", path: "/jorge", from: "cartao", result: "granted" };
     expect((await app.request("/e", { method: "POST", body: JSON.stringify(motion) })).status).toBe(200);
     expect(JSON.parse(events(app.db, "motion_permission")[0]?.dims ?? "{}")).toMatchObject({ from: "cartao", result: "granted" });
+    for (const result of ["error", "<b>x</b>"]) {
+      expect((await app.request("/e", { method: "POST", body: JSON.stringify({ ...motion, result }) })).status).toBe(200);
+    }
+    expect(events(app.db, "motion_permission").map(({ dims }) => JSON.parse(dims ?? "{}").result)).toEqual(["granted", "error", "unknown"]);
     expect(await (await app.request("/profissional")).text()).toBe("asset /profissional");
     expect(events(app.db, "pageview").map(({ path }) => path)).toEqual(["/profissional"]);
     const config = await Bun.file(new URL("../wrangler.jsonc", import.meta.url)).text();

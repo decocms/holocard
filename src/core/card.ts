@@ -590,7 +590,8 @@ const PRO_SCRIPT = String.raw`
     if (state.asked || state.mouse || !Orientation) return;
     state.asked = true;
     if (typeof Orientation.requestPermission !== "function") return addEventListener("deviceorientation", tilt);
-    let result = "denied";
+    // "error" is iOS refusing the call itself (no gesture, say), not the person saying no.
+    let result = "error";
     try {
       result = await Orientation.requestPermission();
       try { await window.DeviceMotionEvent?.requestPermission?.(); } catch {}
