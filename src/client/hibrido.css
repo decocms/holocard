@@ -1,0 +1,47 @@
+:root{--bg:#1d1230;--panel:#fff;--ink:#1b1210;--pop:#f6d653;--line:#e4dcd2;font-family:Anybody,"Anybody Fallback",system-ui,sans-serif;font-weight:450;color:white}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:radial-gradient(70% 50% at 50% 0%,#5a2d6e,transparent 70%),radial-gradient(60% 40% at 100% 100%,#0f5a52,transparent 70%),var(--bg);color-scheme:dark}
+.hy-app{display:grid;gap:20px;width:min(100% - 24px,560px);margin:0 auto;padding:max(14px,env(safe-area-inset-top)) 0 max(28px,env(safe-area-inset-bottom))}
+.hy-head{display:flex;justify-content:space-between}
+.hy-logo{color:white;font-weight:850;font-stretch:115%;text-decoration:none;font-size:18px}
+.hy-intro h1{margin:8px 0 10px;font-size:clamp(34px,9vw,52px);font-weight:880;font-stretch:92%;line-height:.96;letter-spacing:-.035em;text-wrap:balance}
+.hy-intro p{margin:0 0 8px;font-size:17px;line-height:1.4;max-width:46ch}
+.hy-price{color:var(--pop);font-weight:700}
+.hy-form,.hy-panel{display:grid;gap:14px;padding:18px;background:var(--panel);color:var(--ink)}
+.hy-photo{position:relative;display:grid;place-items:center;min-height:200px;border:2px dashed #b8aca0;background:#f7f2ea;cursor:pointer;font-weight:800;font-size:18px;overflow:hidden}
+.hy-photo img{display:block;max-width:100%;max-height:360px}
+.hy-photo input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.hy-photo:focus-within{outline:3px solid var(--ink);outline-offset:2px}
+.hy-hint{font-size:15px;line-height:1.35;color:#5d5048}
+.hy-hint a{color:inherit}
+.hy-occasions{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;border:0}
+.hy-occasions legend{margin-bottom:6px;font-weight:800}
+.hy-occasions label{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--ink);font-weight:700;cursor:pointer}
+.hy-occasions label.is-on{background:var(--ink);color:white}
+.hy-occasions input{position:absolute;opacity:0;pointer-events:none}
+.hy-occasions label:focus-within{outline:3px solid var(--ink);outline-offset:2px}
+.hy-field{display:grid;gap:6px;font-weight:800}
+.hy-field textarea,.hy-field input{width:100%;padding:12px;border:1px solid var(--ink);border-radius:0;font:inherit;font-size:17px;font-weight:500;color:var(--ink);background:white}
+.hy-field small{font-weight:450;font-size:15px;color:#5d5048}
+.hy-consent{display:flex;gap:10px;align-items:flex-start;font-size:15px;line-height:1.35}
+.hy-consent input{width:24px;height:24px;flex:none;margin:0;accent-color:var(--ink)}
+.hy-primary,.hy-whatsapp{display:flex;align-items:center;justify-content:center;min-height:56px;padding:0 18px;border:0;background:var(--ink);color:white;font:inherit;font-size:18px;font-weight:850;font-stretch:110%;text-decoration:none;cursor:pointer}
+.hy-primary:disabled{opacity:.6;cursor:progress}
+.hy-whatsapp{background:oklch(.8 .19 150);color:oklch(.2 .05 155)}
+.hy-quiet{min-height:44px;border:0;background:none;color:inherit;font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:4px;cursor:pointer}
+.hy-primary:focus-visible,.hy-whatsapp:focus-visible,.hy-quiet:focus-visible{outline:3px solid var(--pop);outline-offset:3px}
+.hy-error{margin:0;padding:10px 12px;background:#fbe2dc;color:#7a1a0a;font-weight:650}
+.hy-panel h2{margin:0;font-size:26px;font-weight:880;font-stretch:95%;letter-spacing:-.02em}
+.hy-panel p{margin:0;font-size:17px;line-height:1.4}
+.hy-qr{width:min(100%,260px);justify-self:center;image-rendering:pixelated}
+.hy-making{display:grid;justify-items:center;gap:16px;padding:20px 0;text-align:center}
+.hy-making-card{position:relative;display:grid;place-items:center;width:min(70vw,300px);aspect-ratio:5/7;overflow:hidden;background:#2b1d3a;box-shadow:0 30px 60px #0008}
+.hy-making-card::before{content:"";position:absolute;inset:-50%;background:conic-gradient(from 0deg,oklch(.82 .17 350),oklch(.9 .15 85),oklch(.88 .17 150),oklch(.84 .14 205),oklch(.76 .17 285),oklch(.82 .17 350));opacity:.45;animation:hy-spin 6s linear infinite;mix-blend-mode:screen}
+.hy-making-card span{position:relative;font-size:90px;color:#f6d653;animation:hy-pulse 2.4s ease-in-out infinite}
+.hy-stage{margin:0;font-size:22px;font-weight:800}
+.hy-making small{max-width:36ch;font-size:15px;line-height:1.4;opacity:.85}
+.hy-ready{display:grid;gap:14px}
+.hy-frame{width:100%;height:min(78svh,760px);border:0;background:transparent}
+@keyframes hy-spin{to{rotate:360deg}}
+@keyframes hy-pulse{50%{scale:1.12;opacity:.75}}
+@media (prefers-reduced-motion:reduce){.hy-making-card::before,.hy-making-card span{animation:none}}

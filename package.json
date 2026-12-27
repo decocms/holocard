@@ -20,6 +20,7 @@
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^1.7.4",
     "hono": "^4.12.30",
+    "jpeg-js": "0.4.4",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "uqr": "^0.1.3",

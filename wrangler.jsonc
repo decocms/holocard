@@ -18,6 +18,12 @@
     "IMAGE_MODEL": "google/gemini-nano-banana-3",
     // The spending cap: paid calls a day, for everyone together.
     "DAILY_IMAGE_LIMIT": "100",
+    // Cartão híbrido (card made from one photo, R$ 2,99 to unlock the link): "on" or "off".
+    // It also needs OPENROUTER_API_KEY and Pix. Every card is drawn BEFORE payment, so:
+    "HYBRID": "off",
+    "HYBRID_READ_MODEL": "google/gemini-3.8-flash",
+    // Drawings a day for everyone together, paid or not (about US$ 0.17 each).
+    "DAILY_HYBRID_LIMIT": "150",
     // Shown on the terms, privacy and refund pages. Pix stays off while any is empty.
     "SELLER_NAME": "DECO PLATAFORMA DIGITAL LTDA.",
     "SELLER_CNPJ": "47.563.279/0001-85",
@@ -26,7 +32,7 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/mcp", "/mcp/*", "/media/*", "/e", "/", "/natal", "/caixinha", "/profissional"]
+    "run_worker_first": ["/api/*", "/mcp", "/mcp/*", "/media/*", "/e", "/", "/natal", "/caixinha", "/profissional", "/hibrido"]
   },
   "d1_databases": [
     {
@@ -47,10 +53,14 @@
   },
   // Draws the paid pictures: goes on when the phone that asked is gone.
   "workflows": [
-    { "name": "holocard-images", "binding": "IMAGE_JOBS", "class_name": "ImageJob" }
+    { "name": "holocard-images", "binding": "IMAGE_JOBS", "class_name": "ImageJob" },
+    // Draws a cartão híbrido: about 60 to 90 seconds, longer than a request lives.
+    { "name": "holocard-hybrids", "binding": "HYBRID_JOBS", "class_name": "HybridJob" }
   ],
   "ratelimits": [
-    { "name": "EVENTS_LIMITER", "namespace_id": "20261213", "simple": { "limit": 120, "period": 60 } }
+    { "name": "EVENTS_LIMITER", "namespace_id": "20261213", "simple": { "limit": 120, "period": 60 } },
+    // Cartão híbrido: 2 drawings a minute per address, on top of the daily limits in D1.
+    { "name": "HYBRID_LIMITER", "namespace_id": "20261227", "simple": { "limit": 2, "period": 60 } }
   ],
   "rules": [{ "type": "Text", "globs": ["dist-mcp/*.html"], "fallthrough": true }],
   "triggers": { "crons": ["23 4 * * *"] },

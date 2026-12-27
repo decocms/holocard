@@ -1,12 +1,15 @@
 // Who sells and the contact come from the SELLER_* vars; pixEnabled() keeps the
 // pages off without them.
 import { escapeHtml } from "@/core/card";
+import { HYBRID_PRICE_CENTS, HYBRID_UNPAID_DAYS } from "@/core/hibrido";
 import { IMAGE_DAYS, IMAGE_PACKS, IMAGE_REFUSALS, PRICE_CENTS } from "@/core/types";
+import { hybridEnabled } from "./hibrido";
 import { imagesEnabled } from "./pix";
 import { plainPage } from "./report";
 
 const brl = (cents: number) => `R$\u00a0${(cents / 100).toFixed(2).replace(".", ",")}`;
 const PRICE = brl(PRICE_CENTS);
+const HYBRID_PRICE = brl(HYBRID_PRICE_CENTS);
 const PACKS = new Intl.ListFormat("pt-BR", { type: "disjunction" }).format(
   IMAGE_PACKS.map(({ images, cents }) => `${images} por ${brl(cents)}`),
 );
@@ -20,11 +23,11 @@ export function legalPage(path: LegalPath, env: Env): string {
   );
   const seller = `<h2>Quem responde pelo site</h2>
   <p>${name}, CNPJ ${cnpj}. Contato: ${contact}.</p>`;
-  return PAGES[path](seller, contact ?? "", imagesEnabled(env));
+  return PAGES[path](seller, contact ?? "", imagesEnabled(env), hybridEnabled(env));
 }
 
-const PAGES: Record<LegalPath, (seller: string, contact: string, images: boolean) => string> = {
-  "/termos": (seller, _contact, images) => plainPage(
+const PAGES: Record<LegalPath, (seller: string, contact: string, images: boolean, hybrid: boolean) => string> = {
+  "/termos": (seller, _contact, images, hybrid) => plainPage(
     "Termos de uso",
     `<h1>Termos de uso</h1>
   <p>O holocard transforma uma foto e uma mensagem em um cartão com link próprio. Ao fazer um cartão, você concorda com estes termos.</p>
@@ -41,6 +44,15 @@ const PAGES: Record<LegalPath, (seller: string, contact: string, images: boolean
     <li>Por dia, fazemos um número limitado de imagens. Quando ele acaba, o site avisa antes de vender, e quem já tem créditos usa no dia seguinte.</li>
     <li>Não existe conta. Quem tem o seu link particular usa os seus créditos e vê as suas imagens. Guarde o link: sem ele e sem o navegador em que você comprou, não conseguimos devolver o acesso.</li>
     <li>Imagens que você não usar são apagadas depois de ${IMAGE_DAYS} dias. A que você puser em um cartão fica com o cartão.</li>
+  </ul>` : ""}${hybrid ? `
+  <h2>Cartão com IA, feito com a sua foto</h2>
+  <ul>
+    <li>Você manda uma foto e uma frase, e uma IA pinta o cenário e os enfeites em volta de quem está na foto. O rosto continua sendo a sua foto, sem retoque. A frase sai como você escreveu.</li>
+    <li>Fazer o cartão e ver como ficou não custa nada. Até você pagar, só o aparelho em que ele foi feito vê o cartão. Quem abrir o link antes disso vê só o verso, fechado.</li>
+    <li>Para liberar o link para todo mundo: ${HYBRID_PRICE} por Pix, uma vez só, para aquele cartão. Não é assinatura. O link abre assim que o Pix é confirmado.</li>
+    <li>O resultado pode sair diferente do que você imaginou. Por isso você vê antes de pagar. Se a foto não servir (tremida, escura, longe ou sem ninguém), o site avisa e nada é cobrado.</li>
+    <li>Por aparelho e por dia, e para o site todo, fazemos um número limitado desses cartões. Quando ele acaba, o site avisa.</li>
+    <li>O cartão que não for liberado em ${HYBRID_UNPAID_DAYS} dias é apagado, com a foto e a arte.</li>
   </ul>` : ""}
   <h2>Caixinha com Pix</h2>
   <p>Na página da caixinha, quem trabalha põe a própria chave Pix no cartão para receber contribuições de fim de ano. Contribuir é opcional, e quem paga escolhe o valor.</p>
@@ -62,7 +74,7 @@ const PAGES: Record<LegalPath, (seller: string, contact: string, images: boolean
   ${seller}
   ${LINKS}`,
   ),
-  "/privacidade": (seller, _contact, images) => plainPage(
+  "/privacidade": (seller, _contact, images, hybrid) => plainPage(
     "Privacidade",
     `<h1>Privacidade</h1>
   <h2>O que fica público</h2>
@@ -80,6 +92,11 @@ const PAGES: Record<LegalPath, (seller: string, contact: string, images: boolean
     <li>Para apagar uma imagem antes, abra “Criar com IA” e toque em “Apagar esta imagem”. O pedido escrito vai junto, e o crédito continua usado. O texto do pedido ainda pode ficar até 30 dias nas cópias de segurança do banco de dados.</li>
     <li>A chave do seu link particular, transformada em código. O link em si fica só com você e no seu navegador.</li>
     <li>Depois desse prazo, só o registro de que um crédito foi usado, com a data.</li>
+  </ul>` : ""}${hybrid ? `
+  <h2>O cartão com IA, feito com a sua foto</h2>
+  <ul>
+    <li>A foto, a frase e a arte feita pela IA. Até o pagamento, só o aparelho que fez o cartão consegue ver, por um cookie que guarda o acesso de edição. Depois do pagamento, segue as regras de qualquer cartão.</li>
+    <li>Se o cartão não for liberado em ${HYBRID_UNPAID_DAYS} dias, apagamos a foto, a frase e a arte.</li>
   </ul>` : ""}
   <h2>O que guardamos por 90 dias</h2>
   <p>Dados de uso: a página aberta (no caso de um cartão, o endereço dele), a data, o país, a rede e a faixa do seu IP (não o IP completo), o navegador, de onde veio a visita e um código que muda todo dia, usado para contar visitantes. Na caixinha, também quando alguém toca em “Copiar Pix”, sem a chave e sem saber se a pessoa pagou. Entram aqui ainda o número do pedido e o valor de cada pagamento feito ao holocard.</p>
@@ -94,7 +111,8 @@ const PAGES: Record<LegalPath, (seller: string, contact: string, images: boolean
   <ul>
     <li>Cloudflare: hospeda o site e roda a IA que confere a foto e o texto antes de publicar e que reescreve o texto quando você pede. A chave Pix da caixinha não vai para a IA. Também mantém registros técnicos dos acessos e cópias de segurança do banco de dados, que se apagam sozinhos.</li>
     <li>AbacatePay: processa o Pix dos extras pagos${images ? " e das imagens" : ""} e recebe os dados desse pagamento, como nome e CPF de quem paga. Não participa da caixinha.</li>${images ? `
-    <li>OpenRouter e Google, empresas dos Estados Unidos: recebem o texto do seu pedido de imagem para a IA desenhar, e nada mais sobre você. Mandamos cada pedido com a opção de não guardar e não usar para treinar a IA. Mesmo assim, não escreva dados pessoais no pedido.</li>` : ""}
+    <li>OpenRouter e Google, empresas dos Estados Unidos: recebem o texto do seu pedido de imagem para a IA desenhar, e nada mais sobre você. Mandamos cada pedido com a opção de não guardar e não usar para treinar a IA. Mesmo assim, não escreva dados pessoais no pedido.</li>` : ""}${hybrid ? `
+    <li>OpenRouter e Google, empresas dos Estados Unidos: no cartão com IA, recebem a foto e a frase para recortar quem está na foto e pintar a arte. Mandamos tudo com a opção de não guardar e não usar para treinar a IA.</li>` : ""}
   </ul>
   <h2>Como apagar</h2>
   <p>Abra o cartão em “Meus cartões”, toque em “Ajustar” e escolha “Apagar cartão e imagem”. A foto, o texto, as versões, a senha e a chave Pix da caixinha saem do site na hora. O cartão ainda pode aparecer por até 5 minutos, quem já abriu pode ter uma cópia no aparelho, e o texto e a chave Pix podem ficar até 30 dias nas cópias de segurança do banco de dados.</p>
@@ -104,7 +122,7 @@ const PAGES: Record<LegalPath, (seller: string, contact: string, images: boolean
   ${seller}
   ${LINKS}`,
   ),
-  "/reembolso": (seller, contact, images) => plainPage(
+  "/reembolso": (seller, contact, images, hybrid) => plainPage(
     "Reembolso",
     `<h1>Reembolso</h1>
   <p>Se você se arrepender, devolvemos 100% do valor. Peça em até 7 dias depois do pagamento. Não precisa explicar o motivo.</p>
@@ -121,6 +139,12 @@ const PAGES: Record<LegalPath, (seller: string, contact: string, images: boolean
     <li>Em vez do link do cartão, mande o número do pedido. Ele está na janela das imagens, em “Meu link e meus pedidos”. Não mande o seu link particular para ninguém, nem para nós.</li>
     <li>Com a devolução, os créditos que sobraram daquele pacote saem. As imagens já feitas continuam com você.</li>
     <li>Se der falha em uma imagem, você não precisa pedir nada: o crédito volta sozinho.</li>
+  </ul>` : ""}${hybrid ? `
+  <h2>Cartão com IA, feito com a sua foto</h2>
+  <ul>
+    <li>Vale a mesma regra: em até 7 dias depois do pagamento, devolvemos os ${HYBRID_PRICE}. Mande o link do cartão e a data do Pix.</li>
+    <li>Com a devolução, o link volta a ficar fechado: só o aparelho que fez o cartão vê a frente.</li>
+    <li>Como você vê o cartão antes de pagar, uma falha ao fazer a arte nunca é cobrada.</li>
   </ul>` : ""}
   <h2>Se você apagar o cartão</h2>
   <p>Apagar o cartão não devolve o dinheiro sozinho. Dentro dos 7 dias, o pedido de reembolso continua valendo.</p>

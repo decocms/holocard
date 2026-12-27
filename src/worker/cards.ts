@@ -4,6 +4,7 @@ import type { CardTheme } from "@/core/themes";
 import { type CardManifest, CardManifestSchema, INVALID_KEY, type PublicCard, type StoredCard } from "@/core/types";
 import { createManifest, moderate, type PublishedContent, reviseManifest } from "./ai";
 import { hashPassword, passwordMatches, randomToken, sha256, tokenMatches } from "./auth";
+import { hybridHtml, hybridKeys } from "./hibrido";
 import { clientAddress, consumeLimit, refundLimit } from "./limits";
 
 // Short at the edge: a purge only reaches one data center, so this is how long a
@@ -12,9 +13,9 @@ export const CARD_CACHE_CONTROL = "public, max-age=300, s-maxage=300";
 export const CARD_CACHE_NAME = "holocard-v2";
 
 // Addresses the site itself answers.
-const RESERVED_SLUGS = ["natal", "index", "api", "mcp", "media", "assets", "denunciar", "e", "caixinha", "profissional", "termos", "privacidade", "reembolso", "animais"];
+const RESERVED_SLUGS = ["natal", "index", "api", "mcp", "media", "assets", "denunciar", "e", "caixinha", "profissional", "termos", "privacidade", "reembolso", "animais", "hibrido"];
 
-interface CardRow {
+export interface CardRow {
   id: string;
   slug: string;
   edit_token_hash: string;
@@ -297,7 +298,7 @@ export async function reviseCard(
   manifest.proPix = current.proPix;
   manifest.services = current.services;
   // The model only knows the older templates: here it changes the words, not the look.
-  if (current.template === "azulejo") {
+  if (current.template === "azulejo" || current.template === "hibrido") {
     const { template, accent, customColor, frame, pattern, photoHeight, photoPositionX, photoPositionY } = current;
     Object.assign(manifest, { template, accent, customColor, frame, pattern, photoHeight, photoPositionX, photoPositionY });
   }
@@ -359,10 +360,12 @@ export async function updateCardManifest(
     );
   }
   const manifest = parsed.data;
+  const current = CardManifestSchema.parse(JSON.parse(row.manifest_json));
+  // A cartão híbrido stays one, and no other card becomes one: its page locks the photo until it is paid.
+  if (manifest.template === "hibrido" || current.template === "hibrido") manifest.template = current.template;
   if (manifest.finishes?.length && !row.paid) {
     throw new HttpError(402, "Os acabamentos extras são liberados depois do Pix.");
   }
-  const current = CardManifestSchema.parse(JSON.parse(row.manifest_json));
   // Left out (MCP, an editor from before this field) means unchanged.
   manifest.finishes ??= current.finishes;
   if (manifest.pix && !current.pix) {
@@ -557,12 +560,13 @@ export async function getCardHtmlBySlug(
 export async function getMedia(
   env: Env,
   id: string,
-  kind: "photo" | "social",
-): Promise<R2ObjectBody | null> {
+  kind: "photo" | "social" | `hybrid:${string}`,
+): Promise<{ row: CardRow; object: R2ObjectBody } | null> {
   const row = await getCardRowById(env, id);
   if (!row) return null;
-  const key = kind === "social" ? row.social_key : row.photo_key;
-  return key ? env.CARDS.get(key) : null;
+  const key = kind === "social" ? row.social_key : kind === "photo" ? row.photo_key : `cards/${id}/${kind.slice(7)}`;
+  const object = key ? await env.CARDS.get(key) : null;
+  return object && { row, object };
 }
 
 export async function listCards(env: Env, origin: string): Promise<PublicCard[]> {
@@ -598,7 +602,7 @@ function toStoredCard(row: CardRow): StoredCard {
   };
 }
 
-function toPublicCard(row: CardRow, origin: string): PublicCard {
+export function toPublicCard(row: CardRow, origin: string): PublicCard {
   const stored = toStoredCard(row);
   const photoUrl = `${origin}/media/${row.id}/photo`;
   return {
@@ -654,7 +658,7 @@ export async function republishCard(env: Env, id: string, origin: string): Promi
 }
 
 function generatedKeys(id: string): string[] {
-  return [`cards/${id}/index.html`, `cards/${id}/social.jpg`];
+  return [`cards/${id}/index.html`, `cards/${id}/social.jpg`, ...hybridKeys(id)];
 }
 
 /** Files first, so a failure can be retried; files again, for a write that was in flight. */
@@ -662,10 +666,24 @@ async function removeCard(env: Env, id: string, photoKey: string): Promise<void>
   await env.CARDS.delete([photoKey, ...generatedKeys(id)]);
   await env.DB.prepare("DELETE FROM cards WHERE id = ?").bind(id).run();
   await env.CARDS.delete(generatedKeys(id));
+  await env.DB.prepare("DELETE FROM hybrids WHERE card_id = ?")
+    .bind(id)
+    .run()
+    .catch((error) => {
+      if (!String(error).includes("no such table")) throw error; // before migration 0009
+    });
 }
 
 async function writeCardHtml(env: Env, row: CardRow, origin: string): Promise<void> {
   const card = toPublicCard(row, origin);
+  if (card.manifest.template === "hibrido") {
+    // What is stored is what strangers get: locked until paid. The owner's page is drawn per request.
+    await env.CARDS.put(`cards/${row.id}/index.html`, await hybridHtml(env, row, card, origin, false), {
+      httpMetadata: { contentType: "text/html; charset=UTF-8", cacheControl: CARD_CACHE_CONTROL },
+      customMetadata: { cardId: row.id, kind: "html", slug: row.slug },
+    });
+    return;
+  }
   const page = card.manifest.pix
     ? "caixinha"
     : card.manifest.links
@@ -705,11 +723,11 @@ async function selectCards(env: Env, tail: string, ...values: unknown[]): Promis
   }
 }
 
-async function getCardRowById(env: Env, id: string): Promise<CardRow | null> {
+export async function getCardRowById(env: Env, id: string): Promise<CardRow | null> {
   return (await selectCards(env, "WHERE id = ?", id))[0] ?? null;
 }
 
-async function getCardRowBySlug(env: Env, slug: string): Promise<CardRow | null> {
+export async function getCardRowBySlug(env: Env, slug: string): Promise<CardRow | null> {
   const [row] = await selectCards(
     env,
     `LEFT JOIN card_slug_aliases ON card_slug_aliases.card_id = cards.id
