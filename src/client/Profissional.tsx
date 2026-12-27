@@ -1,3 +1,4 @@
+import { NEW_PIX, PixFields, type PixDraft, readPixDraft } from "./Caixinha";
 import {
   type CardLink,
   LINK_KINDS,
@@ -6,7 +7,12 @@ import {
   linkDetail,
   proManifest,
   readLink,
+  readServices,
   ROLE_MAX,
+  SERVICE_HEADINGS,
+  SERVICE_ITEM_MAX,
+  SERVICE_ITEMS_MAX,
+  SERVICE_TITLE_MAX,
 } from "@/core/profissional";
 
 export interface ProDraft {
@@ -14,6 +20,10 @@ export interface ProDraft {
   role: string;
   about: string;
   links: Record<LinkKind, string>;
+  /** Optional: the professional's own Pix, shown as a QR code. */
+  pix: PixDraft;
+  /** The list beside the card: a heading and one item per line. */
+  services: Array<{ title: string; text: string }>;
 }
 
 export const NEW_PRO: ProDraft = {
@@ -21,7 +31,15 @@ export const NEW_PRO: ProDraft = {
   role: "",
   about: "",
   links: { whatsapp: "", telefone: "", instagram: "", site: "", email: "", endereco: "" },
+  pix: NEW_PIX,
+  services: SERVICE_HEADINGS.map((title) => ({ title, text: "" })),
 };
+
+const SERVICE_PLACEHOLDERS = [
+  "Instalação\nConserto\nManutenção preventiva",
+  "Marcas e modelos que você atende",
+  "Bairros, cidades ou região",
+];
 
 const FIELDS: Record<LinkKind, { label: string; placeholder: string; type: string; autoComplete?: string }> = {
   whatsapp: { label: "WhatsApp", placeholder: "(11) 91234-5678", type: "tel", autoComplete: "tel" },
@@ -58,18 +76,30 @@ export function proFields(draft: ProDraft): Record<string, string> | string {
   if (wrong) return `Confira o campo ${FIELDS[wrong].label}.`;
   const links = readLinks(draft);
   if (!links.length) return "Preencha pelo menos um contato, como o WhatsApp.";
+  const services = readServices(draft.services);
+  if (typeof services === "string") return services;
+  const pix = draft.pix.typed.trim() ? readPixDraft(draft.pix) : null;
+  if (typeof pix === "string") return pix;
   return {
     theme: "profissional",
     name: draft.name.trim(),
     role: draft.role.trim(),
     about: draft.about.trim(),
     ...Object.fromEntries(links.map(({ kind, value }) => [kind, value])),
+    ...(pix && { pixKey: pix.key, pixKind: pix.kind, pixName: draft.pix.name.trim() }),
+    ...Object.fromEntries(
+      draft.services.flatMap(({ title, text }, index) => [
+        [`serviceTitle${index}`, title],
+        [`serviceItems${index}`, text],
+      ]),
+    ),
   };
 }
 
 /** Under the preview: the buttons the page will have. */
 export function ProLinksPreview({ draft }: { draft: ProDraft }) {
   const links = readLinks(draft);
+  const services = readServices(draft.services);
   if (!links.length) return <p>Embaixo do cartão vão os botões dos contatos que você preencher.</p>;
   return (
     <ul className="pro-preview" aria-label="Botões embaixo do cartão">
@@ -78,6 +108,18 @@ export function ProLinksPreview({ draft }: { draft: ProDraft }) {
           <strong>{LINK_LABELS[link.kind]}</strong> {linkDetail(link)}
         </li>
       ))}
+      {typeof services !== "string"
+        ? services.map(({ title, items }) => (
+            <li key={title}>
+              <strong>{title}</strong> {items.length} {items.length === 1 ? "item" : "itens"}
+            </li>
+          ))
+        : null}
+      {draft.pix.typed.trim() && typeof readPixDraft(draft.pix) !== "string" ? (
+        <li>
+          <strong>Pix</strong> QR code e botão “Copiar Pix copia e cola”
+        </li>
+      ) : null}
     </ul>
   );
 }
@@ -142,6 +184,44 @@ export function ProFields({ draft, onChange }: { draft: ProDraft; onChange: (dra
         <p className="pro-note">
           <strong>Quem tiver o link vê esses contatos.</strong> Ponha só o que você já divulga para clientes.
         </p>
+      </fieldset>
+      <fieldset className="pro-fields">
+        <legend>Serviços e atendimento (opcional)</legend>
+        <p className="pro-note">Uma linha para cada item. No computador, a lista fica ao lado do cartão.</p>
+        {draft.services.map((group, index) => {
+          const setGroup = (next: Partial<typeof group>) =>
+            onChange({
+              ...draft,
+              services: draft.services.map((other, at) => (at === index ? { ...other, ...next } : other)),
+            });
+          return (
+            <div key={SERVICE_HEADINGS[index] ?? index} className="pro-service">
+              <label className="field">
+                <span>Título da lista</span>
+                <input
+                  value={group.title}
+                  maxLength={SERVICE_TITLE_MAX}
+                  onChange={(event) => setGroup({ title: event.target.value })}
+                />
+              </label>
+              <label className="field">
+                <span>Itens de “{group.title.trim() || "lista"}”</span>
+                <textarea
+                  value={group.text}
+                  rows={4}
+                  maxLength={SERVICE_ITEMS_MAX * (SERVICE_ITEM_MAX + 1)}
+                  placeholder={SERVICE_PLACEHOLDERS[index]}
+                  onChange={(event) => setGroup({ text: event.target.value })}
+                />
+              </label>
+            </div>
+          );
+        })}
+      </fieldset>
+      <fieldset className="pro-fields">
+        <legend>Pix para receber dos clientes (opcional)</legend>
+        <p className="pro-note">O cartão mostra um QR code e o botão “Copiar Pix copia e cola”, sem valor: o cliente escolhe. Se não preencher o nome, vai o nome do cartão.</p>
+        <PixFields draft={draft.pix} onChange={(pix) => onChange({ ...draft, pix })} />
       </fieldset>
     </>
   );

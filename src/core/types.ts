@@ -1,6 +1,13 @@
 import { z } from "zod";
 import { brText, storedPixKey } from "./brcode";
-import { LINK_KINDS, readLink } from "./profissional";
+import {
+  LINK_KINDS,
+  readLink,
+  SERVICE_GROUPS_MAX,
+  SERVICE_ITEM_MAX,
+  SERVICE_ITEMS_MAX,
+  SERVICE_TITLE_MAX,
+} from "./profissional";
 
 /** What the text model may choose from. The site makes every new card with azulejo. */
 const MODEL_TEMPLATES = ["aurora", "confetti", "keepsake"] as const;
@@ -24,6 +31,15 @@ export const IMAGE_REFUSALS = 3;
 /** Pictures and requests are erased after this. Credits never expire. */
 export const IMAGE_DAYS = 30;
 
+const PixSchema = z.object({
+  key: z.string().refine((key) => storedPixKey(key) !== undefined),
+  /** Who the payer should see in the bank app. */
+  name: z.string().trim().min(1).max(60).refine((name) => brText(name, 25) !== ""),
+});
+
+/** One line of the list beside a cartão profissional. */
+const ServiceLine = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\r\n]+$/);
+
 export const CardManifestSchema = z.object({
   version: z.literal(1).default(1),
   locale: z.string().regex(/^[a-z]{2,3}(?:-[A-Z]{2})?$/).default("pt-BR"),
@@ -42,13 +58,7 @@ export const CardManifestSchema = z.object({
   // Not in cardManifestJsonSchema: the model does not choose paid extras.
   finishes: z.array(z.enum(CARD_FINISHES)).max(CARD_FINISHES.length).optional(),
   // Only on a caixinha. Not in cardManifestJsonSchema either: no model sees or writes a Pix key.
-  pix: z
-    .object({
-      key: z.string().refine((key) => storedPixKey(key) !== undefined),
-      /** Who the payer should see in the bank app. */
-      name: z.string().trim().min(1).max(60).refine((name) => brText(name, 25) !== ""),
-    })
-    .optional(),
+  pix: PixSchema.optional(),
   // Only on a cartão profissional, whose page opens straight to these. Not in cardManifestJsonSchema:
   // no model writes a phone or a URL. Each value is stored as readLink reads it, so the page builds safe links.
   links: z
@@ -59,6 +69,20 @@ export const CardManifestSchema = z.object({
     )
     .max(LINK_KINDS.length)
     .refine((links) => new Set(links.map(({ kind }) => kind)).size === links.length)
+    .optional(),
+  // Only on a cartão profissional, beside links: the professional's own Pix, shown as a QR code.
+  // Not a caixinha: nothing here asks for a tip. Null in an edit takes it off.
+  proPix: PixSchema.nullable().optional(),
+  // Only on a cartão profissional: groups such as "Serviços" or "Onde atendo", one bullet per item.
+  services: z
+    .array(
+      z.object({
+        title: ServiceLine(SERVICE_TITLE_MAX),
+        items: z.array(ServiceLine(SERVICE_ITEM_MAX)).min(1).max(SERVICE_ITEMS_MAX),
+      }),
+    )
+    .max(SERVICE_GROUPS_MAX)
+    .nullable()
     .optional(),
 });
 

@@ -560,6 +560,83 @@ const PRO_SCRIPT = String.raw`
 })();
 `;
 
+// Only on a cartão profissional with its own Pix or a list of services, so older ones stay as
+// they were. The buttons, the Pix and the share links form one column beside the card; the
+// list goes to its right on a wide screen and under the contacts on a phone.
+const PRO_MORE_STYLES = `
+  .pro-side{display:contents}
+  .pro-side>.pro-links{order:1}
+  .pro-services{order:2}
+  .pro-pix{order:3}
+  .pro-side>.card-actions{order:4}
+  .pro-services,.pro-pix{position:relative;z-index:1;box-sizing:border-box;width:min(100%,420px);background:var(--pale,white);color:var(--dark,#222);box-shadow:0 10px 24px -14px oklch(0 0 0/.6)}
+  .pro-services :is(h2,ul,p,figure),.pro-pix :is(h2,p,figure){margin:0}
+  .pro-services{display:grid}
+  .pro-services section{padding:16px 18px 18px}
+  .pro-services section+section{border-top:1px solid var(--dark,#222)}
+  .pro-services h2,.pro-pix h2{font-size:1.3rem;font-weight:850;line-height:1.1;letter-spacing:-.03em}
+  .pro-services ul{display:grid;gap:6px;margin-top:10px;padding-left:1.15em;font-size:1.02rem;line-height:1.35}
+  .pro-services li{overflow-wrap:anywhere}
+  .pro-services li::marker{color:var(--mid,currentColor)}
+  .pro-pix{display:grid;gap:12px;padding:18px;font-size:1.02rem;line-height:1.4}
+  .pro-pix .pix-copy{min-height:60px;padding:0 20px;border:0;background:var(--pop,#ffd84d);color:inherit;font:inherit;font-size:1.2rem;font-weight:850;letter-spacing:-.02em;cursor:pointer}
+  .pro-pix .pix-copy:hover{background:white}
+  .pro-pix :focus-visible{outline:3px solid var(--dark,#222);outline-offset:3px}
+  .pro-pix .pix-status:empty{display:none}
+  .pro-pix .pix-code{box-sizing:border-box;width:100%;min-height:48px;padding:0 12px;border:1px solid var(--dark,#222);background:white;color:inherit;font:inherit}
+  .pro-pix .pix-code[hidden]{display:none}
+  .pro-pix .pix-payee strong{overflow-wrap:anywhere}
+  .pro-pix figure{display:grid;justify-items:center;gap:6px;padding:12px;background:white;text-align:center;font-size:.92rem}
+  .pro-pix svg{display:block;width:min(100%,220px);height:auto}
+  /* On a phone the code is copied, not scanned: the button first, the QR after it. */
+  .pro-pix figure{order:1}
+  @media (min-width:860px) and (min-height:521px){
+    .pro-pix figure{order:0}
+    .page.page:has(.pro-side){grid-template:1fr auto auto 1fr/auto 400px}
+    .holo-published-card{grid-area:1/1/5/2}
+    .pro-side{display:grid;grid-area:2/2;gap:16px}
+    .pro-side>*{grid-area:auto;width:100%}
+    .pro-services{grid-area:3/2;width:100%}
+  }
+  @media (min-width:1200px) and (min-height:521px){
+    .page{--card-width:min(30vw,440px,max(300px,(100svh - 64px)*5/7))}
+    .page.page:has(.pro-side){grid-template:1fr auto 1fr/auto 360px 340px;gap:16px 48px}
+    .holo-published-card{grid-area:1/1/4/2}
+    .pro-side{grid-area:2/2}
+    .pro-services{grid-area:1/3/4/4;align-self:center}
+  }
+`;
+
+/** The professional's own Pix: no amount, the payer chooses it. Nothing here is a caixinha. */
+function renderProPix(pix: NonNullable<CardManifest["proPix"]>): string {
+  const code = brCode(pix);
+  return `
+      <section class="pro-pix" aria-labelledby="pro-pix-title">
+        <h2 id="pro-pix-title">Pagar com Pix</h2>
+        <figure>
+          ${renderSVG(code, { ecc: "M", border: 4, pixelSize: 1 }).replace("<svg ", '<svg role="img" aria-label="QR code do Pix" shape-rendering="crispEdges" ')}
+          <figcaption>Aponte a câmera do app do banco.</figcaption>
+        </figure>
+        <button class="pix-copy" type="button" data-event="link_click" data-kind="pix">Copiar Pix copia e cola</button>
+        <p class="pix-status" role="status"></p>
+        <input class="pix-code" readonly hidden aria-label="Código do Pix copia e cola" value="${escapeHtml(code)}" />
+        <p class="pix-payee">O banco deve mostrar: <strong>${escapeHtml(pix.name)}</strong>. Apareceu outro nome? Não pague.</p>
+      </section>`;
+}
+
+function renderServices(services: NonNullable<CardManifest["services"]>): string {
+  const groups = services.map(
+    ({ title, items }) => `
+      <section>
+        <h2>${escapeHtml(title)}</h2>
+        <ul>${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+      </section>`,
+  );
+  return `
+    <div class="pro-services">${groups.join("")}
+    </div>`;
+}
+
 const LINK_ICONS: Record<CardLink["kind"], string> = {
   whatsapp: '<path d="M4 20l1.4-4.3A8 8 0 1 1 8.4 18.7Z"/><path d="M9 9.5c.5 2.5 2.5 4.5 5 5"/>',
   telefone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
@@ -797,7 +874,9 @@ export function renderCardDocument(
   const socialImageUrl = options.socialImageUrl ?? options.photoUrl;
   const productUrl = options.productUrl ?? "/";
   const assetOrigin = productUrl.replace(/\/$/, "");
-  const { pix, links } = manifest;
+  const { pix, links, proPix, services } = manifest;
+  // A pro card with neither keeps the page it was published with.
+  const proMore = Boolean(links && (proPix || services?.length));
   const azulejo = manifest.template === "azulejo";
   const title = pix
     ? `Caixinha: ${manifest.title}`
@@ -809,6 +888,14 @@ export function renderCardDocument(
     : links
       ? proShareText(manifest.title, manifest.occasion, canonicalUrl)
       : `Olha este cartão: mexe o celular que ele brilha ✨ ${canonicalUrl}`;
+  const actionsHtml = options.actions
+    ? `
+    <nav class="card-actions" aria-label="Opções do cartão">
+      <a class="card-action-whatsapp" data-event="share_whatsapp" href="${escapeHtml(whatsappUrl(shareText))}" target="_blank" rel="noopener">Mandar no WhatsApp</a>
+      <a data-event="card_cta_click" href="${escapeHtml(options.actions.createUrl)}">${pix ? "Fazer a minha caixinha" : links ? "Fazer o meu cartão profissional" : "Fazer um para a minha família"}</a>
+      <a class="card-action-quiet" data-event="report_click" href="${escapeHtml(options.actions.reportUrl)}">Denunciar</a>
+    </nav>`
+    : "";
   const description = manifest.message.replace(/\s+/g, " ").slice(0, 180);
   const structuredData = JSON.stringify({
     "@context": "https://schema.org",
@@ -919,13 +1006,13 @@ export function renderCardDocument(
       ? `${fontFaces(assetOrigin, fontUrl)}
   :root{${vars}}${AZULEJO_STYLES}${AZULEJO_PAGE_STYLES}${pix ? AZULEJO_CAIXINHA_STYLES : ""}`
       : ""
-  }${links ? PRO_STYLES : ""}</style>
+  }${links ? PRO_STYLES : ""}${proMore ? PRO_MORE_STYLES : ""}</style>
 </head>
 <body${azulejo ? ' data-template="azulejo"' : ""} data-accent="${manifest.accent}" style="--custom-color:${manifest.customColor}">
   <main class="page">
     <div class="holo-published-card"${azulejo || links ? "" : ' inert aria-hidden="true"'}>
       ${renderCardMarkup(manifest, options.photoUrl, productUrl, options.paid)}
-    </div>${links ? renderLinks(links) : `
+    </div>${proMore && links ? "" : links ? renderLinks(links) : `
     <div class="holo-reveal">
       <button class="holo-reveal-button" type="button" aria-label="Deslize para abrir o cartão e ativar movimento">
         <span class="holo-reveal-half holo-reveal-half--top" aria-hidden="true"></span>
@@ -940,18 +1027,15 @@ export function renderCardDocument(
         </span>
       </button>
     </div>`}${pix ? renderPixBox(pix) : ""}${
-      options.actions
+      proMore && links
         ? `
-    <nav class="card-actions" aria-label="Opções do cartão">
-      <a class="card-action-whatsapp" data-event="share_whatsapp" href="${escapeHtml(whatsappUrl(shareText))}" target="_blank" rel="noopener">Mandar no WhatsApp</a>
-      <a data-event="card_cta_click" href="${escapeHtml(options.actions.createUrl)}">${pix ? "Fazer a minha caixinha" : links ? "Fazer o meu cartão profissional" : "Fazer um para a minha família"}</a>
-      <a class="card-action-quiet" data-event="report_click" href="${escapeHtml(options.actions.reportUrl)}">Denunciar</a>
-    </nav>`
-        : ""
+    <div class="pro-side">${renderLinks(links)}${proPix ? renderProPix(proPix) : ""}${actionsHtml}
+    </div>${services?.length ? renderServices(services) : ""}`
+        : actionsHtml
     }
   </main>
-  <noscript><style>.holo-reveal{display:none}.holo-published-card{opacity:1;filter:none;transform:none}.card-actions{visibility:visible}${azulejo ? ".holo-stage--standalone{touch-action:auto}.azu-copy{overflow-y:auto}" : ""}${pix ? ".pix-box{visibility:visible}.pix-code[hidden]{display:block}.pix-copy{display:none}html{overflow:visible!important}" : ""}</style></noscript>
-  <script>${azulejo ? AZULEJO_SCRIPT : ""}${links ? PRO_SCRIPT : interactionScript(azulejo)}${pix ? CAIXINHA_SCRIPT : ""}</script>
+  <noscript><style>.holo-reveal{display:none}.holo-published-card{opacity:1;filter:none;transform:none}.card-actions{visibility:visible}${azulejo ? ".holo-stage--standalone{touch-action:auto}.azu-copy{overflow-y:auto}" : ""}${pix ? ".pix-box{visibility:visible}.pix-code[hidden]{display:block}.pix-copy{display:none}html{overflow:visible!important}" : ""}${proMore && proPix ? ".pro-pix .pix-code[hidden]{display:block}.pro-pix .pix-copy{display:none}" : ""}</style></noscript>
+  <script>${azulejo ? AZULEJO_SCRIPT : ""}${links ? PRO_SCRIPT : interactionScript(azulejo)}${pix || (proMore && proPix) ? CAIXINHA_SCRIPT : ""}</script>
 </body>
 </html>`;
 }

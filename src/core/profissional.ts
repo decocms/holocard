@@ -7,6 +7,11 @@ export const PRO_ACCENT = "aqua" as const;
 export const PRO_PAGE = azulejoColors({ accent: PRO_ACCENT, customColor: "" }).deep;
 /** Keeps the job inside the 40 characters of the label on the card. */
 export const ROLE_MAX = 40;
+/** The list beside the card: a few groups, each a heading and its lines. */
+export const SERVICE_GROUPS_MAX = 4;
+export const SERVICE_ITEMS_MAX = 12;
+export const SERVICE_TITLE_MAX = 40;
+export const SERVICE_ITEM_MAX = 100;
 
 /** In the order they show on the card. */
 export const LINK_KINDS = ["whatsapp", "telefone", "instagram", "site", "email", "endereco"] as const;
@@ -97,7 +102,40 @@ export function linkDetail({ kind, value }: CardLink): string {
   return value;
 }
 
-export function proManifest(words: { name: string; role: string; about: string; links?: CardLink[] }): CardManifest {
+export type ServiceGroup = NonNullable<CardManifest["services"]>[number];
+
+/** The headings the creator starts with. The person may rename them. */
+export const SERVICE_HEADINGS = ["Serviços", "Modelos atendidos", "Onde atendo"] as const;
+
+/**
+ * Groups as typed in the creator: a heading and one item per line. Empty groups are left out.
+ * Returns the first thing to fix as a string.
+ */
+export function readServices(typed: Array<{ title: string; text: string }>): ServiceGroup[] | string {
+  const groups: ServiceGroup[] = [];
+  for (const { title, text } of typed.slice(0, SERVICE_GROUPS_MAX)) {
+    const items = text
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^\s*[-•*·]\s*/, "").replace(/\s+/g, " ").trim())
+      .filter(Boolean);
+    if (!items.length) continue;
+    const heading = title.replace(/\s+/g, " ").trim();
+    if (!heading || heading.length > SERVICE_TITLE_MAX) return `Dê um título de até ${SERVICE_TITLE_MAX} letras para cada lista.`;
+    if (items.length > SERVICE_ITEMS_MAX) return `Cada lista pode ter até ${SERVICE_ITEMS_MAX} linhas. Confira “${heading}”.`;
+    if (items.some((item) => item.length > SERVICE_ITEM_MAX)) return `Cada linha pode ter até ${SERVICE_ITEM_MAX} letras. Confira “${heading}”.`;
+    groups.push({ title: heading, items });
+  }
+  return groups;
+}
+
+export function proManifest(words: {
+  name: string;
+  role: string;
+  about: string;
+  links?: CardLink[];
+  proPix?: CardManifest["proPix"];
+  services?: ServiceGroup[];
+}): CardManifest {
   return {
     version: 1,
     locale: "pt-BR",
@@ -114,6 +152,8 @@ export function proManifest(words: { name: string; role: string; about: string; 
     photoPositionX: 50,
     photoPositionY: 25,
     links: words.links ?? [],
+    ...(words.proPix && { proPix: words.proPix }),
+    ...(words.services?.length && { services: words.services }),
   };
 }
 

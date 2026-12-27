@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { brCode } from "../src/core/brcode";
 import { renderCardDocument } from "../src/core/card";
 import { LINK_KINDS, PRO_PAGE, proManifest, readLink } from "../src/core/profissional";
 import { CardManifestSchema } from "../src/core/types";
@@ -197,5 +198,136 @@ describe("making a cartão profissional", () => {
     expect(html).toContain('href="https://x.com/?a=1&amp;b=%222%22"');
     expect(html).toContain("Rua &quot;B&quot; &amp; C");
     expect(html).not.toContain("Deslize para abrir");
+  });
+});
+
+// A made-up random key: nobody's CPF or phone.
+const RANDOM_KEY = "123e4567-e89b-42d3-a456-426614174000";
+const MORE = {
+  pixKey: RANDOM_KEY.toUpperCase(),
+  serviceTitle0: "Serviços",
+  serviceItems0: "- Instalação\n• Conserto <b>\n\nManutenção",
+  serviceTitle1: "Modelos atendidos",
+  serviceItems1: "Marca A, Marca B",
+  serviceTitle2: "Onde atendo",
+  serviceItems2: "",
+};
+
+describe("Pix and services on a cartão profissional", () => {
+  test("show a QR and a copy button, and the list, and are not a caixinha", async () => {
+    const app = site();
+    const { status, card } = await app.create(MORE);
+    expect(status).toBe(201);
+    expect(card.manifest.pix).toBeUndefined();
+    expect(card.manifest.proPix).toEqual({ key: RANDOM_KEY, name: FIELDS.name });
+    expect(card.manifest.services).toEqual([
+      { title: "Serviços", items: ["Instalação", "Conserto <b>", "Manutenção"] },
+      { title: "Modelos atendidos", items: ["Marca A, Marca B"] },
+    ]);
+    const html = app.html(card.id);
+    const code = brCode({ key: RANDOM_KEY, name: FIELDS.name });
+    expect(html).toContain(`value="${code}"`);
+    expect(html).toContain('aria-label="QR code do Pix"');
+    expect(html).toContain('data-event="link_click" data-kind="pix">Copiar Pix copia e cola</button>');
+    expect(html).toContain('"pix_copy"');
+    expect(html).toContain("<li>Conserto &lt;b&gt;</li>");
+    expect(html).not.toContain("Onde atendo");
+    expect(html).not.toContain("caixinha");
+    expect(html).not.toContain('class="holo-reveal"');
+    expect(html).not.toContain("requestPermission");
+    // The list and the receiver go through the check with the rest of the text.
+    const [check] = app.aiCalls.filter(({ model }) => model === "moderation-model");
+    const sent = JSON.stringify(check?.input.messages);
+    expect(sent).toContain("Marca A, Marca B");
+    expect(sent).toContain("business card");
+    expect(sent).not.toContain("year-end tip");
+    // The report page asks whether the Pix belongs to someone else.
+    expect(await (await app.request(`/denunciar/${card.id}`)).text()).toContain("o Pix é de outra pessoa");
+  });
+
+  test("each mistake gets its own answer", async () => {
+    const app = site();
+    expect((await app.create({ pixKey: "not a key" })).error).toContain("chave Pix não é válida");
+    expect((await app.create({ serviceTitle0: "Serviços", serviceItems0: Array.from({ length: 13 }, (_, i) => `item ${i}`).join("\n") })).error).toContain("até 12 linhas");
+    expect((await app.create({ serviceTitle0: "Serviços", serviceItems0: "x".repeat(101) })).error).toContain("até 100 letras");
+    expect((await app.create({ serviceTitle0: "", serviceItems0: "a" })).error).toContain("título");
+    expect(app.objects.size).toBe(0);
+  });
+
+  test("an existing pro card gains, keeps and drops them with its edit token, and only a pro card", async () => {
+    const app = site();
+    const { card } = await app.create();
+    expect(card.manifest.proPix).toBeUndefined();
+    const services = [{ title: "Onde atendo", items: ["Rio de Janeiro", "Niterói"] }];
+    const proPix = { key: RANDOM_KEY, name: "Técnico Exemplo" };
+    const set = await app.edit(card.id, card.editToken, { ...card.manifest, services, proPix });
+    expect(set.status).toBe(200);
+    expect(set.card.manifest).toMatchObject({ services, proPix, links: card.manifest.links });
+    expect(app.html(card.id)).toContain("<li>Niterói</li>");
+    const { services: _, proPix: __, ...without } = set.card.manifest;
+    const kept = await app.edit(card.id, card.editToken, { ...without, message: "Outra frase." });
+    expect(kept.card.manifest).toMatchObject({ services, proPix });
+    const dropped = await app.edit(card.id, card.editToken, { ...without, services: [], proPix: null });
+    expect(dropped.card.manifest.services).toBeUndefined();
+    expect(dropped.card.manifest.proPix).toBeUndefined();
+    expect(app.html(card.id)).not.toContain("pro-side");
+    expect((await app.edit(card.id, card.editToken, { ...without, proPix: { key: "123", name: "x" } })).status).toBe(400);
+
+    const other = await app.create({ theme: "natal", message: "Feliz Natal" });
+    const refused = await app.edit(other.card.id, other.card.editToken, { ...other.card.manifest, services, proPix });
+    expect(refused.status).toBe(400);
+  });
+
+  test("over MCP the owner sets the list, and a Pix only with the card's edit token", async () => {
+    const app = site();
+    const { card } = await app.create();
+    const mcp = async (args: Record<string, unknown>) =>
+      // biome-ignore lint/suspicious/noExplicitAny: MCP answer.
+      (await (await app.request("/mcp", {
+        method: "POST",
+        headers: { authorization: "Bearer test-token" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "update_card", arguments: args } }),
+      })).json()) as any;
+    const services = [{ title: "Serviços", items: ["Conserto"] }];
+    const proPix = { key: RANDOM_KEY, name: "Técnico Exemplo" };
+    const owner = await mcp({ id: card.id, manifest: { ...card.manifest, services, proPix } });
+    expect(owner.result.structuredContent.manifest.services).toEqual(services);
+    expect(owner.result.structuredContent.manifest.proPix).toBeUndefined();
+    const withToken = await mcp({ id: card.id, editToken: card.editToken, manifest: { ...card.manifest, proPix } });
+    // The key never comes back in a transcript, only the name.
+    expect(withToken.result.structuredContent.manifest.proPix).toEqual({ name: "Técnico Exemplo" });
+    expect(withToken.result.structuredContent.manifest.services).toEqual(services);
+    expect(app.html(card.id)).toContain(brCode(proPix));
+    const wrong = await mcp({ id: card.id, editToken: "wrong", manifest: { ...card.manifest, proPix } });
+    expect(wrong.error ?? wrong.result?.isError).toBeTruthy();
+  });
+});
+
+describe("money on a cartão profissional", () => {
+  test("a pro card cannot take the exact address of another card and then gain a Pix there", async () => {
+    const app = site();
+    const { card } = await app.create();
+    const moved = await (
+      await app.request(`/api/cards/${card.id}/slug`, {
+        method: "PUT",
+        headers: { "x-edit-token": card.editToken },
+        body: JSON.stringify({ slug: "caixinha-da-cida-1a2b3c4d" }),
+      })
+    ).json() as Json;
+    expect(moved.card.slug).toMatch(/^caixinha-da-cida-1a2b3c4d-[0-9a-f]{8}$/);
+  });
+
+  test("the copy button counts as a Pix click, and the key stays out of head, events and history", async () => {
+    const app = site();
+    const { card } = await app.create({ pixKey: RANDOM_KEY });
+    const click = { name: "link_click", path: `/${card.slug}`, from: "cartao", kind: "pix" };
+    expect((await app.request("/e", { method: "POST", body: JSON.stringify(click) })).status).toBe(200);
+    const dims = app.db.query("SELECT dims FROM events WHERE name = 'link_click'").all() as Array<{ dims: string }>;
+    expect(JSON.parse(dims[0]?.dims ?? "{}").kind).toBe("pix");
+    const html = app.html(card.id);
+    expect(html.slice(0, html.indexOf("</head>"))).not.toContain(RANDOM_KEY);
+    expect(JSON.stringify(app.db.query("SELECT * FROM card_revisions").all())).not.toContain(RANDOM_KEY);
+    expect(JSON.stringify(app.db.query("SELECT * FROM events").all())).not.toContain(RANDOM_KEY);
+    expect(JSON.stringify(app.aiCalls)).not.toContain(RANDOM_KEY);
   });
 });

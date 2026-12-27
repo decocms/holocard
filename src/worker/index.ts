@@ -1,7 +1,16 @@
 import { Hono } from "hono";
-import { brText, PIX_KEY_LABELS, readPixKey } from "@/core/brcode";
+import { brText, PIX_KEY_LABELS, type PixKey, readPixKey } from "@/core/brcode";
 import { caixinhaManifest, JOB_MAX } from "@/core/caixinha";
-import { type CardLink, LINK_KINDS, LINK_LABELS, proManifest, readLink, ROLE_MAX } from "@/core/profissional";
+import {
+  type CardLink,
+  LINK_KINDS,
+  LINK_LABELS,
+  proManifest,
+  readLink,
+  readServices,
+  ROLE_MAX,
+  SERVICE_GROUPS_MAX,
+} from "@/core/profissional";
 import { type CardTheme, isCardTheme, themedManifest } from "@/core/themes";
 import { type CardManifest, CardManifestSchema, CLIENT_EVENTS, IMAGE_PACKS, PRICE_CENTS } from "@/core/types";
 import { requireMcpAuth } from "./auth";
@@ -331,7 +340,7 @@ app.post("/e", async (context) => {
         path: typeof body.path === "string" ? body.path.slice(0, 256) : undefined,
         dims: {
           from: eventSource(body.from) ?? "unknown",
-          ...(name === "link_click" && { kind: LINK_KINDS.find((kind) => kind === body.kind) ?? "unknown" }),
+          ...(name === "link_click" && { kind: [...LINK_KINDS, "pix"].find((kind) => kind === body.kind) ?? "unknown" }),
           ...requestDims(request),
         },
         visitor: await visitorHash(context.env, request),
@@ -480,16 +489,7 @@ function caixinhaCard(form: FormData): { prompt: string; manifest: CardManifest 
   if (!name || name.length > 60) throw new HttpError(400, "Escreva o nome da pessoa ou da equipe, com até 60 letras.");
   if (!job || job.length > JOB_MAX) throw new HttpError(400, `Escreva o trabalho com até ${JOB_MAX} letras.`);
   if (!message || message.length > 320) throw new HttpError(400, "Escreva um recado de até 320 letras.");
-  const readings = readPixKey(text("pixKey"));
-  if (readings.length === 0) {
-    throw new HttpError(400, "Essa chave Pix não é válida. Confira os números e as letras.");
-  }
-  const kind = text("pixKind");
-  const [chosen, other] = kind ? readings.filter((reading) => reading.kind === kind) : readings;
-  if (!chosen || other) {
-    const options = readings.map((reading) => PIX_KEY_LABELS[reading.kind]).join(" ou ");
-    throw new HttpError(400, `Diga qual é o tipo da sua chave Pix: ${options}.`);
-  }
+  const chosen = chosenPixKey(text("pixKey"), text("pixKind"));
   const pixName = text("pixName");
   if (pixName.length > 60 || !brText(pixName, 25)) {
     throw new HttpError(400, "Escreva o nome de quem recebe como está no banco, com até 60 letras.");
@@ -500,7 +500,21 @@ function caixinhaCard(form: FormData): { prompt: string; manifest: CardManifest 
   return { prompt: message, manifest };
 }
 
-/** Name, job, a few words and the links the person filled. Each mistake gets its own answer. */
+/** The key as banks register it. When it reads two ways, the kind the person chose settles it. */
+function chosenPixKey(typed: string, kind: string): PixKey {
+  const readings = readPixKey(typed);
+  if (readings.length === 0) {
+    throw new HttpError(400, "Essa chave Pix não é válida. Confira os números e as letras.");
+  }
+  const [chosen, other] = kind ? readings.filter((reading) => reading.kind === kind) : readings;
+  if (!chosen || other) {
+    const options = readings.map((reading) => PIX_KEY_LABELS[reading.kind]).join(" ou ");
+    throw new HttpError(400, `Diga qual é o tipo da sua chave Pix: ${options}.`);
+  }
+  return chosen;
+}
+
+/** Name, job, a few words, the links, and maybe a Pix and a list of services. Each mistake gets its own answer. */
 function proCard(form: FormData): { prompt: string; manifest: CardManifest } {
   const text = (name: string) => formText(form, name).trim();
   const [name, role, about] = [text("name"), text("role"), text("about")];
@@ -516,7 +530,26 @@ function proCard(form: FormData): { prompt: string; manifest: CardManifest } {
     links.push({ kind, value });
   }
   if (!links.length) throw new HttpError(400, "Preencha pelo menos um contato, como o WhatsApp.");
-  return { prompt: about, manifest: CardManifestSchema.parse(proManifest({ name, role, about, links })) };
+  // The professional's own Pix: shown on the card, never a caixinha. The name defaults to the card's.
+  let proPix: CardManifest["proPix"];
+  if (text("pixKey")) {
+    const pixName = text("pixName") || name;
+    if (pixName.length > 60 || !brText(pixName, 25)) {
+      throw new HttpError(400, "Escreva o nome de quem recebe o Pix como está no banco, com até 60 letras.");
+    }
+    proPix = { key: chosenPixKey(text("pixKey"), text("pixKind")).key, name: pixName };
+  }
+  const services = readServices(
+    Array.from({ length: SERVICE_GROUPS_MAX }, (_, index) => ({
+      title: text(`serviceTitle${index}`),
+      text: text(`serviceItems${index}`),
+    })),
+  );
+  if (typeof services === "string") throw new HttpError(400, services);
+  return {
+    prompt: about,
+    manifest: CardManifestSchema.parse(proManifest({ name, role, about, links, proPix, services })),
+  };
 }
 
 /** The site sends a theme and a message: published word for word. */

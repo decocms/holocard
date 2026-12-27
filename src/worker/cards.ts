@@ -109,15 +109,24 @@ async function requireSafeContent(
   );
 }
 
-function publishedText({ occasion, title, message, signature, pix, links }: CardManifest): string {
-  return [occasion, title, message, signature, pix?.name, ...(links ?? []).map(({ value }) => value)]
+function publishedText({ occasion, title, message, signature, pix, links, proPix, services }: CardManifest): string {
+  return [
+    occasion,
+    title,
+    message,
+    signature,
+    pix?.name,
+    ...(links ?? []).map(({ value }) => value),
+    proPix?.name,
+    ...(services ?? []).flatMap(({ title, items }) => [title, ...items]),
+  ]
     .filter(Boolean)
     .join("\n");
 }
 
 /** The history never holds a Pix key, so a key the person replaced is gone from the site. */
 function historyJson(manifest: CardManifest): string {
-  return JSON.stringify({ ...manifest, pix: undefined });
+  return JSON.stringify({ ...manifest, pix: undefined, proPix: undefined });
 }
 
 function isCaixinha(row: CardRow): boolean {
@@ -285,6 +294,8 @@ export async function reviseCard(
   manifest.finishes = current.finishes;
   manifest.pix = current.pix;
   manifest.links = current.links;
+  manifest.proPix = current.proPix;
+  manifest.services = current.services;
   // The model only knows the older templates: here it changes the words, not the look.
   if (current.template === "azulejo") {
     const { template, accent, customColor, frame, pattern, photoHeight, photoPositionX, photoPositionY } = current;
@@ -337,12 +348,12 @@ export async function updateCardManifest(
     throw new HttpError(401, INVALID_KEY);
   }
   // An edit over MCP never carries a new Pix key: that takes an edit token.
-  const sent = input.ownerOverride ? { ...(input.manifest as object), pix: undefined } : input.manifest;
+  const sent = input.ownerOverride ? { ...(input.manifest as object), pix: undefined, proPix: undefined } : input.manifest;
   const parsed = CardManifestSchema.safeParse(sent);
   if (!parsed.success) {
     throw new HttpError(
       400,
-      parsed.error.issues[0]?.path[0] === "pix"
+      parsed.error.issues[0]?.path[0] === "pix" || parsed.error.issues[0]?.path[0] === "proPix"
         ? "Confira a chave Pix e o nome de quem recebe."
         : "O cartão contém campos inválidos.",
     );
@@ -362,6 +373,14 @@ export async function updateCardManifest(
     throw new HttpError(400, "Para ter os botões de contato, faça um cartão novo em holocard.page/profissional.");
   }
   manifest.links ??= current.links;
+  if ((manifest.proPix || manifest.services?.length) && !manifest.links) {
+    throw new HttpError(400, "Pix e lista de serviços são só do cartão profissional, em holocard.page/profissional.");
+  }
+  // Left out means unchanged; null (or no groups) takes it off.
+  if (manifest.proPix === undefined) manifest.proPix = current.proPix;
+  if (manifest.services === undefined) manifest.services = current.services;
+  if (!manifest.proPix) delete manifest.proPix;
+  if (!manifest.services?.length) delete manifest.services;
   const text = publishedText(manifest);
   if (text !== publishedText(current)) {
     await requireSafeContent(env, "update", { text, caixinha: Boolean(manifest.pix), profissional: Boolean(manifest.links) });
@@ -403,7 +422,8 @@ export async function updateCardSlug(
   if (words === row.slug) return toPublicCard(row, input.origin);
   let nextSlug = words;
   const caixinha = isCaixinha(row);
-  if (caixinha) {
+  // A cartão profissional counts even without a Pix: it can gain one by an edit at any time.
+  if (caixinha || CardManifestSchema.parse(JSON.parse(row.manifest_json)).links) {
     // Nobody picks the whole address of a page that collects money: otherwise the link of a
     // deleted caixinha, which people already trust, could be taken to receive in its place.
     const ending = row.slug.match(/-[0-9a-f]{8}$/)?.[0];
