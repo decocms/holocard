@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   CARD_ACCENTS,
   CARD_FINISHES,
@@ -1677,9 +1677,14 @@ export default function App() {
                 </>
               ) : (
                 <>
-                  <h1>
+                  {/* Always three lines, whatever the theme: the name shrinks instead of wrapping, so nothing below moves. */}
+                  <h1 className="headline-themed">
                     Faça um cartão <br />
-                    de {CARD_THEMES[theme].name} que brilha.
+                    <span style={{ "--chars": CARD_THEMES[theme].name.length + 3 } as CSSProperties}>
+                      de {CARD_THEMES[theme].name}
+                    </span>
+                    <br />
+                    que brilha.
                   </h1>
                   {phraseLost ? (
                     <p className="error-message" role="alert">

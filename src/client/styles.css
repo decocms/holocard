@@ -342,6 +342,16 @@ main {
   text-wrap: balance;
 }
 
+/* The theme's name sits on its own line and shrinks to fit it (0.72em a letter, on the safe side). */
+.headline-themed {
+  container-type: inline-size;
+}
+
+.headline-themed span {
+  font-size: min(1em, 100cqi / (var(--chars) * 0.72));
+  white-space: nowrap;
+}
+
 .screen-copy p:not(.error-message) {
   margin: 12px 0 0;
   font-size: 1.1rem;
