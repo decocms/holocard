@@ -42,6 +42,13 @@ describe("Ver como chega", () => {
     expect(html).not.toContain("<script>alert(1)");
     expect(html).toContain("&lt;script&gt;alert(1)");
     expect(html).not.toContain(`class="card-actions"`);
+    expect(html).toContain(`closest?.("a[href]") && event.preventDefault()`);
+  });
+
+  test("the photo, a data URL, is written into the page once", () => {
+    const { manifest } = themeShown("natal", { message: "", title: "", signature: "" }, true);
+    const html = previewDocument(manifest, "data:image/jpeg;base64,FOTO", ORIGIN);
+    expect(html.split("FOTO").length - 1).toBe(1);
   });
 
   test("preview_open is counted by kind and content, anything else read as unknown", async () => {

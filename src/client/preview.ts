@@ -86,9 +86,12 @@ export function previewDocument(manifest: CardManifest, photoUrl: string, origin
     "base-uri 'none'",
     "form-action 'none'",
   ].join("; ");
-  return renderCardDocument(manifest, { photoUrl, productUrl: origin }).replace(
+  // socialImageUrl "": the photo is a data URL; og:image and JSON-LD would copy it three more times.
+  // The click guard: a link would load the site (or wa.me) inside this frame instead of the card.
+  return renderCardDocument(manifest, { photoUrl, productUrl: origin, socialImageUrl: "" }).replace(
     "<head>",
-    `<head>\n  <meta http-equiv="Content-Security-Policy" content="${csp}" />`,
+    `<head>\n  <meta http-equiv="Content-Security-Policy" content="${csp}" />
+  <script>addEventListener("click", (event) => event.target.closest?.("a[href]") && event.preventDefault(), true)</script>`,
   );
 }
 
