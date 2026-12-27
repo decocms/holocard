@@ -75,7 +75,7 @@ export async function reviseManifest(
       content: `Revise o cartão sem perder os fatos já presentes.
 
 Cartão atual:
-${JSON.stringify({ ...current, pix: undefined })}
+${JSON.stringify({ ...current, pix: undefined, proPix: undefined })}
 
 Pedido de revisão:
 ${instruction}
@@ -116,7 +116,7 @@ async function runManifestModel(
   }));
 
   // Whatever the model says, a Pix key only comes from the person.
-  return CardManifestSchema.omit({ pix: true }).parse(extractModelValue(output));
+  return CardManifestSchema.omit({ pix: true, proPix: true, services: true }).parse(extractModelValue(output));
 }
 
 // The models usually answer in seconds but can queue for over a minute. Past this,
@@ -159,8 +159,8 @@ It is still "scam" when the text does anything else with money or trust: promise
 /** Added only for a cartão profissional: its own contacts are the point of the card. */
 const PRO_MODERATION = `
 
-This card comes from the page where a professional or a small business makes a business card: a name, a job, a few words about the work, and buttons to their own WhatsApp, phone, Instagram, site, e-mail and address. The text ends with those contacts, one per line.
-For this card only, those contacts are ordinary: they are published by their owner, not exposed. Offering a service or selling a lawful product is ordinary too: use "none".
+This card comes from the page where a professional or a small business makes a business card: a name, a job, a few words about the work, and buttons to their own WhatsApp, phone, Instagram, site, e-mail and address. The text ends with those contacts, one per line, then possibly the name of who receives their own Pix and a list of their services, the models or brands they work with and the places they serve, one item per line.
+For this card only, those contacts are ordinary: they are published by their owner, not exposed. Offering a service or selling a lawful product is ordinary too, and so is receiving payment for it by Pix: use "none".
 It is still "scam" when the card pretends to be a bank, a government office, a known company or someone else; promises a prize, profit, easy money or a loan; asks for passwords, codes, card data or a payment to release something; or when the site looks made to deceive, such as a misspelled brand or a bank name on an unrelated domain. All the other categories apply as usual.`;
 
 /** Added only for the paid AI pictures: first for the request, then for what was drawn. */

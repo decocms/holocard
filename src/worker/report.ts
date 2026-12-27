@@ -21,7 +21,7 @@ const CAIXINHA_REASONS: Record<string, string> = {
   falso: "Não é essa pessoa, ou o Pix é de outra pessoa",
   ...REASONS,
 };
-const reasonsFor = (card: PublicCard) => (card.manifest.pix ? CAIXINHA_REASONS : REASONS);
+const reasonsFor = (card: PublicCard) => (card.manifest.pix || card.manifest.proPix ? CAIXINHA_REASONS : REASONS);
 
 export async function recordReport(
   env: Env,
@@ -56,7 +56,7 @@ export function reportPage(card: PublicCard, state: { sent?: boolean; error?: st
   const body = state.sent
     ? `<h1>Denúncia recebida.</h1>
   <p>Quem cuida do site vai olhar o cartão e apagar se for o caso. Você não precisa fazer mais nada.</p>
-  ${card.manifest.pix ? "<p>Já pagou e acha que foi golpe? Fale com o seu banco o quanto antes e peça a devolução do Pix. O holocard não recebe esse dinheiro e não consegue devolver.</p>" : ""}
+  ${card.manifest.pix || card.manifest.proPix ? "<p>Já pagou e acha que foi golpe? Fale com o seu banco o quanto antes e peça a devolução do Pix. O holocard não recebe esse dinheiro e não consegue devolver.</p>" : ""}
   <p><a href="/">Ir para o holocard</a></p>`
     : `<h1>Denunciar este cartão</h1>
   <p>Cartão: <strong>${escapeHtml(card.url.replace(/^https?:\/\//, ""))}</strong></p>

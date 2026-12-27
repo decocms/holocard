@@ -1,3 +1,4 @@
+import { SERVICE_GROUPS_MAX, SERVICE_ITEM_MAX, SERVICE_ITEMS_MAX, SERVICE_TITLE_MAX } from "@/core/profissional";
 import { cardManifestJsonSchema } from "@/core/types";
 import {
   createCard,
@@ -109,21 +110,49 @@ const tools: ToolDefinition[] = [
   },
   {
     name: "update_card",
-    description: "Save direct text and design edits without consuming an AI revision. The Pix key of a caixinha never changes here: that takes the edit token or the password, on the site.",
+    description:
+      "Save direct text and design edits without consuming an AI revision. Send the whole manifest from get_card with your changes; finishes, links, services and proPix left out stay as they are. On a cartão profissional, services sets the list beside the card ([] takes it off). A Pix key never changes here without editToken, the card's own edit token: with it, proPix {key, name} sets the professional's Pix (key as banks register it: digits, +55 phone, lowercase e-mail or random key) and proPix null takes it off.",
     inputSchema: objectSchema(
       {
         id: { type: "string" },
-        manifest: cardManifestJsonSchema,
+        manifest: {
+          ...cardManifestJsonSchema,
+          properties: {
+            ...cardManifestJsonSchema.properties,
+            services: {
+              type: "array",
+              maxItems: SERVICE_GROUPS_MAX,
+              items: {
+                type: "object",
+                additionalProperties: false,
+                properties: {
+                  title: { type: "string", maxLength: SERVICE_TITLE_MAX },
+                  items: { type: "array", maxItems: SERVICE_ITEMS_MAX, items: { type: "string", maxLength: SERVICE_ITEM_MAX } },
+                },
+                required: ["title", "items"],
+              },
+            },
+            proPix: {
+              type: ["object", "null"],
+              additionalProperties: false,
+              properties: { key: { type: "string" }, name: { type: "string", maxLength: 60 } },
+              required: ["key", "name"],
+            },
+          },
+        },
+        editToken: { type: "string" },
       },
       ["id", "manifest"],
     ),
-    execute: (env, request, input) =>
-      updateCardManifest(env, {
+    execute: (env, request, input) => {
+      const editToken = input.editToken === undefined ? "" : requiredString(input.editToken, "editToken", 200);
+      return updateCardManifest(env, {
         id: requiredString(input.id, "id", 64),
         manifest: input.manifest,
         origin: resolveOrigin(request, env),
-        ownerOverride: true,
-      }),
+        ...(editToken ? { editToken } : { ownerOverride: true }),
+      });
+    },
   },
   {
     name: "set_social_image",
@@ -348,7 +377,7 @@ async function dispatch(
 /** Answers end up in agent transcripts, and a Pix key can be someone's CPF. */
 function withoutPixKeys(output: unknown): unknown {
   return JSON.parse(
-    JSON.stringify(output ?? null, (name, value) => (name === "pix" && value?.key ? { name: value.name } : value)),
+    JSON.stringify(output ?? null, (name, value) => ((name === "pix" || name === "proPix") && value?.key ? { name: value.name } : value)),
   );
 }
 
