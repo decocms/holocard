@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { ANIMAIS, themeAnimal } from "../src/core/animais";
-import { easter, OCCASIONS, themeOrder, todayInBrazil } from "../src/core/datas";
+import { easter, OCCASIONS, RETIRED, themeOrder, todayInBrazil } from "../src/core/datas";
 import { CARD_THEMES, type CardTheme } from "../src/core/themes";
 
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`);
@@ -16,7 +16,6 @@ test("the movable and fixed dates of 2027 and 2028", () => {
       pascoa: "2027-03-28",
       maes: "2027-05-09",
       namorados: "2027-06-12",
-      junina: "2027-06-24",
       pais: "2027-08-08",
       criancas: "2027-10-12",
       natal: "2027-12-25",
@@ -38,7 +37,6 @@ test("the date coming up leads, the one that just passed is last, the others in 
     "pascoa",
     "maes",
     "namorados",
-    "junina",
     "pais",
     "criancas",
     "natal",
@@ -51,7 +49,7 @@ test("the date coming up leads, the one that just passed is last, the others in 
   expect(order("2027-04-20").at(-1)).toBe("pascoa");
   expect(order("2027-10-20")[0]).toBe("natal"); // no window open: the next date still leads
   for (const iso of ["2027-02-10", "2027-06-25", "2027-09-01"]) {
-    expect(order(iso).toSorted()).toEqual((Object.keys(CARD_THEMES) as CardTheme[]).toSorted());
+    expect(order(iso).toSorted()).toEqual((Object.keys(CARD_THEMES) as CardTheme[]).filter((t) => !RETIRED.includes(t)).toSorted());
   }
 });
 

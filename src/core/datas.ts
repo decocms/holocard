@@ -38,6 +38,9 @@ interface Occasion {
   after: number;
 }
 
+/** Themes still rendered for cards already made, but no longer offered. */
+export const RETIRED: CardTheme[] = ["junina"];
+
 export const OCCASIONS: Occasion[] = [
   { theme: "ano-novo", date: (year) => on(year, 1, 1), before: 30, after: 6 },
   // Tuesday, 47 days before Easter. The blocos start weeks earlier.
@@ -45,8 +48,6 @@ export const OCCASIONS: Occasion[] = [
   { theme: "pascoa", date: easter, before: 30, after: 0 },
   { theme: "maes", date: (year) => secondSunday(year, 5), before: 30, after: 0 },
   { theme: "namorados", date: (year) => on(year, 6, 12), before: 30, after: 0 },
-  // São João, the peak of the festas juninas, which run all of June.
-  { theme: "junina", date: (year) => on(year, 6, 24), before: 30, after: 6 },
   { theme: "pais", date: (year) => secondSunday(year, 8), before: 30, after: 0 },
   { theme: "criancas", date: (year) => on(year, 10, 12), before: 30, after: 0 },
   { theme: "natal", date: (year) => on(year, 12, 25), before: 45, after: 1 },
@@ -84,6 +85,8 @@ export function themeOrder(today = todayInBrazil()): CardTheme[] {
   }).sort((one, other) => one.days - other.days);
   const lead = dates.some(({ open }) => open) ? dates.filter(({ open }) => open) : dates.slice(0, 1);
   const rest = dates.filter((date) => !lead.includes(date));
-  const anyDay = (Object.keys(CARD_THEMES) as CardTheme[]).filter((theme) => !OCCASIONS.some((o) => o.theme === theme));
+  const anyDay = (Object.keys(CARD_THEMES) as CardTheme[]).filter(
+    (theme) => !RETIRED.includes(theme) && !OCCASIONS.some((o) => o.theme === theme),
+  );
   return [...lead.map(({ theme }) => theme), ...anyDay, ...rest.map(({ theme }) => theme)];
 }

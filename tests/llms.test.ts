@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { readPrefill } from "../src/core/prefill";
+import { RETIRED } from "../src/core/datas";
 import { CARD_THEMES } from "../src/core/themes";
 import { CardManifestSchema } from "../src/core/types";
 import { createEnv, events, PHOTO } from "./harness";
@@ -15,7 +16,7 @@ describe("llms.txt", () => {
   test("lists exactly the themes of the site, with their titles", () => {
     const section = doc.split("## Themes")[1]?.split("\n## ")[0] ?? "";
     const listed = [...section.matchAll(/^- `([^`]+)`.*Title "([^"]+)"$/gm)].map(([, id, title]) => [id, title]);
-    expect(listed).toEqual(Object.entries(CARD_THEMES).map(([id, { title }]) => [id, title]));
+    expect(listed).toEqual(Object.entries(CARD_THEMES).filter(([id]) => !RETIRED.includes(id as never)).map(([id, { title }]) => [id, title]));
   });
 
   test("states the real limits", () => {
