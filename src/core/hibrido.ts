@@ -98,6 +98,7 @@ body{font-family:${FONT_STACK};color:white}
 .hy-front{left:-5%;top:calc(-5% + var(--shift)*1px);width:110%;height:110%;object-fit:cover;translate:calc((50% - var(--mx))*.09) calc((50% - var(--my))*.06)}
 .hy-foil{-webkit-mask:var(--foil) center/cover no-repeat;mask:var(--foil) center/cover no-repeat;background:repeating-linear-gradient(115deg,oklch(.82 .17 350) 0,oklch(.9 .15 85) 7%,oklch(.88 .17 150) 14%,oklch(.84 .14 205) 21%,oklch(.76 .17 285) 28%,oklch(.82 .17 350) 35%) var(--posx) var(--posy)/300% 300%;mix-blend-mode:color-dodge;opacity:calc(.28 + var(--active)*.6);pointer-events:none}
 .hy-foil--bg{left:-3%;top:-3%;width:106%;height:106%;translate:calc((50% - var(--mx))*.04) calc((50% - var(--my))*.04)}
+.hy-foil--person{inset:0;-webkit-mask:none;mask:none;mix-blend-mode:overlay;opacity:calc(.18 + var(--active)*.42)}
 .hy-foil--front{left:-5%;top:calc(-5% + var(--shift)*1px);width:110%;height:110%;translate:calc((50% - var(--mx))*.09) calc((50% - var(--my))*.06)}
 .hy-words{left:0;right:0;bottom:0;top:calc(var(--tt)*1px - 70px);display:flex;flex-direction:column;overflow:hidden;padding:70px 34px 30px;background:linear-gradient(to bottom,transparent,var(--ground) 70px);color:var(--words);text-align:center}
 .hy-words>:first-child{margin-top:auto}
@@ -183,7 +184,7 @@ function front(layout: HybridLayout, files: HybridFileUrls, manifest: CardManife
         <div class="hy-board" data-layout="${escapeHtml(JSON.stringify(layout))}" style="--px:${n(person.x)};--py:${n(person.y)};--pw:${n(person.w)};--ph:${n(person.h)};--shift:${n(layout.frontShift)};--tt:${n(layout.textTop)};--sx:${shadow};--fade-x:${fadeX};--fade-y:${fadeY};--mask:url(&quot;${escapeHtml(files.mask)}&quot;)">
           <img class="hy-layer hy-bg" src="${escapeHtml(files.background)}" alt="" />
           <span class="hy-layer hy-foil hy-foil--bg" style="--foil:url(&quot;${escapeHtml(files.backgroundFoil)}&quot;)" aria-hidden="true"></span>
-          <span class="hy-layer hy-person"><img src="${escapeHtml(files.photo)}" alt="" /></span>
+          <span class="hy-layer hy-person"><img src="${escapeHtml(files.photo)}" alt="" /><span class="hy-layer hy-foil hy-foil--person" aria-hidden="true"></span></span>
           <img class="hy-layer hy-front" src="${escapeHtml(files.front)}" alt="" />
           <span class="hy-layer hy-foil hy-foil--front" style="--foil:url(&quot;${escapeHtml(files.frontFoil)}&quot;)" aria-hidden="true"></span>
           <span class="hy-layer hy-words">
