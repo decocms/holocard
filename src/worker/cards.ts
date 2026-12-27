@@ -12,7 +12,7 @@ export const CARD_CACHE_CONTROL = "public, max-age=300, s-maxage=300";
 export const CARD_CACHE_NAME = "holocard-v2";
 
 // Addresses the site itself answers.
-const RESERVED_SLUGS = ["natal", "index", "api", "mcp", "media", "assets", "denunciar", "e", "caixinha", "profissional", "termos", "privacidade", "reembolso"];
+const RESERVED_SLUGS = ["natal", "index", "api", "mcp", "media", "assets", "denunciar", "e", "caixinha", "profissional", "termos", "privacidade", "reembolso", "animais"];
 
 interface CardRow {
   id: string;
@@ -166,7 +166,7 @@ export async function createCard(
   },
 ): Promise<PublicCard & { editToken: string }> {
   if (!input.consent) {
-    throw new HttpError(400, "Confirme que você é maior de 18 e pode publicar esta foto.");
+    throw new HttpError(400, `Confirme que você é maior de 18 e pode publicar ${input.picture === "animal" ? "este cartão" : "esta foto"}.`);
   }
   requireJpeg(input.photo);
   const manifest =
