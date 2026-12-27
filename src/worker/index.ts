@@ -27,6 +27,7 @@ import {
   getPublicCardById,
   HttpError,
   isPermanentKey,
+  requireEditableCard,
   requireJpeg,
   resolveOrigin,
   reviseCard,
@@ -178,7 +179,8 @@ app.post("/api/hibrido/:id/retry", async (context) => {
 app.post("/api/cards/:id/owner", async (context) => {
   const id = context.req.param("id");
   const editToken = context.req.header("x-edit-token") ?? "";
-  if (!(await isOwner(context.env, context.req.raw, id))) throw new HttpError(401, "Chave de edição inválida.");
+  // The header's key itself, not the cookie: a stale cookie must not stamp a wrong key into a new one.
+  await requireEditableCard(context.env, id, editToken);
   const response = noStoreJson({ ok: true });
   response.headers.append("set-cookie", ownerCookie(id, editToken, new URL(context.req.url).protocol === "https:"));
   return response;
@@ -465,6 +467,9 @@ app.get("/:slug", async (context) => {
   // The owner of an unpaid cartão híbrido sees the whole card; the cache only has the locked one.
   const mine = await ownerPage(context.env, request, slug, origin, (row) => toPublicCard(row, origin));
   if (mine) {
+    // The same walls as the public page: it is the same document, with the photo in it.
+    mine.headers.set("content-security-policy", cardContentSecurityPolicy());
+    mine.headers.set("x-frame-options", "SAMEORIGIN");
     context.executionCtx.waitUntil(trackPageview(context.env, request, `/${slug}`, mine));
     return mine;
   }

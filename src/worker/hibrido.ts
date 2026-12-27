@@ -184,7 +184,8 @@ export async function hybridStatus(env: Env, request: Request, id: string) {
   const row = await getCardRowById(env, id);
   const hybrid = await hybridRow(env, id);
   if (!row || !hybrid) throw new HttpError(404, "Cartão não encontrado.");
-  const refusal = hybrid.error && hybrid.error in REFUSAL_MESSAGES;
+  // "text": the provider refused this photo or phrase, and would again.
+  const refusal = hybrid.error && (hybrid.error in REFUSAL_MESSAGES || hybrid.error === "text");
   return {
     status: hybrid.status,
     paid: Boolean(row.paid),
@@ -277,7 +278,11 @@ export async function drawHybrid(env: Env, id: string, origin: string = env.PUBL
   )
     .bind(JSON.stringify(result.layout), result.cost, Date.now(), id)
     .run();
-  if (done.meta.changes !== 1) return; // given up on meanwhile
+  if (done.meta.changes !== 1) {
+    // Given up on meanwhile, or the card was deleted: then its art must not outlive it.
+    if (!(await getCardRowById(env, id))) await env.CARDS.delete(hybridKeys(id));
+    return;
+  }
   await republishCard(env, id, origin);
   await track(env, "unlock_generated", { value: result.cost, dims: { cost: result.cost } });
 }
@@ -346,11 +351,12 @@ export async function eraseUnpaidHybrids(env: Env, origin: string): Promise<void
   let rows: Array<{ card_id: string }>;
   try {
     ({ results: rows } = await env.DB.prepare(
-      `SELECT card_id FROM hybrids WHERE created_at < ? AND NOT EXISTS (
-         SELECT 1 FROM orders WHERE orders.card_id = hybrids.card_id AND orders.status = 'paid'
+      `SELECT card_id FROM hybrids WHERE created_at < ?1 AND NOT EXISTS (
+         SELECT 1 FROM orders WHERE orders.card_id = hybrids.card_id
+           AND (orders.status = 'paid' OR (orders.status = 'pending' AND orders.expires_at > ?2)) -- a Pix on screen may still be paid
        ) ORDER BY created_at LIMIT 200`,
     )
-      .bind(Date.now() - HYBRID_UNPAID_DAYS * DAY_MS)
+      .bind(Date.now() - HYBRID_UNPAID_DAYS * DAY_MS, Date.now())
       .all<{ card_id: string }>());
   } catch (error) {
     if (String(error).includes("no such table")) return;

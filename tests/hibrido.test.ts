@@ -149,6 +149,14 @@ describe("png", () => {
     expect(Array.from(pixels.data.slice((4 * 7 + 6) * 4, (4 * 7 + 6) * 4 + 4))).toEqual([Math.round((6 / 7) * 255), Math.round(0.8 * 255), 9, 255]);
   });
 
+  test("refuses a picture too big to decode in a Worker", async () => {
+    const bytes = await png(2, 2, () => [0, 0, 0]);
+    const ihdr = new DataView(bytes.buffer, bytes.byteOffset);
+    ihdr.setUint32(16, 20_000); // width, then height: 400 MP. The CRC is not checked.
+    ihdr.setUint32(20, 20_000);
+    await expect(decodePng(bytes)).rejects.toThrow("png size out of range");
+  });
+
   test("reads the size of a JPEG", () => {
     expect(jpegSize(jpeg(600, 800))).toEqual({ width: 600, height: 800 });
     expect(jpegSize(new Uint8Array([1, 2, 3]))).toBeNull();
@@ -212,6 +220,22 @@ describe("cartão híbrido", () => {
     expect((await app.call(`/api/hibrido/${card.id}`)).status).toBe(401);
     const status = (await (await app.call(`/api/hibrido/${card.id}`, { headers: { cookie } })).json()) as Json;
     expect(status).toMatchObject({ status: "done", paid: false, priceCents: 299 });
+  });
+
+  test("the owner's page keeps the card page's walls, and a cookie only comes from a real key", async () => {
+    const app = setup();
+    const { card, cookie } = await app.made();
+    const owner = await app.call(`/${card.slug}`, { headers: { cookie } });
+    expect(owner.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(owner.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+
+    const again = (headers: Record<string, string>) => app.call(`/api/cards/${card.id}/owner`, { method: "POST", headers });
+    // A good cookie does not vouch for a wrong key in the header: that key would become the new cookie.
+    expect((await again({ cookie, "x-edit-token": "wrong" })).status).toBe(401);
+    const fresh = await again({ "x-edit-token": card.editToken });
+    expect(fresh.status).toBe(200);
+    expect(fresh.headers.get("set-cookie")).toContain(`=${card.editToken}; Path=/;`);
+    expect(fresh.headers.get("set-cookie")).toContain("HttpOnly; SameSite=Lax; Secure");
   });
 
   test("a Pix of R$ 2,99 unlocks it for everyone", async () => {
@@ -299,6 +323,19 @@ describe("cartão híbrido", () => {
     expect(app.db.query("SELECT id FROM cards ORDER BY id").all()).toEqual([{ id: paid.id }]);
     expect(app.db.query("SELECT card_id FROM hybrids").all()).toEqual([{ card_id: paid.id }]);
     expect([...app.objects.keys()].some((key) => key.includes(unpaid.id))).toBe(false);
+  });
+
+  test("a card with a Pix still on screen waits for it", async () => {
+    const app = setup();
+    const { card } = await app.made();
+    await drawHybrid(app.env, card.id, origin);
+    await app.call(`/api/cards/${card.id}/pix`, { method: "POST", headers: { "x-edit-token": card.editToken } });
+    app.db.run("UPDATE hybrids SET created_at = ?", [Date.now() - 8 * 86_400_000]);
+    await eraseUnpaidHybrids(app.env, origin);
+    expect(app.db.query("SELECT id FROM cards").all()).toEqual([{ id: card.id }]);
+    app.db.run("UPDATE orders SET expires_at = ?", [Date.now() - 1]);
+    await eraseUnpaidHybrids(app.env, origin);
+    expect(app.db.query("SELECT id FROM cards").all()).toEqual([]);
   });
 
   test("the terms tell the price when it is on", async () => {
