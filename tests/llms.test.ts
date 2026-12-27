@@ -107,7 +107,7 @@ describe("prefilled link", () => {
   });
 
   test("drops what does not fit and never reads consent or a password", () => {
-    const long = { tema: "carnaval", titulo: "a".repeat(61), assina: "a".repeat(61) };
+    const long = { tema: "halloween", titulo: "a".repeat(61), assina: "a".repeat(61) };
     expect(readPrefill(hash(long))).toBeNull();
     expect(readPrefill(hash({ ...long, frase: "a".repeat(321) }))).toEqual({ messageTooLong: true });
     expect(readPrefill(hash({ tema: "amor", consent: "yes", password: "12345678" }))).toEqual({ theme: "amor" });

@@ -13,7 +13,18 @@ import {
 const MODEL_TEMPLATES = ["aurora", "confetti", "keepsake"] as const;
 const MODEL_ACCENTS = ["rose", "aqua", "sun", "violet", "mint", "natal", "custom"] as const;
 export const CARD_TEMPLATES = [...MODEL_TEMPLATES, "azulejo"] as const;
-export const CARD_ACCENTS = [...MODEL_ACCENTS, "caixinha"] as const;
+/** The dates of the year have their own tiles; the text model keeps to the older accents. */
+export const CARD_ACCENTS = [
+  ...MODEL_ACCENTS,
+  "caixinha",
+  "carnaval",
+  "pascoa",
+  "maes",
+  "namorados",
+  "junina",
+  "pais",
+  "criancas",
+] as const;
 export const CARD_FRAMES = ["silver", "gold", "prism", "ink", "copper", "pearl"] as const;
 export const CARD_PATTERNS = ["none", "rays", "grid", "sparkles", "waves", "stars"] as const;
 /** Paid extras. They only show on a card whose Pix was confirmed. */

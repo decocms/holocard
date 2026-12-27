@@ -25,8 +25,21 @@ export type Animal = (typeof ANIMAIS)[number];
 
 export const findAnimal = (id: unknown): Animal | undefined => ANIMAIS.find((animal) => animal.id === id);
 
+// ponytail: the dates of the year borrow an animal until their own porcelain ones are drawn.
+// Then add those to ANIMAIS (and public/exemplos) and drop the line here.
+const BORROWED: Partial<Record<CardTheme, Animal["id"]>> = {
+  carnaval: "tucano-aniversario",
+  pascoa: "coelho-obrigado",
+  maes: "coelho-obrigado",
+  namorados: "araras-amor",
+  junina: "capivara-ano-novo",
+  pais: "gato-cachorro-amizade",
+  criancas: "tucano-aniversario",
+};
+
 /** The animal the site shows on a theme while there is no photo. */
-export const themeAnimal = (theme: CardTheme): Animal | undefined => ANIMAIS.find((animal) => animal.file === theme);
+export const themeAnimal = (theme: CardTheme): Animal =>
+  ANIMAIS.find((animal) => animal.id === BORROWED[theme] || animal.file === theme)!;
 
 /** What GET /api/animais answers: absolute URLs, ready for an agent. */
 export const animalJson = ({ id, name, theme, file }: Animal, origin: string) => ({
