@@ -54,11 +54,15 @@ export const OCCASIONS: Occasion[] = [
 
 /** Today in São Paulo, as a UTC midnight, whatever the clock of the device says about its zone. */
 export function todayInBrazil(now = new Date()): Date {
-  const [year, month, day] = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" })
-    .format(now)
-    .split("-")
-    .map(Number) as [number, number, number];
-  return on(year, month, day);
+  // Parts, not a formatted string: the en-CA date format has changed between browser versions.
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+  }).formatToParts(now);
+  const part = (type: string) => Number(parts.find((one) => one.type === type)?.value);
+  return on(part("year"), part("month"), part("day"));
 }
 
 /** Days from today to the next date of this occasion whose window has not closed (negative inside "after"). */
