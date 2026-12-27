@@ -10,6 +10,9 @@ export interface Pixels {
   data: Uint8Array;
 }
 
+// The model draws about 1K. Far more would not fit in the 128 MB of a Worker, decoded and copied.
+const MAX_PIXELS = 8_000_000;
+
 const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 export const isPng = (bytes: Uint8Array) => SIGNATURE.every((byte, index) => bytes[index] === byte);
@@ -43,6 +46,7 @@ export async function decodePng(bytes: Uint8Array): Promise<Pixels> {
     else if (type === "IEND") break;
     offset += 12 + length;
   }
+  if (!width || !height || width * height > MAX_PIXELS) throw new Error(`png size out of range (${width}x${height})`);
   const channels = { 0: 1, 2: 3, 4: 2, 6: 4 }[colorType] ?? 4;
   const joined = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
   let at = 0;
@@ -157,6 +161,6 @@ export function jpegSize(bytes: Uint8Array): { width: number; height: number } |
 /** PNG or JPEG, the two that the image model sends. JPEG goes through jpeg-js (pure JS). */
 export async function decodeImage(bytes: Uint8Array): Promise<Pixels> {
   if (isPng(bytes)) return decodePng(bytes);
-  const { width, height, data } = decodeJpeg(bytes, { useTArray: true, formatAsRGBA: true, maxMemoryUsageInMB: 256 });
+  const { width, height, data } = decodeJpeg(bytes, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: MAX_PIXELS / 1e6, maxMemoryUsageInMB: 64 });
   return { width, height, data };
 }
