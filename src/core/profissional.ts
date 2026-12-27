@@ -27,7 +27,8 @@ export const LINK_LABELS: Record<LinkKind, string> = {
 
 /** A phone with country code, digits only. 10 or 11 digits are a Brazilian number without it. */
 function readPhone(raw: string): string | null {
-  const digits = raw.replace(/\D/g, "").replace(/^00/, "");
+  // "00" before a country code, or the "0" people still type before the DDD: (011) 91234-5678.
+  const digits = raw.replace(/\D/g, "").replace(/^00/, "").replace(/^0(?=[1-9]{2}9?\d{8}$)/, "");
   const full = /^[1-9]{2}9?\d{8}$/.test(digits) ? `55${digits}` : digits;
   return /^[1-9]\d{9,14}$/.test(full) ? full : null;
 }
@@ -56,7 +57,7 @@ export function readLink(kind: LinkKind, raw: string): string | null {
     case "telefone":
       return readPhone(typed);
     case "instagram": {
-      const handle = typed.replace(/^(?:https?:\/\/)?(?:www\.)?instagram\.com\//i, "").replace(/^@/, "").replace(/\/.*$/, "");
+      const handle = typed.replace(/^(?:https?:\/\/)?(?:www\.|m\.)?instagram\.com\//i, "").replace(/^@/, "").replace(/[/?#].*$/, "");
       return /^[a-zA-Z0-9._]{1,30}$/.test(handle) ? handle.toLowerCase() : null;
     }
     case "site":

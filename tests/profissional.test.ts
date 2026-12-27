@@ -58,6 +58,9 @@ describe("links", () => {
   test("are read as people type them, and reading again changes nothing", () => {
     expect(readLink("whatsapp", "(11) 91234-5678")).toBe("5511912345678");
     expect(readLink("telefone", "+55 11 3333-4444")).toBe("551133334444");
+    expect(readLink("whatsapp", "(011) 91234-5678")).toBe("5511912345678");
+    // The link the Instagram app shares for a profile.
+    expect(readLink("instagram", "https://www.instagram.com/jorge.eletrica?igsh=MWx6bTZ0")).toBe("jorge.eletrica");
     expect(readLink("instagram", "https://www.instagram.com/Jorge.Eletrica/?hl=pt")).toBe("jorge.eletrica");
     expect(readLink("site", "jorge.com.br/contato")).toBe("https://jorge.com.br/contato");
     expect(readLink("email", " jorge@example.com ")).toBe("jorge@example.com");
