@@ -246,6 +246,15 @@ To go back to a version from before this feature, once packs were sold:
 - The QR is drawn once, when the card is published, by [uqr](https://github.com/unjs/uqr) (MIT, no dependencies).
 - The automatic check gets an extra rule for these cards only, so an honest request passes and a scam does not. Nobody verifies who owns the key: the card and the terms say so.
 
+## Cartão profissional
+
+`/profissional` makes a business card that works like a linktree: name, what the person does, a few words, and big buttons for WhatsApp, phone, Instagram, site, e-mail and address. Only the contacts the person fills in show up.
+
+- The published page opens straight to the card and its buttons: no opening, no shimmer on load, and it never asks for the motion sensors. The card tilts and shines only under a finger or a mouse (pointer events, `PRO_SCRIPT` in `src/core/card.ts`).
+- The contacts live in the manifest (`links`), each stored as `readLink` in `src/core/profissional.ts` reads it. The page builds every href from that value (`wa.me`, `tel:`, `mailto:`, `https://`), so nothing typed becomes a scheme of its own. No model writes or sees a link field.
+- The contacts go through the same moderation as the rest of the text. A click on a button records `link_click` with its kind.
+- Other cards cannot gain buttons through an edit, and the page only offers the azulejo template.
+
 ## WhatsApp roadmap
 
 Reuse Concierge’s Meta HMAC verification, immediate webhook acknowledgement, Queue jobs, and outbound client. Store order/payment state in D1 or a Durable Object, not KV. The conversation collects the photo and prompt, opens provider-hosted payment, waits for the verified payment webhook, then returns the Holocard URL.

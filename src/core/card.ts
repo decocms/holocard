@@ -15,6 +15,7 @@ import {
 } from "./azulejo";
 import { brCode } from "./brcode";
 import { caixinhaShareText } from "./caixinha";
+import { type CardLink, LINK_LABELS, linkDetail, linkHref, proShareText } from "./profissional";
 import { type CardManifest, CardManifestSchema } from "./types";
 
 export const CARD_STYLES = String.raw`
@@ -469,6 +470,121 @@ const CAIXINHA_SCRIPT = `
 })();
 `;
 
+// A cartão profissional opens straight to the card and its links, on a page that scrolls. No
+// opening, no drift, no motion prompt: the card only moves under a finger or a mouse.
+const PRO_STYLES = `
+  html,body{height:auto;min-height:100%;overflow:visible;overscroll-behavior:auto}
+  .page{position:relative;height:auto;min-height:100svh;overflow:clip;--card-width:min(100vw - 32px,380px)}
+  .page.page:has(.card-actions){grid-template:auto auto auto/minmax(0,1fr);align-content:start;justify-items:center;gap:16px;padding-top:max(20px,env(safe-area-inset-top));padding-bottom:max(28px,env(safe-area-inset-bottom))}
+  .holo-published-card{opacity:1;filter:none;transform:none}
+  .holo-stage--standalone{touch-action:pan-y}
+  .holo-stage--azulejo .azu-foil{animation:none}
+  .card-actions{visibility:visible}
+  .pro-links{position:relative;z-index:1;display:grid;gap:10px;width:min(100%,420px)}
+  .pro-link{display:grid;grid-template-columns:48px minmax(0,1fr);align-items:center;gap:14px;min-height:68px;padding:10px 16px 10px 10px;box-sizing:border-box;background:var(--pale,white);color:var(--dark,#222);text-decoration:none;box-shadow:0 10px 24px -14px oklch(0 0 0/.6)}
+  .pro-link:hover{background:var(--pop,#ffd84d)}
+  .pro-link:focus-visible{outline:3px solid white;outline-offset:3px}
+  .pro-link svg{width:48px;height:48px;padding:11px;box-sizing:border-box;background:var(--dark,#222);color:var(--pale,white);fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .pro-link[data-kind="whatsapp"] svg{background:oklch(.62 .17 150);color:white}
+  .pro-link strong{display:block;font-size:1.2rem;font-weight:850;line-height:1.1;letter-spacing:-.02em}
+  .pro-link small{display:block;margin-top:2px;font-size:.98rem;line-height:1.25;overflow-wrap:anywhere}
+  @media (min-width:860px) and (min-height:521px){
+    .page{--card-width:min(44vw,460px,max(300px,(100svh - 64px)*5/7))}
+    .page.page:has(.card-actions){grid-template:1fr auto auto 1fr/auto 400px;align-content:stretch;justify-content:center;gap:16px 56px;min-height:100svh}
+    .holo-published-card{grid-area:1/1/5/2;align-self:center}
+    .pro-links{grid-area:2/2;width:100%}
+    .card-actions{grid-area:3/2;width:100%}
+  }
+`;
+
+const PRO_SCRIPT = String.raw`
+(() => {
+  const stage = document.querySelector(".holo-stage");
+  const card = document.querySelector(".holo-card");
+  document.addEventListener("click", (event) => {
+    const target = event.target.closest?.("[data-event]");
+    if (!target) return;
+    const kind = target.dataset.kind;
+    navigator.sendBeacon?.("/e", JSON.stringify({ name: target.dataset.event, path: location.pathname, from: "cartao", ...(kind && { kind }) }));
+  });
+  if (!stage || !card || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const state = { rx: 0, ry: 0, tx: 0, ty: 0, raf: 0, start: null, moved: false };
+  const set = (name, value) => card.style.setProperty(name, value);
+  const tick = () => {
+    state.rx += (state.tx - state.rx) * .14;
+    state.ry += (state.ty - state.ry) * .14;
+    const x = 50 + state.ry / 14 * 48;
+    const y = 50 - state.rx / 14 * 48;
+    set("--rx", state.rx.toFixed(3) + "deg");
+    set("--ry", state.ry.toFixed(3) + "deg");
+    set("--mx", x.toFixed(1) + "%");
+    set("--my", y.toFixed(1) + "%");
+    set("--posx", (20 + x * .6).toFixed(1) + "%");
+    set("--posy", (20 + y * .6).toFixed(1) + "%");
+    set("--active", Math.min(1, (Math.abs(state.rx) + Math.abs(state.ry)) / 18).toFixed(2));
+    state.raf = Math.abs(state.tx - state.rx) + Math.abs(state.ty - state.ry) > .04 ? requestAnimationFrame(tick) : 0;
+  };
+  const aim = (rx, ry) => {
+    state.tx = Math.max(-14, Math.min(14, rx));
+    state.ty = Math.max(-14, Math.min(14, ry));
+    if (!state.raf) state.raf = requestAnimationFrame(tick);
+  };
+  stage.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse") return;
+    state.start = { x: event.clientX, y: event.clientY };
+    state.moved = false;
+  });
+  stage.addEventListener("pointermove", (event) => {
+    const box = card.getBoundingClientRect();
+    if (event.pointerType === "mouse") {
+      aim((.5 - (event.clientY - box.top) / box.height) * 28, ((event.clientX - box.left) / box.width - .5) * 28);
+      return;
+    }
+    if (!state.start) return;
+    const dx = event.clientX - state.start.x;
+    const dy = event.clientY - state.start.y;
+    if (Math.hypot(dx, dy) > 7) state.moved = true;
+    aim((-dy / box.height) * 28, (dx / box.width) * 28);
+  });
+  const end = () => {
+    state.start = null;
+    aim(0, 0);
+  };
+  for (const type of ["pointerup", "pointercancel", "pointerleave"]) stage.addEventListener(type, end);
+  // A drag is not a tap: the card only turns over when it did not move.
+  card.addEventListener("click", (event) => {
+    if (!state.moved) return;
+    event.preventDefault();
+    state.moved = false;
+  });
+})();
+`;
+
+const LINK_ICONS: Record<CardLink["kind"], string> = {
+  whatsapp: '<path d="M4 20l1.4-4.3A8 8 0 1 1 8.4 18.7Z"/><path d="M9 9.5c.5 2.5 2.5 4.5 5 5"/>',
+  telefone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
+  instagram: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01"/>',
+  site: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  endereco: '<path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12Z"/><circle cx="12" cy="9" r="2.5"/>',
+};
+
+/** Every href is built from a value the schema already read with readLink, and escaped again here. */
+function renderLinks(links: CardLink[]): string {
+  if (!links.length) return "";
+  const items = links.map((link) => {
+    const outside = link.kind !== "telefone" && link.kind !== "email";
+    return `
+      <a class="pro-link" data-event="link_click" data-kind="${link.kind}" href="${escapeHtml(linkHref(link))}"${outside ? ' target="_blank" rel="noopener"' : ""}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">${LINK_ICONS[link.kind]}</svg>
+        <span><strong>${LINK_LABELS[link.kind]}</strong><small>${escapeHtml(linkDetail(link))}</small></span>
+      </a>`;
+  });
+  return `
+    <nav class="pro-links" aria-label="Contatos">${items.join("")}
+    </nav>`;
+}
+
 /** Where the payer gets the Pix. The code goes nowhere else: not in the tags, nor in the share text. */
 function renderPixBox(pix: NonNullable<CardManifest["pix"]>): string {
   const code = brCode(pix);
@@ -681,12 +797,18 @@ export function renderCardDocument(
   const socialImageUrl = options.socialImageUrl ?? options.photoUrl;
   const productUrl = options.productUrl ?? "/";
   const assetOrigin = productUrl.replace(/\/$/, "");
-  const { pix } = manifest;
+  const { pix, links } = manifest;
   const azulejo = manifest.template === "azulejo";
-  const title = pix ? `Caixinha: ${manifest.title}` : `${manifest.title} · Holocard`;
+  const title = pix
+    ? `Caixinha: ${manifest.title}`
+    : links
+      ? `${manifest.title} · ${manifest.occasion}`
+      : `${manifest.title} · Holocard`;
   const shareText = pix
     ? caixinhaShareText(manifest.title, canonicalUrl)
-    : `Olha este cartão: mexe o celular que ele brilha ✨ ${canonicalUrl}`;
+    : links
+      ? proShareText(manifest.title, manifest.occasion, canonicalUrl)
+      : `Olha este cartão: mexe o celular que ele brilha ✨ ${canonicalUrl}`;
   const description = manifest.message.replace(/\s+/g, " ").slice(0, 180);
   const structuredData = JSON.stringify({
     "@context": "https://schema.org",
@@ -797,13 +919,13 @@ export function renderCardDocument(
       ? `${fontFaces(assetOrigin, fontUrl)}
   :root{${vars}}${AZULEJO_STYLES}${AZULEJO_PAGE_STYLES}${pix ? AZULEJO_CAIXINHA_STYLES : ""}`
       : ""
-  }</style>
+  }${links ? PRO_STYLES : ""}</style>
 </head>
 <body${azulejo ? ' data-template="azulejo"' : ""} data-accent="${manifest.accent}" style="--custom-color:${manifest.customColor}">
   <main class="page">
-    <div class="holo-published-card"${azulejo ? "" : ' inert aria-hidden="true"'}>
+    <div class="holo-published-card"${azulejo || links ? "" : ' inert aria-hidden="true"'}>
       ${renderCardMarkup(manifest, options.photoUrl, productUrl, options.paid)}
-    </div>
+    </div>${links ? renderLinks(links) : `
     <div class="holo-reveal">
       <button class="holo-reveal-button" type="button" aria-label="Deslize para abrir o cartão e ativar movimento">
         <span class="holo-reveal-half holo-reveal-half--top" aria-hidden="true"></span>
@@ -817,19 +939,19 @@ export function renderCardDocument(
           </small>
         </span>
       </button>
-    </div>${pix ? renderPixBox(pix) : ""}${
+    </div>`}${pix ? renderPixBox(pix) : ""}${
       options.actions
         ? `
     <nav class="card-actions" aria-label="Opções do cartão">
       <a class="card-action-whatsapp" data-event="share_whatsapp" href="${escapeHtml(whatsappUrl(shareText))}" target="_blank" rel="noopener">Mandar no WhatsApp</a>
-      <a data-event="card_cta_click" href="${escapeHtml(options.actions.createUrl)}">${pix ? "Fazer a minha caixinha" : "Fazer um para a minha família"}</a>
+      <a data-event="card_cta_click" href="${escapeHtml(options.actions.createUrl)}">${pix ? "Fazer a minha caixinha" : links ? "Fazer o meu cartão profissional" : "Fazer um para a minha família"}</a>
       <a class="card-action-quiet" data-event="report_click" href="${escapeHtml(options.actions.reportUrl)}">Denunciar</a>
     </nav>`
         : ""
     }
   </main>
   <noscript><style>.holo-reveal{display:none}.holo-published-card{opacity:1;filter:none;transform:none}.card-actions{visibility:visible}${azulejo ? ".holo-stage--standalone{touch-action:auto}.azu-copy{overflow-y:auto}" : ""}${pix ? ".pix-box{visibility:visible}.pix-code[hidden]{display:block}.pix-copy{display:none}html{overflow:visible!important}" : ""}</style></noscript>
-  <script>${azulejo ? AZULEJO_SCRIPT : ""}${interactionScript(azulejo)}${pix ? CAIXINHA_SCRIPT : ""}</script>
+  <script>${azulejo ? AZULEJO_SCRIPT : ""}${links ? PRO_SCRIPT : interactionScript(azulejo)}${pix ? CAIXINHA_SCRIPT : ""}</script>
 </body>
 </html>`;
 }

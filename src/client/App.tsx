@@ -28,6 +28,8 @@ import {
   readPixDraft,
 } from "./Caixinha";
 import { drawAzulejoPreview } from "./azulejoPreview";
+import { NEW_PRO, ProFields, proFields, ProLinksPreview, proPreview } from "./Profissional";
+import { proShareText } from "@/core/profissional";
 import { HoloCard, MiniCard } from "./HoloCard";
 import { AiImages } from "./Images";
 import { type CreatedCard, isPaying, keepPixVisit, pixVisit, savedCards, storeCards } from "./saved";
@@ -46,6 +48,8 @@ interface PixCharge {
 
 /** /caixinha is this same screen with other fields. */
 const CAIXINHA = location.pathname.startsWith("/caixinha");
+/** And so is /profissional: a business card with buttons for the contacts. */
+const PRO = location.pathname.startsWith("/profissional");
 
 // "cartao": the visitor came from the link under a card someone sent them.
 const SOURCE = new URLSearchParams(location.search).get("de") === "cartao"
@@ -54,7 +58,9 @@ const SOURCE = new URLSearchParams(location.search).get("de") === "cartao"
     ? "natal"
     : CAIXINHA
       ? "caixinha"
-      : "home";
+      : PRO
+        ? "profissional"
+        : "home";
 
 function sendEvent(name: ClientEvent, from = SOURCE) {
   navigator.sendBeacon?.("/e", JSON.stringify({ name, path: location.pathname, from }));
@@ -63,7 +69,7 @@ function sendEvent(name: ClientEvent, from = SOURCE) {
 // What the person pastes into Claude, Codex or any agent that opens links.
 const AGENT_PROMPT = `Leia ${location.origin}/llms.txt e me ajude a fazer um cartão holográfico para alguém especial. Me pergunte para quem é, qual é a ocasião e o que eu quero dizer. Depois me mande o link da prévia, para eu pôr uma foto, se quiser, e publicar. Se não conseguir abrir esse endereço, me avise.`;
 /** The card written in the link, if any. /caixinha is filled in by hand: the link has no fields for it. */
-const linkedCard = (): Prefill | null => (CAIXINHA ? null : readPrefill(location.hash));
+const linkedCard = (): Prefill | null => (CAIXINHA || PRO ? null : readPrefill(location.hash));
 const LINK_COPIED = "Link copiado";
 const KEEP_ACCESS =
   "Sem senha, só este navegador edita ou apaga o cartão, e ele pode perder esse acesso sozinho. No iPhone, depois de 7 dias sem visitar o site.";
@@ -147,6 +153,7 @@ export default function App() {
   const [title, setTitle] = useState(arrived?.title ?? "");
   const [signature, setSignature] = useState(arrived?.signature ?? "");
   const [caixinha, setCaixinha] = useState(NEW_CAIXINHA);
+  const [pro, setPro] = useState(NEW_PRO);
   const [newPix, setNewPix] = useState(NEW_PIX);
   const [pixChanged, setPixChanged] = useState(false);
   const [consent, setConsent] = useState(false);
@@ -188,7 +195,9 @@ export default function App() {
   const phraseLost = Boolean(link?.messageTooLong && !message.trim());
   const preview = CAIXINHA
     ? caixinhaPreview(caixinha)
-    : themedManifest(theme, {
+    : PRO
+      ? proPreview(pro)
+      : themedManifest(theme, {
         message: phraseOf(theme, message),
         title,
         signature,
@@ -260,9 +269,10 @@ export default function App() {
   const isCaixinha = Boolean(cardPix);
   /** What the person answers for when they tick the confirmation. */
   const publishing =
-    [photo && "esta foto", CAIXINHA && "esta chave Pix"].filter(Boolean).join(" e ") || "este cartão";
+    [photo && "esta foto", CAIXINHA && "esta chave Pix", PRO && "estes contatos"].filter(Boolean).join(" e ") || "este cartão";
   const picture = photo ? "foto" : "imagem";
-  const animal = samplePhoto(CAIXINHA ? `caixinha-${caixinha.job}` : theme);
+  // The cat in an apron is the one that works for anything.
+  const animal = samplePhoto(CAIXINHA ? `caixinha-${caixinha.job}` : PRO ? "caixinha-outro" : theme);
   // biome-ignore lint/correctness/useExhaustiveDependencies: one listener per card.
   useEffect(() => {
     if (!isCaixinha || !cardId) return;
@@ -456,7 +466,9 @@ export default function App() {
     setError("");
     const fields = CAIXINHA
       ? caixinhaFields(caixinha)
-      : phraseLost
+      : PRO
+        ? proFields(pro)
+        : phraseLost
         ? "Escreva a sua frase."
         : { theme, message: preview.message, title: preview.title, signature: preview.signature };
     if (typeof fields === "string") return setError(fields);
@@ -486,6 +498,7 @@ export default function App() {
       setMessage("");
       setTitle("");
       setCaixinha(NEW_CAIXINHA);
+      setPro(NEW_PRO);
       setConsent(false);
       // Until here the fragment stays, so that a reload does not lose the words.
       if (link && location.hash === fragment) history.replaceState(null, "", location.pathname + location.search);
@@ -1104,7 +1117,11 @@ export default function App() {
           >
             <div className="screen-copy">
               <h1 id="result-title">
-                {card.manifest.pix ? "Sua caixinha está pronta." : "Seu cartão está pronto."}
+                {card.manifest.pix
+                  ? "Sua caixinha está pronta."
+                  : card.manifest.links
+                    ? "Seu cartão profissional está pronto."
+                    : "Seu cartão está pronto."}
               </h1>
             </div>
 
@@ -1141,7 +1158,9 @@ export default function App() {
                     href={whatsappUrl(
                       card.manifest.pix
                         ? caixinhaShareText(card.manifest.title, card.url)
-                        : `Fiz um cartão para você ✨ Abre no celular e mexe o aparelho que ele brilha: ${card.url}`,
+                        : card.manifest.links
+                          ? proShareText(card.manifest.title, card.manifest.occasion, card.url)
+                          : `Fiz um cartão para você ✨ Abre no celular e mexe o aparelho que ele brilha: ${card.url}`,
                     )}
                     target="_blank"
                     rel="noopener"
@@ -1251,7 +1270,8 @@ export default function App() {
                         chooseTemplate(event.target.value as CardManifest["template"])
                       }
                     >
-                      {CARD_TEMPLATES.map((template) => (
+                      {/* The page of a cartão profissional is made for azulejo. */}
+                      {CARD_TEMPLATES.filter((template) => !card.manifest.links || template === "azulejo").map((template) => (
                         <option key={template} value={template}>
                           {TEMPLATE_LABELS[template]}
                         </option>
@@ -1552,6 +1572,14 @@ export default function App() {
                     direto na sua conta.
                   </p>
                 </>
+              ) : PRO ? (
+                <>
+                  <h1>Seu cartão profissional, com os seus contatos.</h1>
+                  <p>
+                    Um link para mandar no WhatsApp: abre direto no cartão, com botões para chamar no zap, ligar, ver
+                    o Instagram ou o endereço. É grátis.
+                  </p>
+                </>
               ) : (
                 <>
                   <h1>
@@ -1588,6 +1616,7 @@ export default function App() {
                 <p className="photo-hint">Com a sua foto fica mais especial. Sem ela, vai este bichinho.</p>
               )}
               {CAIXINHA ? <p>Embaixo do cartão vão o botão “Copiar Pix” e o QR code.</p> : null}
+              {PRO ? <ProLinksPreview draft={pro} /> : null}
             </div>
 
             <div className="screen-controls">
@@ -1634,6 +1663,14 @@ export default function App() {
                   onChange={(draft) => {
                     markStarted();
                     setCaixinha(draft);
+                  }}
+                />
+              ) : PRO ? (
+                <ProFields
+                  draft={pro}
+                  onChange={(draft) => {
+                    markStarted();
+                    setPro(draft);
                   }}
                 />
               ) : (
@@ -1721,14 +1758,20 @@ export default function App() {
                 </p>
               ) : null}
               <button className="primary-button wide" type="submit" disabled={busy !== null}>
-                {busy === "create" ? "Criando o cartão…" : CAIXINHA ? "Criar minha caixinha" : "Criar meu cartão"}
+                {busy === "create"
+                  ? "Criando o cartão…"
+                  : CAIXINHA
+                    ? "Criar minha caixinha"
+                    : PRO
+                      ? "Criar meu cartão profissional"
+                      : "Criar meu cartão"}
               </button>
               </div>
               <p className="screen-note">
-                A {picture} {CAIXINHA ? "e o Pix ficam públicos" : "fica pública"} para quem tiver o link. Antes,
+                A {picture} {CAIXINHA ? "e o Pix ficam públicos" : PRO ? "e os contatos ficam públicos" : "fica pública"} para quem tiver o link. Antes,
                 uma IA confere a {picture} e o texto.
               </p>
-              {CAIXINHA ? null : agentPrompt === "blocked" ? (
+              {CAIXINHA || PRO ? null : agentPrompt === "blocked" ? (
                 <label className="field">
                   <span>Copie e cole no seu agente</span>
                   <textarea readOnly autoFocus rows={5} value={AGENT_PROMPT} onFocus={(event) => event.target.select()} />
@@ -1759,6 +1802,9 @@ export default function App() {
         </a>
         <a href={CAIXINHA ? "/" : "/caixinha"} onClick={() => keepPixVisit(null)}>
           {CAIXINHA ? "Fazer um cartão de Natal ou de outra data" : "Caixinha de fim de ano com o seu Pix"}
+        </a>
+        <a href={PRO ? "/" : "/profissional"} onClick={() => keepPixVisit(null)}>
+          {PRO ? "Fazer um cartão de Natal ou de outra data" : "Cartão profissional com os seus contatos"}
         </a>
         {price ? (
           <nav className="legal-links" aria-label="Informações legais">

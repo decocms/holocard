@@ -472,7 +472,7 @@ main {
   font-weight: 800;
 }
 
-.panel > :is(.field, .themes, .consent, .pix-fields) {
+.panel > :is(.field, .themes, .consent, .pix-fields, .pro-fields) {
   padding: 14px 18px;
 }
 
@@ -658,6 +658,39 @@ small {
   display: grid;
   gap: 12px;
   min-width: 0;
+}
+
+.pro-fields {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+}
+
+.pro-fields legend {
+  padding: 0 0 4px;
+  font-weight: 750;
+}
+
+.pro-note {
+  margin: 0;
+}
+
+.pro-preview {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pro-preview li {
+  padding: 10px 14px;
+  background: var(--pale);
+  color: var(--dark);
+  overflow-wrap: anywhere;
 }
 
 .pix-fields + .primary-button {
