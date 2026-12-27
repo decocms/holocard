@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { brText, PIX_KEY_LABELS, readPixKey } from "@/core/brcode";
 import { caixinhaManifest, JOB_MAX } from "@/core/caixinha";
+import { type CardLink, LINK_KINDS, LINK_LABELS, proManifest, readLink, ROLE_MAX } from "@/core/profissional";
 import { type CardTheme, isCardTheme, themedManifest } from "@/core/themes";
 import { type CardManifest, CardManifestSchema, CLIENT_EVENTS, IMAGE_PACKS, PRICE_CENTS } from "@/core/types";
 import { requireMcpAuth } from "./auth";
@@ -56,7 +57,7 @@ app.post("/api/cards", async (context) => {
   const signature = form.get("signature");
   const password = form.get("password");
   const theme = form.get("theme") ?? undefined;
-  if (theme !== undefined && theme !== "caixinha" && !isCardTheme(theme)) throw new HttpError(400, "Escolha um tema da lista.");
+  if (theme !== undefined && theme !== "caixinha" && theme !== "profissional" && !isCardTheme(theme)) throw new HttpError(400, "Escolha um tema da lista.");
   if (!(photo instanceof File)) throw new HttpError(400, "Escolha uma foto.");
   if (signature !== null && (typeof signature !== "string" || signature.length > 60)) {
     throw new HttpError(400, "A assinatura deve ter no máximo 60 caracteres.");
@@ -70,7 +71,7 @@ app.post("/api/cards", async (context) => {
   // A prompt with the natal theme is the previous /natal page, still open on someone's phone.
   const written = theme && (theme !== "natal" || form.has("message"));
   const words =
-    theme === "caixinha" ? caixinhaCard(form) : written ? writtenCard(form, theme) : modelRequest(form);
+    theme === "caixinha" ? caixinhaCard(form) : theme === "profissional" ? proCard(form) : written ? writtenCard(form, theme) : modelRequest(form);
   if (photo.size > 8 * 1024 * 1024) throw new HttpError(413, "A foto deve ter no máximo 8 MB.");
   const bytes = await photo.arrayBuffer();
   requireJpeg(bytes);
@@ -328,7 +329,11 @@ app.post("/e", async (context) => {
     (async () => {
       await track(context.env, name, {
         path: typeof body.path === "string" ? body.path.slice(0, 256) : undefined,
-        dims: { from: eventSource(body.from) ?? "unknown", ...requestDims(request) },
+        dims: {
+          from: eventSource(body.from) ?? "unknown",
+          ...(name === "link_click" && { kind: LINK_KINDS.find((kind) => kind === body.kind) ?? "unknown" }),
+          ...requestDims(request),
+        },
         visitor: await visitorHash(context.env, request),
         country: requestCountry(request),
       });
@@ -370,7 +375,7 @@ async function trackPageview(
   });
 }
 
-for (const path of ["/", "/natal", "/caixinha"]) {
+for (const path of ["/", "/natal", "/caixinha", "/profissional"]) {
   app.get(path, async (context) => {
     const request = context.req.raw;
     const response = await context.env.ASSETS.fetch(request);
@@ -495,6 +500,25 @@ function caixinhaCard(form: FormData): { prompt: string; manifest: CardManifest 
   return { prompt: message, manifest };
 }
 
+/** Name, job, a few words and the links the person filled. Each mistake gets its own answer. */
+function proCard(form: FormData): { prompt: string; manifest: CardManifest } {
+  const text = (name: string) => formText(form, name).trim();
+  const [name, role, about] = [text("name"), text("role"), text("about")];
+  if (!name || name.length > 60) throw new HttpError(400, "Escreva o seu nome ou o do seu negócio, com até 60 letras.");
+  if (!role || role.length > ROLE_MAX) throw new HttpError(400, `Escreva o que você faz com até ${ROLE_MAX} letras.`);
+  if (!about || about.length > 320) throw new HttpError(400, "Escreva sobre o seu trabalho em até 320 letras.");
+  const links: CardLink[] = [];
+  for (const kind of LINK_KINDS) {
+    const typed = text(kind);
+    if (!typed) continue;
+    const value = readLink(kind, typed);
+    if (!value) throw new HttpError(400, `Confira o campo ${LINK_LABELS[kind]}.`);
+    links.push({ kind, value });
+  }
+  if (!links.length) throw new HttpError(400, "Preencha pelo menos um contato, como o WhatsApp.");
+  return { prompt: about, manifest: CardManifestSchema.parse(proManifest({ name, role, about, links })) };
+}
+
 /** The site sends a theme and a message: published word for word. */
 function writtenCard(form: FormData, theme: CardTheme): { prompt: string; manifest: CardManifest } {
   const text = (name: string) => formText(form, name);
@@ -519,7 +543,7 @@ function modelRequest(form: FormData): { prompt: string } {
 /** Where in the product an event started. Anything else is dropped. */
 function eventSource(value: unknown): string | undefined {
   // "agente": a link an agent filled in. "api": an agent that published by itself (llms.txt).
-  return ["home", "natal", "caixinha", "cartao", "editor", "agente", "api"].find((source) => source === value);
+  return ["home", "natal", "caixinha", "profissional", "cartao", "editor", "agente", "api"].find((source) => source === value);
 }
 
 function plainHtml(html: string, status = 200): Response {

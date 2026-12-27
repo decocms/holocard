@@ -235,9 +235,9 @@ export const photoRows = ({ photoHeight }: Pick<CardManifest, "photoHeight">): n
 export const askedRows = (manifest: Pick<CardManifest, "photoHeight">): number | "auto" =>
   manifest.photoHeight === 56 ? "auto" : photoRows(manifest);
 
-/** The job on a caixinha says who is asking. On the other cards the title says it all. */
-export const showsOccasion = ({ accent, pix }: Pick<CardManifest, "accent" | "pix">): boolean =>
-  accent === "caixinha" || pix !== undefined;
+/** The job on a caixinha or a cartão profissional says who it is. On the other cards the title says it all. */
+export const showsOccasion = ({ accent, pix, links }: Pick<CardManifest, "accent" | "pix" | "links">): boolean =>
+  accent === "caixinha" || pix !== undefined || links !== undefined;
 
 /** For the page of the card: the patterns, as CSS backgrounds. */
 export const azulejoPatterns = (look: Look): Record<`--${string}`, string> => ({

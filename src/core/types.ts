@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { brText, storedPixKey } from "./brcode";
+import { LINK_KINDS, readLink } from "./profissional";
 
 /** What the text model may choose from. The site makes every new card with azulejo. */
 const MODEL_TEMPLATES = ["aurora", "confetti", "keepsake"] as const;
@@ -47,6 +48,17 @@ export const CardManifestSchema = z.object({
       /** Who the payer should see in the bank app. */
       name: z.string().trim().min(1).max(60).refine((name) => brText(name, 25) !== ""),
     })
+    .optional(),
+  // Only on a cartão profissional, whose page opens straight to these. Not in cardManifestJsonSchema:
+  // no model writes a phone or a URL. Each value is stored as readLink reads it, so the page builds safe links.
+  links: z
+    .array(
+      z
+        .object({ kind: z.enum(LINK_KINDS), value: z.string() })
+        .refine(({ kind, value }) => readLink(kind, value) === value),
+    )
+    .max(LINK_KINDS.length)
+    .refine((links) => new Set(links.map(({ kind }) => kind)).size === links.length)
     .optional(),
 });
 
@@ -122,6 +134,7 @@ export const CLIENT_EVENTS = [
   "pix_copy",
   "image_offer",
   "image_used",
+  "link_click",
 ] as const;
 
 export type ClientEvent = (typeof CLIENT_EVENTS)[number];

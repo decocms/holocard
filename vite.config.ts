@@ -26,7 +26,7 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
-    // The same app on every page; natal.html and caixinha.html carry their own link preview.
-    rolldownOptions: { input: ["index.html", "natal.html", "caixinha.html"] },
+    // The same app on every page; natal.html, caixinha.html and profissional.html carry their own link preview.
+    rolldownOptions: { input: ["index.html", "natal.html", "caixinha.html", "profissional.html"] },
   },
 });

@@ -12,7 +12,7 @@ export const CARD_CACHE_CONTROL = "public, max-age=300, s-maxage=300";
 export const CARD_CACHE_NAME = "holocard-v2";
 
 // Addresses the site itself answers.
-const RESERVED_SLUGS = ["natal", "index", "api", "mcp", "media", "assets", "denunciar", "e", "caixinha", "termos", "privacidade", "reembolso"];
+const RESERVED_SLUGS = ["natal", "index", "api", "mcp", "media", "assets", "denunciar", "e", "caixinha", "profissional", "termos", "privacidade", "reembolso"];
 
 interface CardRow {
   id: string;
@@ -109,8 +109,10 @@ async function requireSafeContent(
   );
 }
 
-function publishedText({ occasion, title, message, signature, pix }: CardManifest): string {
-  return [occasion, title, message, signature, pix?.name].filter(Boolean).join("\n");
+function publishedText({ occasion, title, message, signature, pix, links }: CardManifest): string {
+  return [occasion, title, message, signature, pix?.name, ...(links ?? []).map(({ value }) => value)]
+    .filter(Boolean)
+    .join("\n");
 }
 
 /** The history never holds a Pix key, so a key the person replaced is gone from the site. */
@@ -149,7 +151,7 @@ export async function createCard(
     /** Words and look already chosen by the person: published as they are, no text model. */
     manifest?: CardManifest;
     /** For the funnel. */
-    theme?: CardTheme | "caixinha";
+    theme?: CardTheme | "caixinha" | "profissional";
     /** For the funnel: "own" photo or the "animal" of the theme or job. */
     picture?: string;
   },
@@ -164,6 +166,7 @@ export async function createCard(
     text: publishedText(manifest),
     image: input.photo,
     caixinha: Boolean(manifest.pix),
+    profissional: Boolean(manifest.links),
   });
   const id = crypto.randomUUID();
   const editToken = randomToken();
@@ -281,16 +284,18 @@ export async function reviseCard(
   }
   manifest.finishes = current.finishes;
   manifest.pix = current.pix;
+  manifest.links = current.links;
   // The model only knows the older templates: here it changes the words, not the look.
   if (current.template === "azulejo") {
     const { template, accent, customColor, frame, pattern, photoHeight, photoPositionX, photoPositionY } = current;
     Object.assign(manifest, { template, accent, customColor, frame, pattern, photoHeight, photoPositionX, photoPositionY });
   }
-  // On a caixinha these are who asks and their job: only the person changes them.
-  if (current.pix) Object.assign(manifest, { title: current.title, occasion: current.occasion });
+  // On a caixinha or a cartão profissional these are who it is and their job: only the person changes them.
+  if (current.pix || current.links) Object.assign(manifest, { title: current.title, occasion: current.occasion });
   await requireSafeContent(env, "revise", {
     text: publishedText(manifest),
     caixinha: Boolean(manifest.pix),
+    profissional: Boolean(manifest.links),
   });
   const revisionNumber = row.revision_count + 1;
   const now = new Date().toISOString();
@@ -353,9 +358,13 @@ export async function updateCardManifest(
     throw new HttpError(400, "Para receber Pix, faça uma caixinha nova em holocard.page/caixinha.");
   }
   manifest.pix ??= current.pix;
+  if (manifest.links && !current.links) {
+    throw new HttpError(400, "Para ter os botões de contato, faça um cartão novo em holocard.page/profissional.");
+  }
+  manifest.links ??= current.links;
   const text = publishedText(manifest);
   if (text !== publishedText(current)) {
-    await requireSafeContent(env, "update", { text, caixinha: Boolean(manifest.pix) });
+    await requireSafeContent(env, "update", { text, caixinha: Boolean(manifest.pix), profissional: Boolean(manifest.links) });
   }
   const now = new Date().toISOString();
   // The manifest is replaced whole, so what goes public is exactly what was approved.
@@ -637,7 +646,11 @@ async function removeCard(env: Env, id: string, photoKey: string): Promise<void>
 
 async function writeCardHtml(env: Env, row: CardRow, origin: string): Promise<void> {
   const card = toPublicCard(row, origin);
-  const page = card.manifest.pix ? "caixinha" : card.manifest.accent === "natal" ? "natal" : "";
+  const page = card.manifest.pix
+    ? "caixinha"
+    : card.manifest.links
+      ? "profissional"
+      : card.manifest.accent === "natal" ? "natal" : "";
   const html = renderCardDocument(card.manifest, {
     photoUrl: card.photoUrl,
     socialImageUrl: card.socialImageUrl,
