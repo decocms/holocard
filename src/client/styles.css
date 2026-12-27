@@ -1901,7 +1901,11 @@ footer .deco-link i {
   color: var(--dark);
 }
 
-/* The page as the recipient gets it, over the whole screen. */
+/* The page as the recipient gets it, over the whole screen. The page behind stays put. */
+html:has(.recipient-dialog[open]) {
+  overflow: hidden;
+}
+
 .recipient-dialog {
   width: 100%;
   max-width: none;

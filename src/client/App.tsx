@@ -963,7 +963,7 @@ export default function App() {
                 <p>
                   {recipientView.example
                     ? "Um exemplo, com nomes e dados inventados. Preencha o formulário para ver o seu."
-                    : "O Pix deste QR code é de exemplo. Preencha a sua chave para ver a sua."}
+                    : "O Pix deste QR code é de exemplo. Preencha a sua chave e o nome de quem recebe para ver o seu."}
                 </p>
               ) : null}
             </div>
