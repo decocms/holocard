@@ -352,8 +352,10 @@ app.post("/e", async (context) => {
         dims: {
           from: eventSource(body.from) ?? "unknown",
           ...(name === "link_click" && { kind: [...LINK_KINDS, "pix"].find((kind) => kind === body.kind) ?? "unknown" }),
-          ...(name === "preview_open" && {
+          ...((name === "preview_open" || name === "agent_prompt_copy") && {
             kind: ["normal", "natal", "caixinha", "profissional"].find((kind) => kind === body.kind) ?? "unknown",
+          }),
+          ...(name === "preview_open" && {
             content: ["example", "own"].find((content) => content === body.content) ?? "unknown",
           }),
           ...(name === "motion_permission" && { result: ["granted", "denied", "error"].find((result) => result === body.result) ?? "unknown" }),

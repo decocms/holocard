@@ -2,6 +2,7 @@
 // path as the site (limits, moderation, funnel), only without an upload.
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
+import { agentPrompt } from "../src/core/agent-prompt";
 import { ANIMAIS } from "../src/core/animais";
 import { createEnv, events, PHOTO } from "./harness";
 
@@ -150,5 +151,32 @@ describe("POST /api/cards as JSON", () => {
     const body = { theme: "amor", message: "Oi, amor", consent: true };
     expect((await postJson(env, body)).status).toBe(201);
     expect((await postJson(env, body)).status).toBe(429);
+  });
+});
+
+describe("the prompt the site copies for an agent", () => {
+  test("every kind points to llms.txt and the gallery, and waits for a yes", () => {
+    for (const kind of ["normal", "natal", "caixinha", "profissional"] as const) {
+      const prompt = agentPrompt(kind, "https://holocard.test");
+      expect(prompt).toStartWith("Leia https://holocard.test/llms.txt ");
+      expect(prompt).toContain("https://holocard.test/animais");
+      expect(prompt).toContain("só publique se eu disser sim");
+      expect(prompt).toContain("pronto para eu mandar no WhatsApp");
+      expect(prompt.length).toBeLessThan(700);
+    }
+    expect(agentPrompt("caixinha", "")).toContain("Use só a chave que eu te passar, nunca invente uma.");
+    expect(agentPrompt("profissional", "")).toContain("nunca invente");
+  });
+
+  test("the caixinha in llms.txt publishes once the human gives their own key", async () => {
+    const example = file("public/llms.txt").match(/^\{"theme": "caixinha".*\}$/m)?.[0] ?? "";
+    expect(example).toContain("YOUR_HUMANS_OWN_PIX_KEY");
+    const { env } = agentEnv();
+    const response = await postJson(env, JSON.parse(example.replace("YOUR_HUMANS_OWN_PIX_KEY", "ze@example.com")));
+    expect(response.status).toBe(201);
+    const { card } = await json(response);
+    expect(card.manifest).toMatchObject({ title: "Seu Zé", occasion: "Caixinha · Portaria", pix: { key: "ze@example.com" } });
+    // Left as written, the placeholder is refused: an agent that copies it publishes nothing.
+    expect((await postJson(env, JSON.parse(example))).status).toBe(400);
   });
 });

@@ -51,13 +51,14 @@ describe("Ver como chega", () => {
     expect(html.split("FOTO").length - 1).toBe(1);
   });
 
-  test("preview_open is counted by kind and content, anything else read as unknown", async () => {
+  test("preview_open and agent_prompt_copy are counted by kind, anything else read as unknown", async () => {
     const { env, db } = createEnv();
     const pending: Array<Promise<unknown>> = [];
     const context = { waitUntil: (work: Promise<unknown>) => pending.push(work), passThroughOnException() {} };
     for (const body of [
       { name: "preview_open", path: "/caixinha", from: "caixinha", kind: "caixinha", content: "example" },
       { name: "preview_open", path: "/", from: "home", kind: "<b>", content: "x" },
+      { name: "agent_prompt_copy", path: "/profissional", from: "profissional", kind: "profissional", content: "x" },
     ]) {
       const request = new Request(`${ORIGIN}/e`, { method: "POST", body: JSON.stringify(body) });
       const response = await worker.fetch(request, env, context as unknown as ExecutionContext);
@@ -68,5 +69,8 @@ describe("Ver como chega", () => {
       { from: "caixinha", kind: "caixinha", content: "example" },
       { from: "home", kind: "unknown", content: "unknown" },
     ]);
+    const [copied] = events(db, "agent_prompt_copy").map(({ dims }) => JSON.parse(dims ?? "{}"));
+    expect(copied).toMatchObject({ from: "profissional", kind: "profissional" });
+    expect(copied).not.toHaveProperty("content");
   });
 });

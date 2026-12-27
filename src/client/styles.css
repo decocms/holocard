@@ -491,8 +491,65 @@ main {
   text-wrap: pretty;
 }
 
-.agent-link {
-  justify-self: start;
+/* "Fazer com o Claude ou Codex": copies a ready prompt. Second to the create button, never the --pop. */
+.agent-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-top: 16px;
+  padding: 6px 16px 6px 6px;
+  border: 2px solid white;
+  background: transparent;
+  color: white;
+  font-size: 1rem;
+  font-stretch: 108%;
+  font-weight: 850;
+  cursor: pointer;
+  transition: background 180ms ease, color 180ms ease;
+}
+
+.agent-mark {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  background: var(--pale);
+  color: var(--dark);
+  font-size: 1.05rem;
+  line-height: 1;
+  transition: transform 220ms ease;
+}
+
+.agent-button:hover,
+.agent-button[data-copied] {
+  background: white;
+  color: var(--dark);
+}
+
+.agent-button:not([data-copied]):hover .agent-mark {
+  transform: rotate(45deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .agent-button[data-copied] .agent-mark {
+    animation: agent-copied 240ms ease-out;
+  }
+}
+
+@keyframes agent-copied {
+  from {
+    transform: scale(0.4) rotate(-90deg);
+  }
+}
+
+.agent-field {
+  margin-top: 16px;
+}
+
+.agent-field textarea {
+  max-height: 220px;
+  font-size: 0.95rem;
 }
 
 .photo-input {
