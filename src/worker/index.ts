@@ -341,6 +341,7 @@ app.post("/e", async (context) => {
         dims: {
           from: eventSource(body.from) ?? "unknown",
           ...(name === "link_click" && { kind: [...LINK_KINDS, "pix"].find((kind) => kind === body.kind) ?? "unknown" }),
+          ...(name === "motion_permission" && { result: ["granted", "denied"].find((result) => result === body.result) ?? "unknown" }),
           ...requestDims(request),
         },
         visitor: await visitorHash(context.env, request),

@@ -125,11 +125,14 @@ describe("making a cartão profissional", () => {
     expect(html).toContain("/profissional?de=cartao");
     expect(html).toContain(`/denunciar/${card.id}`);
     expect(html).not.toContain("Jorge <b>");
-    // No opening and nothing that asks for the motion sensors.
+    // No opening and no motion button: the sensors are asked for only from a tap on the card.
     expect(html).not.toContain('class="holo-reveal"');
-    expect(html).not.toContain("requestPermission");
-    expect(html).not.toContain("deviceorientation");
+    expect(html).not.toContain("Ativar movimento");
     expect(html).toContain("pointermove");
+    const script = html.slice(html.lastIndexOf("<script>"));
+    expect(script.indexOf("Orientation.requestPermission()")).toBeGreaterThan(script.indexOf("const askMotion"));
+    expect(script).toContain("DeviceMotionEvent?.requestPermission?.()");
+    expect(script).toContain('card.addEventListener("click"');
     expect(events(app.db, "card_created").map(({ dims }) => JSON.parse(dims ?? ""))).toEqual([
       { from: "profissional", theme: "profissional" },
     ]);
@@ -174,6 +177,9 @@ describe("making a cartão profissional", () => {
     const click = { name: "link_click", path: "/jorge", from: "cartao", kind: "whatsapp" };
     expect((await app.request("/e", { method: "POST", body: JSON.stringify(click) })).status).toBe(200);
     expect(JSON.parse(events(app.db, "link_click")[0]?.dims ?? "{}")).toMatchObject({ from: "cartao", kind: "whatsapp" });
+    const motion = { name: "motion_permission", path: "/jorge", from: "cartao", result: "granted" };
+    expect((await app.request("/e", { method: "POST", body: JSON.stringify(motion) })).status).toBe(200);
+    expect(JSON.parse(events(app.db, "motion_permission")[0]?.dims ?? "{}")).toMatchObject({ from: "cartao", result: "granted" });
     expect(await (await app.request("/profissional")).text()).toBe("asset /profissional");
     expect(events(app.db, "pageview").map(({ path }) => path)).toEqual(["/profissional"]);
     const config = await Bun.file(new URL("../wrangler.jsonc", import.meta.url)).text();
@@ -234,7 +240,7 @@ describe("Pix and services on a cartão profissional", () => {
     expect(html).not.toContain("Onde atendo");
     expect(html).not.toContain("caixinha");
     expect(html).not.toContain('class="holo-reveal"');
-    expect(html).not.toContain("requestPermission");
+    expect(html).not.toContain("Ativar movimento");
     // The list and the receiver go through the check with the rest of the text.
     const [check] = app.aiCalls.filter(({ model }) => model === "moderation-model");
     const sent = JSON.stringify(check?.input.messages);
