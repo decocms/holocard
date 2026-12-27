@@ -121,7 +121,7 @@ describe("POST /api/cards as JSON", () => {
     const { env, aiCalls } = agentEnv();
     const cases: Array<[unknown, string]> = [
       [{ theme: "amor", animal: "dragao", message: "Oi, amor", consent: true }, "/api/animais"],
-      [{ theme: "amor", message: "Oi, amor" }, "maior de 18"],
+      [{ theme: "amor", message: "Oi, amor" }, "maior de 18 e pode publicar este cartão"],
       [{ theme: "carnaval", message: "Oi", consent: true }, "tema"],
       [{ theme: "caixinha", name: "Seu Zé", consent: true }, "foto"],
       [["não é um objeto"], "objeto JSON"],

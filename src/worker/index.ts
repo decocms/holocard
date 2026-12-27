@@ -508,12 +508,12 @@ const ERRORS_EN: Record<HttpError["status"], string> = {
   401: "Wrong or missing edit token or password.",
   402: "Payment required.",
   404: "Not found.",
-  409: "Conflict: that address is taken or reserved.",
-  413: "The photo is over 8 MB.",
+  409: "Conflict with the current state (address taken, limit used up, or something already in progress). The Portuguese message says which.",
+  413: "Too large: a photo is up to 8 MB.",
   422: "Refused by the safety check. Tell your human; do not try to get around it.",
   429: "Daily limit for this network address reached. Try tomorrow.",
   500: "Our side failed. Nothing was published. Wait a minute and try once more.",
-  503: "Safety check unavailable or daily capacity reached. Nothing was published. Try later.",
+  503: "Temporarily unavailable or daily capacity reached. Try later; the Portuguese message says what happened.",
 };
 
 function noStoreJson(
@@ -532,7 +532,7 @@ function noStoreJson(
  * (consent); other non-strings are dropped, and a photo only travels in multipart.
  */
 async function cardForm(request: Request): Promise<FormData> {
-  if (request.headers.get("content-type")?.split(";")[0]?.trim() !== "application/json") {
+  if (request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
     return request.formData().catch(() => {
       throw new HttpError(400, "Envie o cartão como JSON ou multipart/form-data (com a foto em JPG).");
     });
