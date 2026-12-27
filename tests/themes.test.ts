@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { passwordMatches } from "../src/worker/auth";
 import { CARD_THEMES, type CardTheme, phraseOf, themedManifest } from "../src/core/themes";
 import { CardManifestSchema } from "../src/core/types";
+import { themeOrder } from "../src/core/datas";
+import { themeAnimal } from "../src/core/animais";
 import { createEnv, events, PHOTO } from "./harness";
 
 const { default: worker } = await import("../src/worker/index");
@@ -43,6 +45,15 @@ test("the first paint already has the color of the first theme", async () => {
   for (const file of ["index.html", "natal.html", "src/client/styles.css"]) {
     expect(await Bun.file(new URL(`../${file}`, import.meta.url)).text()).toContain(CARD_THEMES.natal.page);
   }
+  // The home leads with the date coming up: the Worker paints it before the app runs.
+  const setup = createEnv();
+  const html = await Bun.file(new URL("../index.html", import.meta.url)).text();
+  setup.env.ASSETS = { fetch: async () => new Response(html, { headers: { "content-type": "text/html" } }) } as never;
+  const home = await (await worker.fetch(new Request("https://holocard.test/"), setup.env, context)).text();
+  const first = themeOrder()[0]!;
+  expect(home).toContain(`<meta name="theme-color" content="${CARD_THEMES[first].page}" />`);
+  expect(home).toContain(`<style>:root{--page:${CARD_THEMES[first].page};`);
+  expect(home).toContain(`href="/exemplos/${themeAnimal(first).file}.webp" as="image"`);
 });
 
 describe("creating from the site", () => {
@@ -90,7 +101,7 @@ describe("creating from the site", () => {
   test("refuses what is not on the list or does not fit the card", async () => {
     const setup = createEnv();
     const refused: Array<Record<string, string>> = [
-      { theme: "pascoa", message: "Oi" },
+      { theme: "halloween", message: "Oi" },
       { theme: "toString", message: "Oi" },
       { theme: "", message: "Oi" },
       { theme: "natal", message: "   " },

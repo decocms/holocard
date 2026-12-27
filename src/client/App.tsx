@@ -19,6 +19,8 @@ import { type CaixinhaJob, caixinhaShareText } from "@/core/caixinha";
 import { whatsappUrl } from "@/core/card-styles";
 import { type Prefill, readPrefill } from "@/core/prefill";
 import { CARD_THEMES, type CardTheme, phraseOf, themedManifest } from "@/core/themes";
+import { themeOrder } from "@/core/datas";
+import { themeAnimal } from "@/core/animais";
 import {
   CaixinhaFields,
   caixinhaFields,
@@ -36,9 +38,13 @@ import { AiImages } from "./Images";
 import { type CreatedCard, isPaying, keepPixVisit, pixVisit, savedCards, storeCards } from "./saved";
 
 /** public/exemplos: the animals, shown and published while there is no photo. */
-const samplePhoto = (name: CardTheme | `caixinha-${CaixinhaJob}`, size = "") => `/exemplos/${name}${size}.webp`;
+const samplePhoto = (file: string, size = "") => `/exemplos/${file}${size}.webp`;
+const themePhoto = (theme: CardTheme, size = "") => samplePhoto(themeAnimal(theme).file, size);
 
-const THEMES = Object.entries(CARD_THEMES) as Array<[CardTheme, (typeof CARD_THEMES)[CardTheme]]>;
+/** The date coming up leads, in São Paulo time; /natal stays on Natal. */
+const ORDER = themeOrder();
+const THEMES = ORDER.map((id) => [id, CARD_THEMES[id]] as const);
+const FIRST_THEME: CardTheme = location.pathname.startsWith("/natal") ? "natal" : ORDER[0]!;
 
 interface PixCharge {
   brCode: string;
@@ -89,6 +95,13 @@ const ACCENT_LABELS: Record<CardManifest["accent"], string> = {
   natal: "Natal",
   custom: "Personalizada",
   caixinha: "Caixinha",
+  carnaval: "Carnaval",
+  pascoa: "Páscoa",
+  maes: "Dia das Mães",
+  namorados: "Namorados",
+  junina: "Festa Junina",
+  pais: "Dia dos Pais",
+  criancas: "Crianças",
 };
 const FRAME_LABELS: Record<CardManifest["frame"], string> = {
   silver: "Prata",
@@ -119,6 +132,13 @@ const SOCIAL_THEME_COLORS: Record<CardManifest["accent"], [string, string]> = {
   natal: ["oklch(0.5 0.19 27)", "oklch(0.36 0.1 155)"],
   custom: ["#e72e83", "#3a1328"],
   caixinha: ["oklch(0.56 0.14 76)", "oklch(0.45 0.14 25)"],
+  carnaval: ["oklch(0.5 0.17 345)", "oklch(0.42 0.1 200)"],
+  pascoa: ["oklch(0.46 0.07 35)", "oklch(0.48 0.1 155)"],
+  maes: ["oklch(0.48 0.09 185)", "oklch(0.5 0.13 0)"],
+  namorados: ["oklch(0.5 0.19 20)", "oklch(0.36 0.12 8)"],
+  junina: ["oklch(0.52 0.17 38)", "oklch(0.44 0.08 85)"],
+  pais: ["oklch(0.45 0.06 245)", "oklch(0.52 0.12 65)"],
+  criancas: ["oklch(0.46 0.15 290)", "oklch(0.55 0.14 90)"],
 };
 
 export default function App() {
@@ -147,7 +167,7 @@ export default function App() {
   const [promptCopy, setPromptCopy] = useState<"copied" | "blocked" | null>(null);
   const [photo, setPhoto] = useState<Blob | null>(null);
   const [photoPreview, setPhotoPreview] = useState("");
-  const [theme, setTheme] = useState<CardTheme>(arrived?.theme ?? "natal");
+  const [theme, setTheme] = useState<CardTheme>(arrived?.theme ?? FIRST_THEME);
   const [message, setMessage] = useState(arrived?.message ?? "");
   const [title, setTitle] = useState(arrived?.title ?? "");
   const [signature, setSignature] = useState(arrived?.signature ?? "");
@@ -284,7 +304,7 @@ export default function App() {
     [photo && "esta foto", CAIXINHA && "esta chave Pix", PRO && "estes contatos"].filter(Boolean).join(" e ") || "este cartão";
   const picture = photo ? "foto" : "imagem";
   // The cat in an apron is the one that works for anything.
-  const animal = samplePhoto(CAIXINHA ? `caixinha-${caixinha.job}` : PRO ? "caixinha-outro" : theme);
+  const animal = CAIXINHA ? samplePhoto(`caixinha-${caixinha.job}`) : PRO ? samplePhoto("caixinha-outro") : themePhoto(theme);
   // biome-ignore lint/correctness/useExhaustiveDependencies: one listener per card.
   useEffect(() => {
     if (!isCaixinha || !cardId) return;
@@ -368,7 +388,7 @@ export default function App() {
     }
     else if (!stay && canLeaveCard()) showCard(null);
     setLink(next);
-    setTheme(next.theme ?? "natal");
+    setTheme(next.theme ?? FIRST_THEME);
     setMessage(next.message ?? "");
     setTitle(next.title ?? "");
     setSignature(next.signature ?? "");
@@ -1653,7 +1673,7 @@ export default function App() {
                 <>
                   <h1>
                     Faça um cartão <br />
-                    de {theme === "natal" ? "Natal" : CARD_THEMES[theme].label.toLowerCase()} que brilha.
+                    de {CARD_THEMES[theme].name} que brilha.
                   </h1>
                   {phraseLost ? (
                     <p className="error-message" role="alert">
@@ -1809,7 +1829,7 @@ export default function App() {
                     />
                     <MiniCard
                       manifest={themedManifest(id, { message: look.example })}
-                      photoUrl={photoPreview || samplePhoto(id, "-160")}
+                      photoUrl={photoPreview || themePhoto(id, "-160")}
                     />
                     {look.label}
                   </label>
