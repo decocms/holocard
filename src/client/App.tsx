@@ -10,6 +10,7 @@ import {
   type ClientEvent,
   type IMAGE_PACKS,
   INVALID_KEY,
+  MODEL_ACCENTS,
   type PublicCard,
 } from "@/core/types";
 import { formatPixKey, PIX_KEY_LABELS, storedPixKey } from "@/core/brcode";
@@ -661,13 +662,14 @@ export default function App() {
     setIsDirty(true);
   }
 
-  /** Only azulejo has the colors of the caixinha. */
+  /** Only azulejo has the colors of the caixinha and of the dates of the year. */
   function chooseTemplate(template: CardManifest["template"]) {
     const current = draftManifestRef.current?.accent ?? card?.manifest.accent;
+    const older = (MODEL_ACCENTS as readonly string[]).includes(current ?? "");
     updateManifest({
       template,
       ...(template === "azulejo" && cardPix && { accent: "caixinha" }),
-      ...(template !== "azulejo" && current === "caixinha" && { accent: "sun" }),
+      ...(template !== "azulejo" && current && !older && { accent: "sun" }),
     });
   }
 
@@ -1421,7 +1423,11 @@ export default function App() {
                   <span className="control-title">Cor do cartão</span>
                   <div className="theme-swatches" role="radiogroup" aria-label="Cor do cartão">
                       {CARD_ACCENTS.filter(
-                        (accent) => accent !== "custom" && (accent !== "caixinha" || (azulejo && cardPix)),
+                        (accent) =>
+                          accent !== "custom" &&
+                          (accent === "caixinha"
+                            ? azulejo && cardPix
+                            : azulejo || (MODEL_ACCENTS as readonly string[]).includes(accent)),
                       ).map((accent) => (
                       <label
                         key={accent}
