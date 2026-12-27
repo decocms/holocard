@@ -143,7 +143,7 @@ Two more kinds of card, also one JSON call to `POST https://holocard.page/api/ca
 - Caixinha, the year-end tip that a worker (doorman, mail, cleaning, delivery…) sends to the people they serve. The card shows a Pix QR code and a copy button.
   - `theme`: `caixinha`. `name`: who asks, up to 60. `job`: up to 29, such as "Portaria". `message`: up to 320.
   - `pixKey`: their own key (CPF, CNPJ, cell phone, e-mail or random key). `pixName`: the name on their bank account, up to 60. Both required.
-  - On the card, `name` is the title and `job` shows as "Caixinha · job". The Pix key and the account name are public to anyone with the link: tell your human. There is no preview link for it: show them the fields before publishing.
+  - On the card, `name` is the title and `job` shows as "Caixinha · job". The Pix key and the account name are public to anyone with the link: tell your human, and if they have one, suggest a phone, e-mail or random key rather than their CPF. There is no preview link for it: show them the fields before publishing.
   - `pixKind`: only if a `400` asks which kind the key is (11 digits can be a CPF or a phone): `cpf`, `cnpj`, `phone`, `email` or `random`.
 - Cartão profissional, a business card with buttons for the contacts.
   - `theme`: `profissional`. `name`: the person or the business, up to 60. `role`: what they do, up to 40. `about`: up to 320.
@@ -173,7 +173,7 @@ Errors come as `{"error": "...", "error_en": "..."}`: `error` in Portuguese for 
 - Never invent, guess or look up a Pix key, and never publish someone else's. Only your human's own key, as they gave it to you (see "Caixinha and cartão profissional").
 - Do not create cards in bulk, or more than one card per request of your human.
 - Do not publish photos of people who did not agree, or that your human is not allowed to use.
-- Do not put passwords, documents, addresses or other sensitive data in the words of a card.
+- Do not put passwords, documents, addresses or other sensitive data in the words of a card. The contact fields of a cartão profissional, filled with your human's own business contacts, are the exception.
 
 ## More
 
