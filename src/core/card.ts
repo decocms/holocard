@@ -471,7 +471,8 @@ const CAIXINHA_SCRIPT = `
 `;
 
 // A cartão profissional opens straight to the card and its links, on a page that scrolls. No
-// opening, no drift, no motion prompt: the card only moves under a finger or a mouse.
+// opening, no drift, no motion prompt on load: the card moves under a finger or a mouse, nods once
+// on the first scroll, and follows the phone after a tap on it.
 const PRO_STYLES = `
   html,body{height:auto;min-height:100%;overflow:visible;overscroll-behavior:auto}
   .page{position:relative;height:auto;min-height:100svh;overflow:clip;--card-width:min(100vw - 32px,380px)}
@@ -529,12 +530,17 @@ const PRO_SCRIPT = String.raw`
     state.ty = Math.max(-14, Math.min(14, ry));
     if (!state.raf) state.raf = requestAnimationFrame(tick);
   };
+  const nudges = [];
+  const stopNudge = () => nudges.splice(0).forEach(clearTimeout);
   stage.addEventListener("pointerdown", (event) => {
-    if (event.pointerType === "mouse") return;
+    stopNudge();
+    state.mouse = event.pointerType === "mouse";
+    if (state.mouse || state.tilting) return;
     state.start = { x: event.clientX, y: event.clientY };
     state.moved = false;
   });
   stage.addEventListener("pointermove", (event) => {
+    if (state.tilting) return;
     const box = card.getBoundingClientRect();
     if (event.pointerType === "mouse") {
       aim((.5 - (event.clientY - box.top) / box.height) * 28, ((event.clientX - box.left) / box.width - .5) * 28);
@@ -548,12 +554,54 @@ const PRO_SCRIPT = String.raw`
   });
   const end = () => {
     state.start = null;
-    aim(0, 0);
+    if (!state.tilting) aim(0, 0);
   };
   for (const type of ["pointerup", "pointercancel", "pointerleave"]) stage.addEventListener(type, end);
+  // The first scroll with the card in sight tilts it one way, then the other: it shows that it moves.
+  const nudge = () => {
+    const box = card.getBoundingClientRect();
+    if (box.bottom < 0 || box.top > innerHeight) return;
+    removeEventListener("scroll", nudge);
+    removeEventListener("wheel", nudge);
+    if (state.start || state.tilting || stage.matches(":hover")) return;
+    aim(-2, 8);
+    nudges.push(setTimeout(() => aim(2, -7), 300), setTimeout(() => aim(0, 0), 650));
+  };
+  addEventListener("scroll", nudge, { passive: true });
+  addEventListener("wheel", nudge, { passive: true });
+  // A tap on the card asks for the motion sensors (iPhone) or starts them (Android), then the
+  // phone itself tilts the card.
+  const tilt = (event) => {
+    if (event.beta == null || event.gamma == null) return;
+    // beta and gamma follow the phone, not the screen: turned sideways, the axes turn with it, and
+    // the way it is held starts over.
+    const turn = screen.orientation?.angle ?? window.orientation ?? 0;
+    if (state.base?.turn !== turn) state.base = { beta: event.beta, gamma: event.gamma, turn };
+    const beta = event.beta - state.base.beta;
+    const gamma = event.gamma - state.base.gamma;
+    const cos = Math.round(Math.cos(turn * Math.PI / 180));
+    const sin = Math.round(Math.sin(turn * Math.PI / 180));
+    state.tilting = true;
+    state.start = null;
+    aim(-(cos * beta - sin * gamma) * .45, (sin * beta + cos * gamma) * .45);
+  };
+  const askMotion = async () => {
+    const Orientation = window.DeviceOrientationEvent;
+    if (state.asked || state.mouse || !Orientation) return;
+    state.asked = true;
+    if (typeof Orientation.requestPermission !== "function") return addEventListener("deviceorientation", tilt);
+    // "error" is iOS refusing the call itself (no gesture, say), not the person saying no.
+    let result = "error";
+    try {
+      result = await Orientation.requestPermission();
+      try { await window.DeviceMotionEvent?.requestPermission?.(); } catch {}
+    } catch {}
+    navigator.sendBeacon?.("/e", JSON.stringify({ name: "motion_permission", path: location.pathname, from: "cartao", result }));
+    if (result === "granted") addEventListener("deviceorientation", tilt);
+  };
   // A drag is not a tap: the card only turns over when it did not move.
   card.addEventListener("click", (event) => {
-    if (!state.moved) return;
+    if (!state.moved) return void (event.target.closest("a,button") || askMotion());
     event.preventDefault();
     state.moved = false;
   });

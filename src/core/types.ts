@@ -159,6 +159,7 @@ export const CLIENT_EVENTS = [
   "image_offer",
   "image_used",
   "link_click",
+  "motion_permission",
 ] as const;
 
 export type ClientEvent = (typeof CLIENT_EVENTS)[number];
