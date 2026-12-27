@@ -573,10 +573,17 @@ const PRO_SCRIPT = String.raw`
   // phone itself tilts the card.
   const tilt = (event) => {
     if (event.beta == null || event.gamma == null) return;
-    state.base ??= { beta: event.beta, gamma: event.gamma };
+    // beta and gamma follow the phone, not the screen: turned sideways, the axes turn with it, and
+    // the way it is held starts over.
+    const turn = screen.orientation?.angle ?? window.orientation ?? 0;
+    if (state.base?.turn !== turn) state.base = { beta: event.beta, gamma: event.gamma, turn };
+    const beta = event.beta - state.base.beta;
+    const gamma = event.gamma - state.base.gamma;
+    const cos = Math.round(Math.cos(turn * Math.PI / 180));
+    const sin = Math.round(Math.sin(turn * Math.PI / 180));
     state.tilting = true;
     state.start = null;
-    aim(-(event.beta - state.base.beta) * .45, (event.gamma - state.base.gamma) * .45);
+    aim(-(cos * beta - sin * gamma) * .45, (sin * beta + cos * gamma) * .45);
   };
   const askMotion = async () => {
     const Orientation = window.DeviceOrientationEvent;
