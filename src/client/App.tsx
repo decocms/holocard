@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   CARD_ACCENTS,
   CARD_FINISHES,
@@ -10,14 +10,18 @@ import {
   type ClientEvent,
   type IMAGE_PACKS,
   INVALID_KEY,
+  MODEL_ACCENTS,
   type PublicCard,
 } from "@/core/types";
 import { formatPixKey, PIX_KEY_LABELS, storedPixKey } from "@/core/brcode";
+import { type AgentPromptKind, agentPrompt } from "@/core/agent-prompt";
 import { askedRows, azulejoPatterns, azulejoVars, photoRows } from "@/core/azulejo";
 import { type CaixinhaJob, caixinhaShareText } from "@/core/caixinha";
-import { whatsappUrl } from "@/core/card";
+import { whatsappUrl } from "@/core/card-styles";
 import { type Prefill, readPrefill } from "@/core/prefill";
 import { CARD_THEMES, type CardTheme, phraseOf, themedManifest } from "@/core/themes";
+import { themeOrder } from "@/core/datas";
+import { themeAnimal } from "@/core/animais";
 import {
   CaixinhaFields,
   caixinhaFields,
@@ -35,9 +39,13 @@ import { AiImages } from "./Images";
 import { type CreatedCard, isPaying, keepPixVisit, pixVisit, savedCards, storeCards } from "./saved";
 
 /** public/exemplos: the animals, shown and published while there is no photo. */
-const samplePhoto = (name: CardTheme | `caixinha-${CaixinhaJob}`, size = "") => `/exemplos/${name}${size}.webp`;
+const samplePhoto = (file: string, size = "") => `/exemplos/${file}${size}.webp`;
+const themePhoto = (theme: CardTheme, size = "") => samplePhoto(themeAnimal(theme).file, size);
 
-const THEMES = Object.entries(CARD_THEMES) as Array<[CardTheme, (typeof CARD_THEMES)[CardTheme]]>;
+/** The date coming up leads, in São Paulo time; /natal stays on Natal. */
+const ORDER = themeOrder();
+const THEMES = ORDER.map((id) => [id, CARD_THEMES[id]] as const);
+const FIRST_THEME: CardTheme = location.pathname.startsWith("/natal") ? "natal" : ORDER[0]!;
 
 interface PixCharge {
   brCode: string;
@@ -62,12 +70,10 @@ const SOURCE = new URLSearchParams(location.search).get("de") === "cartao"
         ? "profissional"
         : "home";
 
-function sendEvent(name: ClientEvent, from = SOURCE) {
-  navigator.sendBeacon?.("/e", JSON.stringify({ name, path: location.pathname, from }));
+function sendEvent(name: ClientEvent, from = SOURCE, extra?: Record<string, string>) {
+  navigator.sendBeacon?.("/e", JSON.stringify({ name, path: location.pathname, from, ...extra }));
 }
 
-// What the person pastes into Claude, Codex or any agent that opens links.
-const AGENT_PROMPT = `Leia ${location.origin}/llms.txt e me ajude a fazer um cartão holográfico para alguém especial. Me pergunte para quem é, qual é a ocasião e o que eu quero dizer. Depois me mande o link da prévia, para eu pôr uma foto, se quiser, e publicar. Se não conseguir abrir esse endereço, me avise.`;
 /** The card written in the link, if any. /caixinha is filled in by hand: the link has no fields for it. */
 const linkedCard = (): Prefill | null => (CAIXINHA || PRO ? null : readPrefill(location.hash));
 const LINK_COPIED = "Link copiado";
@@ -91,6 +97,13 @@ const ACCENT_LABELS: Record<CardManifest["accent"], string> = {
   natal: "Natal",
   custom: "Personalizada",
   caixinha: "Caixinha",
+  carnaval: "Carnaval",
+  pascoa: "Páscoa",
+  maes: "Dia das Mães",
+  namorados: "Namorados",
+  junina: "Festa Junina",
+  pais: "Dia dos Pais",
+  criancas: "Crianças",
 };
 const FRAME_LABELS: Record<CardManifest["frame"], string> = {
   silver: "Prata",
@@ -121,6 +134,13 @@ const SOCIAL_THEME_COLORS: Record<CardManifest["accent"], [string, string]> = {
   natal: ["oklch(0.5 0.19 27)", "oklch(0.36 0.1 155)"],
   custom: ["#e72e83", "#3a1328"],
   caixinha: ["oklch(0.56 0.14 76)", "oklch(0.45 0.14 25)"],
+  carnaval: ["oklch(0.5 0.17 345)", "oklch(0.42 0.1 200)"],
+  pascoa: ["oklch(0.46 0.07 35)", "oklch(0.48 0.1 155)"],
+  maes: ["oklch(0.48 0.09 185)", "oklch(0.5 0.13 0)"],
+  namorados: ["oklch(0.5 0.19 20)", "oklch(0.36 0.12 8)"],
+  junina: ["oklch(0.52 0.17 38)", "oklch(0.44 0.08 85)"],
+  pais: ["oklch(0.45 0.06 245)", "oklch(0.52 0.12 65)"],
+  criancas: ["oklch(0.46 0.15 290)", "oklch(0.55 0.14 90)"],
 };
 
 export default function App() {
@@ -146,10 +166,10 @@ export default function App() {
   const [link, setLink] = useState(arrived);
   // Opened while something was being saved: applied right after.
   const [nextLink, setNextLink] = useState<{ link: Prefill; duringCreation: boolean } | null>(null);
-  const [agentPrompt, setAgentPrompt] = useState<"copied" | "blocked" | null>(null);
+  const [promptCopy, setPromptCopy] = useState<"copied" | "blocked" | null>(null);
   const [photo, setPhoto] = useState<Blob | null>(null);
   const [photoPreview, setPhotoPreview] = useState("");
-  const [theme, setTheme] = useState<CardTheme>(arrived?.theme ?? "natal");
+  const [theme, setTheme] = useState<CardTheme>(arrived?.theme ?? FIRST_THEME);
   const [message, setMessage] = useState(arrived?.message ?? "");
   const [title, setTitle] = useState(arrived?.title ?? "");
   const [signature, setSignature] = useState(arrived?.signature ?? "");
@@ -190,7 +210,20 @@ export default function App() {
   const [pixStarted, setPixStarted] = useState(returning !== null);
   const [pixOpen, setPixOpen] = useState(returning?.open ?? false);
   const [pixDeadline, setPixDeadline] = useState(returning?.deadline);
+  const [recipientView, setRecipientView] = useState<{ html: string; example: boolean; fakePix: boolean } | null>(null);
   const cardId = card?.id;
+  const recipientFrame = useRef<HTMLIFrameElement>(null);
+
+  // Esc pressed inside the preview reaches its frame, not this page: the frame tells us.
+  useEffect(() => {
+    if (!recipientView) return;
+    const onMessage = (event: MessageEvent) => {
+      const frame = recipientFrame.current;
+      if (event.data === "preview-close" && frame && event.source === frame.contentWindow) frame.closest("dialog")?.close();
+    };
+    addEventListener("message", onMessage);
+    return () => removeEventListener("message", onMessage);
+  }, [recipientView]);
 
   /** The link brought a phrase that does not fit: the one of the theme must not take its place. */
   const phraseLost = Boolean(link?.messageTooLong && !message.trim());
@@ -273,7 +306,7 @@ export default function App() {
     [photo && "esta foto", CAIXINHA && "esta chave Pix", PRO && "estes contatos"].filter(Boolean).join(" e ") || "este cartão";
   const picture = photo ? "foto" : "imagem";
   // The cat in an apron is the one that works for anything.
-  const animal = samplePhoto(CAIXINHA ? `caixinha-${caixinha.job}` : PRO ? "caixinha-outro" : theme);
+  const animal = CAIXINHA ? samplePhoto(`caixinha-${caixinha.job}`) : PRO ? samplePhoto("caixinha-outro") : themePhoto(theme);
   // biome-ignore lint/correctness/useExhaustiveDependencies: one listener per card.
   useEffect(() => {
     if (!isCaixinha || !cardId) return;
@@ -357,7 +390,7 @@ export default function App() {
     }
     else if (!stay && canLeaveCard()) showCard(null);
     setLink(next);
-    setTheme(next.theme ?? "natal");
+    setTheme(next.theme ?? FIRST_THEME);
     setMessage(next.message ?? "");
     setTitle(next.title ?? "");
     setSignature(next.signature ?? "");
@@ -423,6 +456,27 @@ export default function App() {
     const cards = savedCards().filter((item) => item.id !== id);
     setKeysUnsaved(!storeCards(cards));
     setSaved(cards);
+  }
+
+  /** "Ver como chega": the page the recipient gets, built here from the form. Nothing is sent. */
+  async function showRecipientView() {
+    try {
+      const view = await import("./preview");
+      const shown = CAIXINHA
+        ? view.caixinhaShown(caixinha, Boolean(photo))
+        : PRO
+          ? view.proShown(pro, Boolean(photo))
+          : view.themeShown(theme, { message, title, signature }, Boolean(photo));
+      // A data URL: the preview has no origin of its own, so it cannot read this page's blobs.
+      const photoUrl = photo ? await dataUrl(photo) : new URL(animal, location.href).href;
+      setRecipientView({ html: view.previewDocument(shown.manifest, photoUrl, location.origin), ...shown });
+      sendEvent("preview_open", SOURCE, {
+        kind: view.previewKind(CAIXINHA, PRO, theme),
+        content: shown.example ? "example" : "own",
+      });
+    } catch {
+      setError("Não foi possível mostrar o cartão agora. Tente de novo.");
+    }
   }
 
   function markStarted() {
@@ -609,13 +663,14 @@ export default function App() {
     setIsDirty(true);
   }
 
-  /** Only azulejo has the colors of the caixinha. */
+  /** Only azulejo has the colors of the caixinha and of the dates of the year. */
   function chooseTemplate(template: CardManifest["template"]) {
     const current = draftManifestRef.current?.accent ?? card?.manifest.accent;
+    const older = (MODEL_ACCENTS as readonly string[]).includes(current ?? "");
     updateManifest({
       template,
       ...(template === "azulejo" && cardPix && { accent: "caixinha" }),
-      ...(template !== "azulejo" && current === "caixinha" && { accent: "sun" }),
+      ...(template !== "azulejo" && current && !older && { accent: "sun" }),
     });
   }
 
@@ -808,13 +863,16 @@ export default function App() {
     }
   }
 
+  const promptKind: AgentPromptKind = CAIXINHA ? "caixinha" : PRO ? "profissional" : theme === "natal" ? "natal" : "normal";
+
   async function copyAgentPrompt() {
-    sendEvent("agent_prompt_copy");
+    sendEvent("agent_prompt_copy", SOURCE, { kind: promptKind });
     try {
-      await navigator.clipboard.writeText(AGENT_PROMPT);
-      setAgentPrompt("copied");
+      await navigator.clipboard.writeText(agentPrompt(promptKind, location.origin));
+      setPromptCopy("copied");
+      window.setTimeout(() => setPromptCopy((state) => (state === "copied" ? null : state)), 4000);
     } catch {
-      setAgentPrompt("blocked");
+      setPromptCopy("blocked");
     }
   }
 
@@ -925,6 +983,39 @@ export default function App() {
           {saved.length > 0 ? "Meus cartões" : "Abrir cartão"}
         </button>
       </header>
+
+      {recipientView ? (
+        <dialog
+          className="recipient-dialog"
+          ref={(node) => {
+            if (node && !node.open) node.showModal();
+          }}
+          aria-labelledby="recipient-title"
+          onClose={() => setRecipientView(null)}
+        >
+          <div className="recipient-bar">
+            <div>
+              <h2 id="recipient-title">Assim chega para quem recebe</h2>
+              {recipientView.example || recipientView.fakePix ? (
+                <p>
+                  {recipientView.example
+                    ? "Um exemplo, com nomes e dados inventados. Preencha o formulário para ver o seu."
+                    : "O Pix deste QR code é de exemplo. Preencha a sua chave e o nome de quem recebe para ver o seu."}
+                </p>
+              ) : null}
+            </div>
+            <button
+              className="dialog-close"
+              type="button"
+              aria-label="Fechar e voltar a editar"
+              onClick={(event) => event.currentTarget.closest("dialog")?.close()}
+            >
+              ×
+            </button>
+          </div>
+          <iframe ref={recipientFrame} title="Cartão como chega para quem recebe" sandbox="allow-scripts" allow="accelerometer; gyroscope" srcDoc={recipientView.html} />
+        </dialog>
+      ) : null}
 
       <dialog className="open-card-dialog" ref={openDialogRef} aria-labelledby="open-title">
         <form onSubmit={openExistingCard}>
@@ -1333,7 +1424,11 @@ export default function App() {
                   <span className="control-title">Cor do cartão</span>
                   <div className="theme-swatches" role="radiogroup" aria-label="Cor do cartão">
                       {CARD_ACCENTS.filter(
-                        (accent) => accent !== "custom" && (accent !== "caixinha" || (azulejo && cardPix)),
+                        (accent) =>
+                          accent !== "custom" &&
+                          (accent === "caixinha"
+                            ? azulejo && cardPix
+                            : azulejo || (MODEL_ACCENTS as readonly string[]).includes(accent)),
                       ).map((accent) => (
                       <label
                         key={accent}
@@ -1583,9 +1678,14 @@ export default function App() {
                 </>
               ) : (
                 <>
-                  <h1>
+                  {/* Always three lines, whatever the theme: the name shrinks instead of wrapping, so nothing below moves. */}
+                  <h1 className="headline-themed">
                     Faça um cartão <br />
-                    de {theme === "natal" ? "Natal" : CARD_THEMES[theme].label.toLowerCase()} que brilha.
+                    <span style={{ "--chars": CARD_THEMES[theme].name.length + 3 } as CSSProperties}>
+                      de {CARD_THEMES[theme].name}
+                    </span>
+                    <br />
+                    que brilha.
                   </h1>
                   {phraseLost ? (
                     <p className="error-message" role="alert">
@@ -1599,6 +1699,32 @@ export default function App() {
                   </p>
                 </>
               )}
+              {promptCopy === "blocked" ? (
+                <label className="field agent-field">
+                  <span>Copie e cole no Claude, Codex ou no seu agente</span>
+                  <textarea
+                    readOnly
+                    autoFocus
+                    rows={5}
+                    value={agentPrompt(promptKind, location.origin)}
+                    onFocus={(event) => event.target.select()}
+                  />
+                </label>
+              ) : (
+                <button
+                  className="agent-button"
+                  type="button"
+                  onClick={copyAgentPrompt}
+                  data-copied={promptCopy === "copied" || undefined}
+                >
+                  <span className="agent-mark" aria-hidden="true">
+                    {promptCopy === "copied" ? "✓" : "✦"}
+                  </span>
+                  <span aria-live="polite">
+                    {promptCopy === "copied" ? "Copiado! Cole no seu agente" : "Fazer com o Claude ou Codex"}
+                  </span>
+                </button>
+              )}
             </div>
 
             <div className="screen-card">
@@ -1607,6 +1733,9 @@ export default function App() {
                 photoUrl={photoPreview || animal}
                 photoInputId={photo ? undefined : "photo"}
               />
+              <button className="preview-button" type="button" onClick={showRecipientView}>
+                Ver como chega
+              </button>
               {photo ? (
                 <p>
                   <button className="text-link" type="button" onClick={backToAnimal} disabled={busy !== null}>
@@ -1712,7 +1841,7 @@ export default function App() {
                     />
                     <MiniCard
                       manifest={themedManifest(id, { message: look.example })}
-                      photoUrl={photoPreview || samplePhoto(id, "-160")}
+                      photoUrl={photoPreview || themePhoto(id, "-160")}
                     />
                     {look.label}
                   </label>
@@ -1772,18 +1901,6 @@ export default function App() {
                 A {picture} {CAIXINHA ? "e o Pix ficam públicos" : PRO ? "e os contatos ficam públicos" : "fica pública"} para quem tiver o link. Antes,
                 uma IA confere a {picture} e o texto.
               </p>
-              {CAIXINHA || PRO ? null : agentPrompt === "blocked" ? (
-                <label className="field">
-                  <span>Copie e cole no seu agente</span>
-                  <textarea readOnly autoFocus rows={5} value={AGENT_PROMPT} onFocus={(event) => event.target.select()} />
-                </label>
-              ) : (
-                <button className="text-link agent-link" type="button" onClick={copyAgentPrompt}>
-                  <span aria-live="polite">
-                    {agentPrompt === "copied" ? "Copiado. Cole no seu agente." : "Fazer com Claude ou Codex"}
-                  </span>
-                </button>
-              )}
             </div>
           </form>
         )}
@@ -1854,6 +1971,15 @@ async function animalPhoto(url: string): Promise<Blob> {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Não foi possível abrir a imagem do cartão. Tente de novo.");
   return optimizePhoto(await response.blob());
+}
+
+function dataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
 }
 
 async function optimizePhoto(file: Blob): Promise<Blob> {

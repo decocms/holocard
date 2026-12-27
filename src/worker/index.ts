@@ -12,7 +12,10 @@ import {
   ROLE_MAX,
   SERVICE_GROUPS_MAX,
 } from "@/core/profissional";
-import { type CardTheme, isCardTheme, themedManifest } from "@/core/themes";
+import { type Animal, ANIMAIS, animalJson, findAnimal, themeAnimal } from "@/core/animais";
+import { type CardTheme, CARD_THEMES, isCardTheme, themedManifest } from "@/core/themes";
+import { azulejoColors } from "@/core/azulejo";
+import { themeOrder } from "@/core/datas";
 import { type CardManifest, CardManifestSchema, CLIENT_EVENTS, IMAGE_PACKS, PRICE_CENTS } from "@/core/types";
 import { requireMcpAuth } from "./auth";
 import {
@@ -76,15 +79,17 @@ app.get("/api/health", (context) =>
 );
 
 app.post("/api/cards", async (context) => {
-  const form = await context.req.formData().catch(() => {
-    throw new HttpError(400, "Envie o cartão como multipart/form-data, com a foto em JPG.");
-  });
+  const form = await cardForm(context.req.raw);
   const photo = form.get("photo");
+  const animalId = form.get("animal");
   const signature = form.get("signature");
   const password = form.get("password");
   const theme = form.get("theme") ?? undefined;
   if (theme !== undefined && theme !== "caixinha" && theme !== "profissional" && !isCardTheme(theme)) throw new HttpError(400, "Escolha um tema da lista.");
-  if (!(photo instanceof File)) throw new HttpError(400, "Escolha uma foto.");
+  // No photo: the animal asked for, or else the one of the theme, as the site does.
+  const animal = photo instanceof File ? undefined : (findAnimal(animalId) ?? (isCardTheme(theme) ? themeAnimal(theme) : undefined));
+  if (animalId !== null && !findAnimal(animalId)) throw new HttpError(400, "Escolha um bichinho da lista em /api/animais, ou envie uma foto.");
+  if (!(photo instanceof File) && !animal) throw new HttpError(400, "Escolha uma foto.");
   if (signature !== null && (typeof signature !== "string" || signature.length > 60)) {
     throw new HttpError(400, "A assinatura deve ter no máximo 60 caracteres.");
   }
@@ -98,8 +103,8 @@ app.post("/api/cards", async (context) => {
   const written = theme && (theme !== "natal" || form.has("message"));
   const words =
     theme === "caixinha" ? caixinhaCard(form) : theme === "profissional" ? proCard(form) : written ? writtenCard(form, theme) : modelRequest(form);
-  if (photo.size > 8 * 1024 * 1024) throw new HttpError(413, "A foto deve ter no máximo 8 MB.");
-  const bytes = await photo.arrayBuffer();
+  if (photo instanceof File && photo.size > 8 * 1024 * 1024) throw new HttpError(413, "A foto deve ter no máximo 8 MB.");
+  const bytes = photo instanceof File ? await photo.arrayBuffer() : await animalPhoto(context.env, context.req.url, animal);
   requireJpeg(bytes);
   const card = await withCreateLimit(context.env, context.req.raw, () =>
     createCard(context.env, {
@@ -112,10 +117,18 @@ app.post("/api/cards", async (context) => {
       from: eventSource(form.get("from")),
       christmas: theme === "natal",
       theme,
-      picture: ["own", "animal"].find((kind) => kind === form.get("picture")),
+      picture: animal ? "animal" : ["own", "animal"].find((kind) => kind === form.get("picture")),
     }),
   );
   return noStoreJson({ card }, 201);
+});
+
+app.get("/api/animais", (context) => {
+  const origin = resolveOrigin(context.req.raw, context.env);
+  return Response.json(
+    { animais: ANIMAIS.map((animal) => animalJson(animal, origin)), themes: Object.keys(CARD_THEMES) },
+    { headers: { "cache-control": "public, max-age=300" } },
+  );
 });
 
 app.post("/api/cards/open", async (context) => {
@@ -400,6 +413,12 @@ app.post("/e", async (context) => {
         dims: {
           from: eventSource(body.from) ?? "unknown",
           ...(name === "link_click" && { kind: [...LINK_KINDS, "pix"].find((kind) => kind === body.kind) ?? "unknown" }),
+          ...((name === "preview_open" || name === "agent_prompt_copy") && {
+            kind: ["normal", "natal", "caixinha", "profissional"].find((kind) => kind === body.kind) ?? "unknown",
+          }),
+          ...(name === "preview_open" && {
+            content: ["example", "own"].find((content) => content === body.content) ?? "unknown",
+          }),
           ...(name === "motion_permission" && { result: ["granted", "denied", "error"].find((result) => result === body.result) ?? "unknown" }),
           ...requestDims(request),
         },
@@ -409,6 +428,25 @@ app.post("/e", async (context) => {
     })(),
   );
   return noStoreJson({ ok: true });
+});
+
+/** The gallery for people: the same list as /api/animais, with the pictures. */
+app.get("/animais", () => {
+  const items = ANIMAIS.map(
+    ({ id, name, theme, file }) =>
+      `<li><img src="/exemplos/${file}.webp" alt="" width="240" height="240" loading="lazy"><b>${name}</b><code>${id}</code><small>${theme}</small></li>`,
+  ).join("");
+  return new Response(
+    `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bichinhos do holocard</title><meta name="theme-color" content="#f6efe2"><style>html{background:#f6efe2;color-scheme:light}body{margin:0;padding:20px;font:16px/1.4 system-ui,sans-serif;background:#f6efe2;color:#2a1e12}h1{margin:0 0 4px}ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;padding:0;list-style:none}li{display:grid;gap:4px;padding:10px;border-radius:16px;background:#fff}img{width:100%;height:auto;border-radius:10px}code{font-size:.85rem}small{color:#7a6a58}</style><h1>Bichinhos do holocard</h1><p>Escolha um para o seu cartão. Agentes: use o <code>id</code> no campo <code>animal</code> de <code>POST /api/cards</code> (veja <a href="/llms.txt">/llms.txt</a>).</p><ul>${items}</ul></html>`,
+    {
+      headers: {
+        "content-type": "text/html; charset=UTF-8",
+        "cache-control": "public, max-age=300",
+        "content-security-policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "x-content-type-options": "nosniff",
+      },
+    },
+  );
 });
 
 app.get("/denunciar/:id", async (context) => {
@@ -450,10 +488,34 @@ app.get("/hibrido", async (context, next) => {
   return response;
 });
 
+/**
+ * The home opens in the colors and the animal of the date coming up, before the app runs:
+ * index.html has those of Natal, which /natal keeps. The app orders the themes the same way.
+ */
+function homeFirstPaint(response: Response): Response {
+  if (response.status !== 200 || !response.headers.get("content-type")?.startsWith("text/html")) return response;
+  const theme = themeOrder()[0]!;
+  const colors = azulejoColors({ accent: CARD_THEMES[theme].accent, customColor: "" });
+  const vars = Object.entries(colors).map(([name, value]) => `--${name}:${value};`).join("");
+  const painted = new HTMLRewriter()
+    .on('meta[name="theme-color"]', { element: (meta) => void meta.setAttribute("content", colors.deep) })
+    .on('link[rel="preload"][as="image"]', {
+      element: (link) => void link.setAttribute("href", `/exemplos/${themeAnimal(theme).file}.webp`),
+    })
+    .on("head", { element: (head) => void head.append(`<style>:root{--page:${colors.deep};${vars}}</style>`, { html: true }) })
+    .transform(response);
+  // The body changes with the date but the file's ETag does not: a 304 would keep yesterday's colors.
+  const fresh = new Response(painted.body, painted);
+  fresh.headers.delete("etag");
+  return fresh;
+}
+
 for (const path of ["/", "/natal", "/caixinha", "/profissional"]) {
   app.get(path, async (context) => {
     const request = context.req.raw;
-    const response = await context.env.ASSETS.fetch(request);
+    // The home is painted per day: never answered with a 304 for an older paint.
+    const asset = await context.env.ASSETS.fetch(path === "/" ? new Request(request.url) : request);
+    const response = path === "/" ? homeFirstPaint(asset) : asset;
     context.executionCtx.waitUntil(trackPageview(context.env, request, path, response));
     return response;
   });
@@ -521,7 +583,7 @@ app.get("/:slug", async (context) => {
 app.all("*", (context) => context.env.ASSETS.fetch(context.req.raw));
 
 app.onError((error, context) => {
-  if (error instanceof HttpError) return noStoreJson({ error: error.message }, error.status);
+  if (error instanceof HttpError) return noStoreJson({ error: error.message, error_en: ERRORS_EN[error.status] }, error.status);
   console.error(
     JSON.stringify({
       event: "unhandled_error",
@@ -553,6 +615,20 @@ export default {
   },
 };
 
+/** For agents: `error` says it in pt-BR for the person, this says what to do about it. */
+const ERRORS_EN: Record<HttpError["status"], string> = {
+  400: "A field is missing, invalid or too long (the Portuguese message says which). Fix it and send again.",
+  401: "Wrong or missing edit token or password.",
+  402: "Payment required.",
+  404: "Not found.",
+  409: "Conflict with the current state (address taken, limit used up, or something already in progress). The Portuguese message says which.",
+  413: "Too large: a photo is up to 8 MB.",
+  422: "Refused by the safety check. Tell your human; do not try to get around it.",
+  429: "Daily limit for this network address reached. Try tomorrow.",
+  500: "Our side failed. Nothing was published. Wait a minute and try once more.",
+  503: "Temporarily unavailable or daily capacity reached. Try later; the Portuguese message says what happened.",
+};
+
 function noStoreJson(
   body: unknown,
   status: 200 | 201 | HttpError["status"] = 200,
@@ -561,6 +637,37 @@ function noStoreJson(
     status,
     headers: { "cache-control": "no-store" },
   });
+}
+
+/**
+ * The site sends multipart; agents may send JSON with the same field names. JSON is read
+ * into a form so both go down one path, limits and checks included. `true` reads as "yes"
+ * (consent); other non-strings are dropped, and a photo only travels in multipart.
+ */
+async function cardForm(request: Request): Promise<FormData> {
+  if (request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
+    return request.formData().catch(() => {
+      throw new HttpError(400, "Envie o cartão como JSON ou multipart/form-data (com a foto em JPG).");
+    });
+  }
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "O corpo deve ser um objeto JSON.");
+  const form = new FormData();
+  for (const [name, value] of Object.entries(body)) {
+    if (name === "photo") continue;
+    if (typeof value === "string") form.set(name, value);
+    else if (value === true) form.set(name, "yes");
+  }
+  // Only agents send JSON: counted as "api" unless they say otherwise.
+  if (!form.has("from")) form.set("from", "api");
+  return form;
+}
+
+/** The JPEG of an animal, from the site's own files: nothing is uploaded or generated. */
+async function animalPhoto(env: Env, url: string, animal: Animal | undefined): Promise<ArrayBuffer> {
+  const response = animal && (await env.ASSETS.fetch(new Request(new URL(`/exemplos/${animal.file}.jpg`, url))));
+  if (!response?.ok) throw new HttpError(500, "Não foi possível abrir a imagem do bichinho. Tente de novo.");
+  return response.arrayBuffer();
 }
 
 /** Forms travel with CRLF line breaks, which would not match what the person typed. */
@@ -596,6 +703,10 @@ function chosenPixKey(typed: string, kind: string): PixKey {
   if (!chosen || other) {
     const options = readings.map((reading) => PIX_KEY_LABELS[reading.kind]).join(" ou ");
     throw new HttpError(400, `Diga qual é o tipo da sua chave Pix: ${options}.`);
+  }
+  // An example filled in by an agent would publish a Pix that never pays (RFC 2606/6761 names, the zero key).
+  if (/@(.+\.)?example(\.(com|net|org))?$|\.(test|invalid|localhost|example)$/.test(chosen.key) || /^[0-]+$/.test(chosen.key)) {
+    throw new HttpError(400, "Essa chave Pix é um exemplo. Use a sua chave de verdade.");
   }
   return chosen;
 }

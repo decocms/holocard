@@ -1,7 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { AZULEJO_SCRIPT, AZULEJO_STYLES, fontFaces } from "@/core/azulejo";
-import { CARD_STYLES } from "@/core/card";
+import { CARD_STYLES } from "@/core/card-styles";
 import App from "./App";
 import "./styles.css";
 

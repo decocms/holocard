@@ -2,7 +2,8 @@
 // front, and the words as real text, with the same tilt as every card. Until it is paid, only
 // its owner sees the front; everyone else gets the back, locked, with nothing of the front in it.
 import { FONT_PATH, FONT_STACK, fontFaces } from "./azulejo";
-import { CARD_STYLES, escapeHtml, interactionScript, whatsappUrl } from "./card";
+import { escapeHtml, interactionScript } from "./card";
+import { CARD_STYLES, whatsappUrl } from "./card-styles";
 import type { CardManifest } from "./types";
 
 /** R$ 2,99 unlocks the link of one card for everyone. */

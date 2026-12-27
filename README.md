@@ -61,6 +61,8 @@ Daily limits live in `wrangler.jsonc`: `DAILY_CREATE_LIMIT` per visitor, `DAILY_
 
 [`public/llms.txt`](public/llms.txt) tells an agent how to make a card for its human. The button “Fazer com Claude ou Codex” copies a prompt that points to it. The default path is a link with the words in the URL fragment (`/#tema=natal&titulo=…&frase=…&assina=…`, read by `src/core/prefill.ts`), which is not sent to the server; the person still adds a photo if they want one, confirms and publishes. `tests/llms.test.ts` compares the file with the themes and limits in the code and runs its examples.
 
+Agents can also publish in one call: `POST /api/cards` takes JSON with the same fields as the site, and `animal` picks a porcelain animal from the gallery (`src/core/animais.ts`, served at `/animais` and `GET /api/animais`) instead of a photo. The server reads the animal's JPEG from `public/exemplos` and the card goes through the same daily limit and moderation as any other; JSON cards are counted as `from: "api"`, `picture: "animal"`. [`public/skill.md`](public/skill.md) is the same path as a SKILL.md, served at `/skill.md`. `tests/agentes.test.ts` runs its examples.
+
 ## Run locally
 
 Requirements: Bun and a Cloudflare account.

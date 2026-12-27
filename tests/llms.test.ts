@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { readPrefill } from "../src/core/prefill";
+import { RETIRED } from "../src/core/datas";
 import { CARD_THEMES } from "../src/core/themes";
 import { CardManifestSchema } from "../src/core/types";
 import { createEnv, events, PHOTO } from "./harness";
@@ -15,7 +16,7 @@ describe("llms.txt", () => {
   test("lists exactly the themes of the site, with their titles", () => {
     const section = doc.split("## Themes")[1]?.split("\n## ")[0] ?? "";
     const listed = [...section.matchAll(/^- `([^`]+)`.*Title "([^"]+)"$/gm)].map(([, id, title]) => [id, title]);
-    expect(listed).toEqual(Object.entries(CARD_THEMES).map(([id, { title }]) => [id, title]));
+    expect(listed).toEqual(Object.entries(CARD_THEMES).filter(([id]) => !RETIRED.includes(id as never)).map(([id, { title }]) => [id, title]));
   });
 
   test("states the real limits", () => {
@@ -52,7 +53,7 @@ describe("llms.txt", () => {
 
   test("the example requests create and delete a card, with no browser headers", async () => {
     const { env, db } = createEnv();
-    const example = doc.match(/^curl https:\/\/holocard\.page\/api\/cards [\s\S]*?\n```/m)?.[0] ?? "";
+    const example = doc.match(/^curl https:\/\/holocard\.page\/api\/cards \\\n[\s\S]*?\n```/m)?.[0] ?? "";
     const body = new FormData();
     for (const [, name = "", value = ""] of example.matchAll(/(?:-F|--form-string) '(\w+)=([^']*)'/g)) {
       if (name === "photo") body.set(name, new File([PHOTO], "foto.jpg", { type: "image/jpeg" }));
@@ -95,20 +96,6 @@ describe("llms.txt", () => {
   });
 });
 
-test("a JSON body is a clear 400, not a failure of ours", async () => {
-  const response = await worker.fetch(
-    new Request("https://holocard.test/api/cards", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ theme: "natal", message: "Oi" }),
-    }),
-    createEnv().env,
-    context,
-  );
-  expect(response.status).toBe(400);
-  expect(((await response.json()) as { error: string }).error).toContain("multipart/form-data");
-});
-
 describe("prefilled link", () => {
   const hash = (fields: Record<string, string>) => `#${new URLSearchParams(fields)}`;
 
@@ -121,7 +108,7 @@ describe("prefilled link", () => {
   });
 
   test("drops what does not fit and never reads consent or a password", () => {
-    const long = { tema: "carnaval", titulo: "a".repeat(61), assina: "a".repeat(61) };
+    const long = { tema: "halloween", titulo: "a".repeat(61), assina: "a".repeat(61) };
     expect(readPrefill(hash(long))).toBeNull();
     expect(readPrefill(hash({ ...long, frase: "a".repeat(321) }))).toEqual({ messageTooLong: true });
     expect(readPrefill(hash({ tema: "amor", consent: "yes", password: "12345678" }))).toEqual({ theme: "amor" });
