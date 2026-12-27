@@ -352,8 +352,10 @@ app.post("/e", async (context) => {
         dims: {
           from: eventSource(body.from) ?? "unknown",
           ...(name === "link_click" && { kind: [...LINK_KINDS, "pix"].find((kind) => kind === body.kind) ?? "unknown" }),
-          ...(name === "preview_open" && {
+          ...((name === "preview_open" || name === "agent_prompt_copy") && {
             kind: ["normal", "natal", "caixinha", "profissional"].find((kind) => kind === body.kind) ?? "unknown",
+          }),
+          ...(name === "preview_open" && {
             content: ["example", "own"].find((content) => content === body.content) ?? "unknown",
           }),
           ...(name === "motion_permission" && { result: ["granted", "denied", "error"].find((result) => result === body.result) ?? "unknown" }),
@@ -590,6 +592,10 @@ function chosenPixKey(typed: string, kind: string): PixKey {
   if (!chosen || other) {
     const options = readings.map((reading) => PIX_KEY_LABELS[reading.kind]).join(" ou ");
     throw new HttpError(400, `Diga qual é o tipo da sua chave Pix: ${options}.`);
+  }
+  // An example filled in by an agent would publish a Pix that never pays (RFC 2606/6761 names, the zero key).
+  if (/@(.+\.)?example(\.(com|net|org))?$|\.(test|invalid|localhost|example)$/.test(chosen.key) || /^[0-]+$/.test(chosen.key)) {
+    throw new HttpError(400, "Essa chave Pix é um exemplo. Use a sua chave de verdade.");
   }
   return chosen;
 }

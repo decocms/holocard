@@ -1,6 +1,6 @@
 ---
 name: holocard
-description: Make a holographic greeting card (cartão holográfico) on holocard.page and get a link to send on WhatsApp. Use when someone asks for a card, cartão, cartãozinho or a message for a birthday, Christmas, New Year, love, thanks or friendship, especially in Brazilian Portuguese.
+description: Make a holographic greeting card (cartão holográfico) on holocard.page and get a link to send on WhatsApp. Use when someone asks for a card, cartão, cartãozinho or a message for a birthday, Christmas, New Year, love, thanks or friendship, a year-end caixinha with their Pix, or a cartão profissional, especially in Brazilian Portuguese.
 ---
 
 # holocard: a cartão maneiro in one call
@@ -58,8 +58,12 @@ Errors are `{"error": "<pt-BR, for your human>", "error_en": "<what to do>"}`. `
 
 A personal photo makes a better card. If your human gave you a JPEG and agreed to publish it, send `multipart/form-data` with `photo=@foto.jpg` and the same fields (`consent=yes`). Remove the EXIF metadata first. If they would rather add the photo themselves, send them a preview link instead (see llms.txt, "Preview link").
 
+## Caixinha (tip card) or cartão profissional (contact card)
+
+Same call with `theme: "caixinha"` (`name`, `job`, `message`, `pixKey`, `pixName`) or `theme: "profissional"` (`name`, `role`, `about`, at least one of `whatsapp`, `telefone`, `instagram`, `site`, `email`, `endereco`; optional services and Pix). Without a photo, `animal` is required. Fields and limits: llms.txt, "Caixinha and cartão profissional". Use only data your human gave you: the Pix key must be their own, never invented.
+
 ## Do not
 
 - Make cards in bulk: one card per request of your human.
 - No impersonation, no photos of people who did not agree, no passwords, documents or addresses in the words.
-- Do not buy anything or ask for anyone's Pix key.
+- Do not buy anything. Never invent a Pix key or use someone else's.

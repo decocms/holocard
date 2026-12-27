@@ -13,6 +13,7 @@ import {
   type PublicCard,
 } from "@/core/types";
 import { formatPixKey, PIX_KEY_LABELS, storedPixKey } from "@/core/brcode";
+import { type AgentPromptKind, agentPrompt } from "@/core/agent-prompt";
 import { askedRows, azulejoPatterns, azulejoVars, photoRows } from "@/core/azulejo";
 import { type CaixinhaJob, caixinhaShareText } from "@/core/caixinha";
 import { whatsappUrl } from "@/core/card-styles";
@@ -66,8 +67,6 @@ function sendEvent(name: ClientEvent, from = SOURCE, extra?: Record<string, stri
   navigator.sendBeacon?.("/e", JSON.stringify({ name, path: location.pathname, from, ...extra }));
 }
 
-// What the person pastes into Claude, Codex or any agent that opens links.
-const AGENT_PROMPT = `Leia ${location.origin}/llms.txt e me ajude a fazer um cartão holográfico para alguém especial. Me pergunte para quem é, qual é a ocasião e o que eu quero dizer. Depois me mande o link da prévia, para eu pôr uma foto, se quiser, e publicar. Se não conseguir abrir esse endereço, me avise.`;
 /** The card written in the link, if any. /caixinha is filled in by hand: the link has no fields for it. */
 const linkedCard = (): Prefill | null => (CAIXINHA || PRO ? null : readPrefill(location.hash));
 const LINK_COPIED = "Link copiado";
@@ -145,7 +144,7 @@ export default function App() {
   const [link, setLink] = useState(arrived);
   // Opened while something was being saved: applied right after.
   const [nextLink, setNextLink] = useState<{ link: Prefill; duringCreation: boolean } | null>(null);
-  const [agentPrompt, setAgentPrompt] = useState<"copied" | "blocked" | null>(null);
+  const [promptCopy, setPromptCopy] = useState<"copied" | "blocked" | null>(null);
   const [photo, setPhoto] = useState<Blob | null>(null);
   const [photoPreview, setPhotoPreview] = useState("");
   const [theme, setTheme] = useState<CardTheme>(arrived?.theme ?? "natal");
@@ -841,13 +840,16 @@ export default function App() {
     }
   }
 
+  const promptKind: AgentPromptKind = CAIXINHA ? "caixinha" : PRO ? "profissional" : theme === "natal" ? "natal" : "normal";
+
   async function copyAgentPrompt() {
-    sendEvent("agent_prompt_copy");
+    sendEvent("agent_prompt_copy", SOURCE, { kind: promptKind });
     try {
-      await navigator.clipboard.writeText(AGENT_PROMPT);
-      setAgentPrompt("copied");
+      await navigator.clipboard.writeText(agentPrompt(promptKind, location.origin));
+      setPromptCopy("copied");
+      window.setTimeout(() => setPromptCopy((state) => (state === "copied" ? null : state)), 4000);
     } catch {
-      setAgentPrompt("blocked");
+      setPromptCopy("blocked");
     }
   }
 
@@ -1665,6 +1667,32 @@ export default function App() {
                   </p>
                 </>
               )}
+              {promptCopy === "blocked" ? (
+                <label className="field agent-field">
+                  <span>Copie e cole no Claude, Codex ou no seu agente</span>
+                  <textarea
+                    readOnly
+                    autoFocus
+                    rows={5}
+                    value={agentPrompt(promptKind, location.origin)}
+                    onFocus={(event) => event.target.select()}
+                  />
+                </label>
+              ) : (
+                <button
+                  className="agent-button"
+                  type="button"
+                  onClick={copyAgentPrompt}
+                  data-copied={promptCopy === "copied" || undefined}
+                >
+                  <span className="agent-mark" aria-hidden="true">
+                    {promptCopy === "copied" ? "✓" : "✦"}
+                  </span>
+                  <span aria-live="polite">
+                    {promptCopy === "copied" ? "Copiado! Cole no seu agente" : "Fazer com o Claude ou Codex"}
+                  </span>
+                </button>
+              )}
             </div>
 
             <div className="screen-card">
@@ -1841,18 +1869,6 @@ export default function App() {
                 A {picture} {CAIXINHA ? "e o Pix ficam públicos" : PRO ? "e os contatos ficam públicos" : "fica pública"} para quem tiver o link. Antes,
                 uma IA confere a {picture} e o texto.
               </p>
-              {CAIXINHA || PRO ? null : agentPrompt === "blocked" ? (
-                <label className="field">
-                  <span>Copie e cole no seu agente</span>
-                  <textarea readOnly autoFocus rows={5} value={AGENT_PROMPT} onFocus={(event) => event.target.select()} />
-                </label>
-              ) : (
-                <button className="text-link agent-link" type="button" onClick={copyAgentPrompt}>
-                  <span aria-live="polite">
-                    {agentPrompt === "copied" ? "Copiado. Cole no seu agente." : "Fazer com Claude ou Codex"}
-                  </span>
-                </button>
-              )}
             </div>
           </form>
         )}

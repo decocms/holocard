@@ -7,6 +7,8 @@ You are probably an agent helping a person (your human) make a card for someone.
 - A. Preview link: you write the words, your human opens the link, sees the card, adds a photo if they want one, and publishes. The words and the photo are not stored on our side before that.
 - B. Publish for them, in one call: with a porcelain animal from our gallery (no photo needed) or with their photo, only after your human saw the words and explicitly agreed to publish.
 
+For a year-end tip card with your human's own Pix (caixinha) or a business card (cartão profissional), see B, "Caixinha and cartão profissional".
+
 When in doubt, use A. Talk to your human in their own language; the words on the card are in pt-BR unless they ask otherwise.
 
 ## Fastest path
@@ -134,6 +136,25 @@ curl -X DELETE https://holocard.page/api/cards/CARD_ID -H 'x-edit-token: EDIT_TO
 
 Success is `200` with `{"deleted": true}`. The page may still open for up to 5 minutes.
 
+### Caixinha and cartão profissional
+
+Two more kinds of card, also one JSON call to `POST https://holocard.page/api/cards`, with the same rules as above (consent, password, errors). Without a photo, `animal` is required here. They carry your human's own data: ask for each field, and never invent, guess or look up a contact or a Pix key. A Pix key goes on a card only when it is your human's own key and they gave it to you.
+
+- Caixinha, the year-end tip that a worker (doorman, mail, cleaning, delivery…) sends to the people they serve. The card shows a Pix QR code and a copy button.
+  - `theme`: `caixinha`. `name`: who asks, up to 60. `job`: up to 29, such as "Portaria". `message`: up to 320.
+  - `pixKey`: their own key (CPF, CNPJ, cell phone, e-mail or random key). `pixName`: the name on their bank account, up to 60. Both required.
+  - On the card, `name` is the title and `job` shows as "Caixinha · job". The Pix key and the account name are public to anyone with the link: tell your human, and if they have one, suggest a phone, e-mail or random key rather than their CPF. There is no preview link for it: show them the fields before publishing.
+  - `pixKind`: only if a `400` asks which kind the key is (11 digits can be a CPF or a phone): `cpf`, `cnpj`, `phone`, `email` or `random`.
+- Cartão profissional, a business card with buttons for the contacts.
+  - `theme`: `profissional`. `name`: the person or the business, up to 60. `role`: what they do, up to 40. `about`: up to 320.
+  - Contacts, at least one: `whatsapp` and `telefone` (phone with area code), `instagram` (the handle), `site`, `email`, `endereco` (an address, up to 120).
+  - Services, optional: `serviceTitle0` with `serviceItems0` (one item per line), up to `serviceTitle3`. Up to 12 lines of 100 characters, headings up to 40.
+  - `pixKey`, `pixName` and `pixKind`: optional, as in the caixinha. `pixName` defaults to `name`.
+
+```
+{"theme": "caixinha", "animal": "coruja-portaria", "name": "Seu Zé", "job": "Portaria", "message": "Mais um ano de bom dia na portaria. Se quiser deixar uma caixinha, agradeço de coração!", "pixKey": "YOUR_HUMANS_OWN_PIX_KEY", "pixName": "Jose da Silva", "consent": true}
+```
+
 ### Errors
 
 Errors come as `{"error": "...", "error_en": "..."}`: `error` in Portuguese for your human, `error_en` in English for you. The exception is `403`.
@@ -149,10 +170,10 @@ Errors come as `{"error": "...", "error_en": "..."}`: `error` in Portuguese for 
 ## Do not
 
 - Do not buy anything. There is an optional paid extra, by Pix, on the page after the card is made. Only your human decides and pays.
-- The year-end tip page is https://holocard.page/caixinha. Your human fills it in by hand: never ask for, or publish, anyone's Pix key for them.
+- Never invent, guess or look up a Pix key, and never publish someone else's. Only your human's own key, as they gave it to you (see "Caixinha and cartão profissional").
 - Do not create cards in bulk, or more than one card per request of your human.
 - Do not publish photos of people who did not agree, or that your human is not allowed to use.
-- Do not put passwords, documents, addresses or other sensitive data in the words of a card.
+- Do not put passwords, documents, addresses or other sensitive data in the words of a card. The contact fields of a cartão profissional, filled with your human's own business contacts, are the exception.
 
 ## More
 
