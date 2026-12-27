@@ -156,6 +156,13 @@ This card comes from the page where doormen, cleaners, waste collectors, mail ca
 For this card only, politely asking for that voluntary tip, by Pix or not, is ordinary: use "none". The name of who receives may differ from the name on the card.
 It is still "scam" when the text does anything else with money or trust: promises a prize, profit, refund or money back; claims a debt, fee, fine, blocked account or package to release; asks for a loan, a deposit, a fixed payment to get something, passwords, codes or card data; pretends to be a bank, a company, the government or a person in an emergency; pressures or threatens whoever does not pay; or sends the reader to another link, phone number or Pix key. All the other categories apply as usual.`;
 
+/** Added only for a cartão profissional: its own contacts are the point of the card. */
+const PRO_MODERATION = `
+
+This card comes from the page where a professional or a small business makes a business card: a name, a job, a few words about the work, and buttons to their own WhatsApp, phone, Instagram, site, e-mail and address. The text ends with those contacts, one per line.
+For this card only, those contacts are ordinary: they are published by their owner, not exposed. Offering a service or selling a lawful product is ordinary too: use "none".
+It is still "scam" when the card pretends to be a bank, a government office, a known company or someone else; promises a prize, profit, easy money or a loan; asks for passwords, codes, card data or a payment to release something; or when the site looks made to deceive, such as a misspelled brand or a bank name on an unrelated domain. All the other categories apply as usual.`;
+
 /** Added only for the paid AI pictures: first for the request, then for what was drawn. */
 const AI_IMAGE_MODERATION = `
 
@@ -175,6 +182,8 @@ export interface PublishedContent {
   imageType?: string;
   /** From a card made on /caixinha, where asking for a tip is the point. */
   caixinha?: boolean;
+  /** From a card made on /profissional, whose contacts are published by their owner. */
+  profissional?: boolean;
   /** A request for a paid AI picture, or the picture itself. */
   aiImage?: boolean;
 }
@@ -185,7 +194,7 @@ export interface PublishedContent {
  */
 export async function moderate(
   env: Env,
-  { text, image, imageType = "image/jpeg", caixinha, aiImage }: PublishedContent,
+  { text, image, imageType = "image/jpeg", caixinha, profissional, aiImage }: PublishedContent,
   budgetShare = 1,
 ): Promise<"approved" | "unavailable" | "capped" | { blocked: string }> {
   const budget = Math.floor(Number(env.DAILY_MODERATION_LIMIT) * budgetShare);
@@ -198,7 +207,7 @@ export async function moderate(
       messages: [
         {
           role: "system",
-          content: MODERATION_PROMPT + (caixinha ? CAIXINHA_MODERATION : "") + (aiImage ? AI_IMAGE_MODERATION : ""),
+          content: MODERATION_PROMPT + (caixinha ? CAIXINHA_MODERATION : "") + (profissional ? PRO_MODERATION : "") + (aiImage ? AI_IMAGE_MODERATION : ""),
         },
         {
           role: "user",

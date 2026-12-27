@@ -166,6 +166,7 @@ export async function createCard(
     text: publishedText(manifest),
     image: input.photo,
     caixinha: Boolean(manifest.pix),
+    profissional: Boolean(manifest.links),
   });
   const id = crypto.randomUUID();
   const editToken = randomToken();
@@ -294,6 +295,7 @@ export async function reviseCard(
   await requireSafeContent(env, "revise", {
     text: publishedText(manifest),
     caixinha: Boolean(manifest.pix),
+    profissional: Boolean(manifest.links),
   });
   const revisionNumber = row.revision_count + 1;
   const now = new Date().toISOString();
@@ -362,7 +364,7 @@ export async function updateCardManifest(
   manifest.links ??= current.links;
   const text = publishedText(manifest);
   if (text !== publishedText(current)) {
-    await requireSafeContent(env, "update", { text, caixinha: Boolean(manifest.pix) });
+    await requireSafeContent(env, "update", { text, caixinha: Boolean(manifest.pix), profissional: Boolean(manifest.links) });
   }
   const now = new Date().toISOString();
   // The manifest is replaced whole, so what goes public is exactly what was approved.

@@ -132,6 +132,10 @@ describe("making a cartão profissional", () => {
     expect(events(app.db, "card_created").map(({ dims }) => JSON.parse(dims ?? ""))).toEqual([
       { from: "profissional", theme: "profissional" },
     ]);
+    // The check knows the contacts are the owner's own, and still sees them.
+    const [check] = app.aiCalls.filter(({ model }) => model === "moderation-model");
+    expect(JSON.stringify(check?.input.messages)).toContain("business card");
+    expect(JSON.stringify(check?.input.messages)).toContain("5511912345678");
   });
 
   test("a wrong field gets its own answer, and some contact is needed", async () => {
@@ -160,6 +164,8 @@ describe("making a cartão profissional", () => {
       links: [{ kind: "whatsapp", value: "5511912345678" }],
     });
     expect(refused.status).toBe(400);
+    const checks = app.aiCalls.filter(({ model }) => model === "moderation-model");
+    expect(JSON.stringify(checks.at(-1)?.input.messages)).not.toContain("business card");
   });
 
   test("link clicks are counted by kind, and the page has its route and color", async () => {
