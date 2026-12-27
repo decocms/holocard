@@ -422,7 +422,8 @@ export async function updateCardSlug(
   if (words === row.slug) return toPublicCard(row, input.origin);
   let nextSlug = words;
   const caixinha = isCaixinha(row);
-  if (caixinha || CardManifestSchema.parse(JSON.parse(row.manifest_json)).proPix) {
+  // A cartão profissional counts even without a Pix: it can gain one by an edit at any time.
+  if (caixinha || CardManifestSchema.parse(JSON.parse(row.manifest_json)).links) {
     // Nobody picks the whole address of a page that collects money: otherwise the link of a
     // deleted caixinha, which people already trust, could be taken to receive in its place.
     const ending = row.slug.match(/-[0-9a-f]{8}$/)?.[0];

@@ -302,3 +302,19 @@ describe("Pix and services on a cartão profissional", () => {
     expect(wrong.error ?? wrong.result?.isError).toBeTruthy();
   });
 });
+
+describe("money on a cartão profissional", () => {
+  test("a pro card cannot take the exact address of another card and then gain a Pix there", async () => {
+    const app = site();
+    const { card } = await app.create();
+    const moved = await (
+      await app.request(`/api/cards/${card.id}/slug`, {
+        method: "PUT",
+        headers: { "x-edit-token": card.editToken },
+        body: JSON.stringify({ slug: "caixinha-da-cida-1a2b3c4d" }),
+      })
+    ).json() as Json;
+    expect(moved.card.slug).toMatch(/^caixinha-da-cida-1a2b3c4d-[0-9a-f]{8}$/);
+  });
+
+});
