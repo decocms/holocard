@@ -25,6 +25,7 @@ import {
   createCard,
   deleteCard,
   getCardHtmlBySlug,
+  getLayerFile,
   getMedia,
   getPublicCardById,
   HttpError,
@@ -323,10 +324,14 @@ for (const path of ["/termos", "/privacidade", "/reembolso"] as const) {
 app.all("/mcp", (context) => handleMcp(context.req.raw, context.env));
 app.all("/mcp/*", (context) => handleMcp(context.req.raw, context.env));
 
-app.get("/media/:id/:kind", async (context) => {
-  const kind = context.req.param("kind");
-  if (kind !== "photo" && kind !== "social") return context.notFound();
-  const object = await getMedia(context.env, context.req.param("id"), kind);
+app.get("/media/:id/:kind/:file?", async (context) => {
+  const { id, kind, file } = context.req.param();
+  const object =
+    kind === "layers" && file
+      ? await getLayerFile(context.env, id, file)
+      : (kind === "photo" || kind === "social") && !file
+        ? await getMedia(context.env, id, kind)
+        : null;
   if (!object) return context.notFound();
   const headers = new Headers();
   object.writeHttpMetadata(headers);

@@ -8,6 +8,7 @@ import {
   refreshCardHtml,
   resolveOrigin,
   reviseCard,
+  setPhotoLayers,
   setSocialImage,
   updateCardManifest,
   updateCardPassword,
@@ -176,6 +177,59 @@ const tools: ToolDefinition[] = [
         resolveOrigin(request, env),
         true,
       ),
+  },
+  {
+    name: "set_photo_layers",
+    description:
+      "Owner only. Draw the photo of an azulejo card as stacked layers (scenery, the person cut out, ornaments in front), each with its own foil and parallax; the rest of the card stays as it is. Upload the files (base64 PNG/JPEG/WebP, named like back.jpg) in the same call or an earlier one, then the layout that names them; 'photo' is the card's own photo. Boxes are [x, y, w, h] in percent of a 400x500 stage, placed in the photo slot like a cover image at vertical position y (0-100). layout null takes the layers off and deletes their files. The WhatsApp preview does not change: send a flat composite with set_social_image.",
+    inputSchema: objectSchema(
+      {
+        id: { type: "string" },
+        layout: {
+          type: ["object", "null"],
+          properties: {
+            y: { type: "number", minimum: 0, maximum: 100 },
+            layers: {
+              type: "array",
+              minItems: 1,
+              maxItems: 4,
+              description: "Back to front.",
+              items: {
+                type: "object",
+                additionalProperties: false,
+                properties: {
+                  src: { type: "string", description: "A file name, or 'photo'." },
+                  mask: { type: "string", description: "Alpha mask file that cuts this layer out." },
+                  foil: { type: "string", description: "Alpha mask file of where it shines, or 'self'." },
+                  box: { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4 },
+                  depth: { type: "number", minimum: 0, maximum: 1 },
+                },
+                required: ["src", "box", "depth"],
+              },
+            },
+          },
+          required: ["layers"],
+        },
+        files: {
+          type: "object",
+          description: "File name -> base64 bytes, without a data URL prefix.",
+          additionalProperties: { type: "string" },
+        },
+      },
+      ["id", "layout"],
+    ),
+    execute: (env, request, input) =>
+      setPhotoLayers(env, {
+        id: requiredString(input.id, "id", 64),
+        layout: input.layout ?? null,
+        files: Object.fromEntries(
+          Object.entries((input.files ?? {}) as Record<string, unknown>).map(([name, value]) => [
+            name,
+            decodeBase64(requiredString(value, name, 6_000_000)),
+          ]),
+        ),
+        origin: resolveOrigin(request, env),
+      }),
   },
   {
     name: "set_card_password",
@@ -452,6 +506,14 @@ function isPrivateHost(hostname: string): boolean {
 
 function rpcError(id: number | string | null, code: number, message: string) {
   return { jsonrpc: "2.0", id, error: { code, message } };
+}
+
+function decodeBase64(value: string): Uint8Array {
+  const binary = atob(value);
+  if (binary.length > 4 * 1024 * 1024) throw new Error("Each file must be 4 MB or smaller");
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+  return bytes;
 }
 
 function decodeBase64Jpeg(value: string): ArrayBuffer {

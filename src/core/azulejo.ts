@@ -360,6 +360,22 @@ export const AZULEJO_STYLES = String.raw`
 `;
 
 /**
+ * Only on a card whose photo is in layers. The stage is 400 by 500, placed like a cover image in
+ * the photo, which is 300 to 500 tall. Each layer slides against the tilt by its depth and has
+ * its own foil, which blends only with that layer (the slide makes each one a stacking context).
+ */
+export const AZULEJO_LAYER_STYLES = String.raw`
+.azu-layers{position:absolute;top:calc((var(--rows,4)*100px - 500px)*var(--ly,.5));left:0;width:400px;height:500px;pointer-events:none}
+.azu-layer{position:absolute;translate:calc((50% - var(--mx))*var(--d)*.09) calc((50% - var(--my))*var(--d)*.06)}
+.azu-layer>img{display:block;width:100%;height:100%}
+.azu-layer.is-cut{-webkit-mask:var(--mask) 0 0/100% 100% no-repeat;mask:var(--mask) 0 0/100% 100% no-repeat}
+.azu-layer-foil{--x:calc(var(--posx) + var(--drift));position:absolute;inset:0;background:repeating-linear-gradient(115deg,oklch(.62 .2 350) 0,oklch(.7 .16 85) 7%,oklch(.68 .19 150) 14%,oklch(.64 .15 205) 21%,oklch(.56 .2 285) 28%,oklch(.62 .2 350) 35%) var(--x) var(--posy)/300% 300%;-webkit-mask:var(--foil) 0 0/100% 100% no-repeat;mask:var(--foil) 0 0/100% 100% no-repeat;mix-blend-mode:color-dodge;opacity:calc(.5 + var(--active)*.5)}
+.azu-layer-foil[data-self]{mix-blend-mode:overlay;opacity:calc(.3 + var(--active)*.5)}
+@media (prefers-reduced-motion:no-preference){.azu-layer-foil{animation:azu-drift 8s ease-in-out infinite alternate}}
+@media (prefers-reduced-motion:reduce){.azu-layer{translate:none}}
+`;
+
+/**
  * Fits the words. Runs in the preview and in the published page, from this same text, always
  * at 500 by 700: what it decides here is what it decides there.
  */

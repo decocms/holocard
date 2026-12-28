@@ -175,3 +175,37 @@ export const CLIENT_EVENTS = [
 ] as const;
 
 export type ClientEvent = (typeof CLIENT_EVENTS)[number];
+
+/** A file of the layers, as stored next to the card. "photo" is the card's own photo. */
+const LayerFile = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}\.(?:png|jpe?g|webp)$/);
+const Percent = z.number().min(-200).max(300);
+
+/**
+ * The photo of an azulejo card drawn as stacked layers (scenery, the person cut out, ornaments in
+ * front), each with its own foil and depth. Only the owner sets it, never the person or a model:
+ * it lives in R2 beside the card (cards/<id>/layers/layout.json), not in the manifest.
+ * Boxes are in percent of a 4:5 stage as wide as the photo, placed in the photo like a cover
+ * image whose vertical position is `y` (0 top, 100 bottom).
+ */
+export const PhotoLayersSchema = z.object({
+  /** Set by the server on every save: the layer URLs change with it. */
+  v: z.string().regex(/^[a-z0-9]{1,16}$/).default("0"),
+  y: z.number().min(0).max(100).default(50),
+  layers: z
+    .array(
+      z.object({
+        src: z.union([z.literal("photo"), LayerFile]),
+        /** Alpha mask that cuts the layer out. */
+        mask: LayerFile.optional(),
+        /** Where it shines: an alpha mask, or "self" for all of the layer that shows. */
+        foil: z.union([z.literal("self"), LayerFile]).optional(),
+        box: z.tuple([Percent, Percent, Percent, Percent]),
+        /** 0 stays put, 1 moves the most when the card tilts. */
+        depth: z.number().min(0).max(1),
+      }),
+    )
+    .min(1)
+    .max(4),
+});
+
+export type PhotoLayers = z.infer<typeof PhotoLayersSchema>;

@@ -80,8 +80,17 @@ export function createEnv({ write = writeCard, moderate = approve as (call: AiCa
       },
       get: async (key: string) =>
         objects.has(key)
-          ? { body: objects.get(key), httpEtag: '"etag"', httpMetadata: metadata.get(key), writeHttpMetadata: () => undefined }
+          ? {
+              body: objects.get(key),
+              httpEtag: '"etag"',
+              httpMetadata: metadata.get(key),
+              writeHttpMetadata: () => undefined,
+              json: async () => JSON.parse(String(objects.get(key))),
+            }
           : null,
+      list: async ({ prefix = "" } = {}) => ({
+        objects: [...objects.keys()].filter((key) => key.startsWith(prefix)).map((key) => ({ key })),
+      }),
       delete: async (keys: string | string[]) => {
         for (const key of [keys].flat()) objects.delete(key);
       },

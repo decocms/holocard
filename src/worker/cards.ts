@@ -1,7 +1,15 @@
 import { track } from "./track";
 import { renderCardDocument, slugify } from "@/core/card";
 import type { CardTheme } from "@/core/themes";
-import { type CardManifest, CardManifestSchema, INVALID_KEY, type PublicCard, type StoredCard } from "@/core/types";
+import {
+  type CardManifest,
+  CardManifestSchema,
+  INVALID_KEY,
+  type PhotoLayers,
+  PhotoLayersSchema,
+  type PublicCard,
+  type StoredCard,
+} from "@/core/types";
 import { createManifest, moderate, type PublishedContent, reviseManifest } from "./ai";
 import { hashPassword, passwordMatches, randomToken, sha256, tokenMatches } from "./auth";
 import { clientAddress, consumeLimit, refundLimit } from "./limits";
@@ -659,7 +667,7 @@ function generatedKeys(id: string): string[] {
 
 /** Files first, so a failure can be retried; files again, for a write that was in flight. */
 async function removeCard(env: Env, id: string, photoKey: string): Promise<void> {
-  await env.CARDS.delete([photoKey, ...generatedKeys(id)]);
+  await env.CARDS.delete([photoKey, ...generatedKeys(id), ...(await layerKeys(env, id))]);
   await env.DB.prepare("DELETE FROM cards WHERE id = ?").bind(id).run();
   await env.CARDS.delete(generatedKeys(id));
 }
@@ -677,6 +685,7 @@ async function writeCardHtml(env: Env, row: CardRow, origin: string): Promise<vo
     canonicalUrl: card.url,
     productUrl: origin,
     paid: card.paid,
+    photoLayers: card.manifest.template === "azulejo" ? await readPhotoLayers(env, row.id, origin) : undefined,
     actions: {
       createUrl: `${origin}/${page}?de=cartao`,
       reportUrl: `${origin}/denunciar/${row.id}`,
@@ -745,4 +754,75 @@ async function canEditCard(env: Env, row: CardRow, editToken: string | null): Pr
 async function purgeCardCache(origin: string, slug: string): Promise<void> {
   const cache = await caches.open(CARD_CACHE_NAME);
   await cache.delete(new Request(`${origin}/${slug}`));
+}
+
+const layersDir = (id: string) => `cards/${id}/layers/`;
+const LAYER_FILE = /^[a-z0-9][a-z0-9-]{0,39}\.(?:png|jpe?g|webp)$/;
+
+/** At most a few files per card: one page of the listing is all of them. */
+async function layerKeys(env: Env, id: string): Promise<string[]> {
+  return (await env.CARDS.list({ prefix: layersDir(id) })).objects.map(({ key }) => key);
+}
+
+/** A layout that no longer reads is no layout: the card shows its flat photo. */
+async function readPhotoLayers(env: Env, id: string, origin: string) {
+  const object = await env.CARDS.get(`${layersDir(id)}layout.json`);
+  if (!object) return undefined;
+  const parsed = PhotoLayersSchema.safeParse(await object.json().catch(() => null));
+  return parsed.success ? { layout: parsed.data, dir: `${origin}/media/${id}/layers/` } : undefined;
+}
+
+export async function getLayerFile(env: Env, id: string, file: string): Promise<R2ObjectBody | null> {
+  return LAYER_FILE.test(file) ? env.CARDS.get(`${layersDir(id)}${file}`) : null;
+}
+
+const IMAGE_TYPES: Array<[magic: number[], type: string]> = [
+  [[0x89, 0x50, 0x4e, 0x47], "image/png"],
+  [[0xff, 0xd8, 0xff], "image/jpeg"],
+  [[0x52, 0x49, 0x46, 0x46], "image/webp"],
+];
+
+/**
+ * Owner only (admin MCP): draws the photo of an azulejo card as layers. The files are stored
+ * beside the card, the layout last, so the page never points at a file that is not there yet.
+ * A null layout takes the layers off and deletes their files. Not moderated: the owner made them.
+ */
+export async function setPhotoLayers(
+  env: Env,
+  input: { id: string; layout: unknown; files: Record<string, Uint8Array>; origin: string },
+): Promise<PublicCard & { photoLayers: PhotoLayers | null }> {
+  const row = await getCardRowById(env, input.id);
+  if (!row) throw new HttpError(404, "Cartão não encontrado.");
+  const dir = layersDir(row.id);
+  if (input.layout === null) {
+    const keys = await layerKeys(env, row.id);
+    if (keys.length) await env.CARDS.delete(keys);
+    return { ...toPublicCard(await publishFresh(env, row.id, input.origin), input.origin), photoLayers: null };
+  }
+  if (CardManifestSchema.parse(JSON.parse(row.manifest_json)).template !== "azulejo") {
+    throw new HttpError(400, "Só o cartão azulejo tem a foto em camadas.");
+  }
+  const parsed = PhotoLayersSchema.safeParse(input.layout);
+  if (!parsed.success) throw new HttpError(400, `Camadas inválidas: ${parsed.error.issues[0]?.message}`);
+  const layout = { ...parsed.data, v: Date.now().toString(36) };
+  for (const [file, bytes] of Object.entries(input.files)) {
+    const type = IMAGE_TYPES.find(([magic]) => magic.every((byte, at) => bytes[at] === byte))?.[1];
+    if (!LAYER_FILE.test(file) || !type) {
+      throw new HttpError(400, `Arquivo inválido: ${file}`);
+    }
+    await env.CARDS.put(`${dir}${file}`, bytes, {
+      httpMetadata: { contentType: type, cacheControl: "public, max-age=31536000, immutable" },
+      customMetadata: { cardId: row.id, kind: "layer" },
+    });
+  }
+  const stored = new Set(await layerKeys(env, row.id));
+  const missing = layout.layers
+    .flatMap(({ src, mask, foil }) => [src, mask, foil])
+    .filter((file): file is string => Boolean(file) && file !== "photo" && file !== "self" && !stored.has(`${dir}${file}`));
+  if (missing.length) throw new HttpError(400, `Faltam arquivos: ${[...new Set(missing)].join(", ")}`);
+  await env.CARDS.put(`${dir}layout.json`, JSON.stringify(layout), {
+    httpMetadata: { contentType: "application/json" },
+    customMetadata: { cardId: row.id, kind: "layer" },
+  });
+  return { ...toPublicCard(await publishFresh(env, row.id, input.origin), input.origin), photoLayers: layout };
 }
