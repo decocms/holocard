@@ -1,7 +1,10 @@
 // Cards made before the azulejo template must not change by a single byte. The hashes were
 // written by this same code at commit 6c87742, before the template existed, and moved once on
 // purpose: the tilt fix (finger works with motion on, the neutral follows the phone) reaches every
-// card's script when it is next published. The look did not change.
+// card's script when it is next published. The look did not change. Moved a second time on
+// purpose: the phone photo shimmer and the sealed-envelope shimmer play 3 times and rest instead of
+// looping forever (CPU while idle), and the photo shimmer waits for the envelope to open. Only
+// animation iteration counts, fill and play state changed.
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { renderCardDocument, renderCardMarkup } from "../src/core/card";
@@ -86,9 +89,9 @@ test("a manifest from before a field existed still reads with the old look", () 
 
 const GOLDEN = {
   templates: {
-    aurora: "0483d71ffb2675d03e36d587ecf4f6eb5fda1cfe3aff77421f78c5f32c273334",
-    confetti: "de5c000e660121cf2f195187792b0118415e2bf3d10d0f342f0f38f070aad2ab",
-    keepsake: "4518b5ec12c5df2a2dc9ffd475c133f0cf152d28e00e26c3bfd63c859eb3743b",
+    aurora: "6b2a8074b9d4f5b84d3dbad430f0114d6ebe49722e7358a6283a4b1d7eb12c1d",
+    confetti: "244d53c46726fb375456e20936ce6ee18787c24a805a6760fb17d5f42a6c059e",
+    keepsake: "8199502eda7b17e9a79a56861c97956fd13509e4aefb332d1cebb717e3c61cfc",
   },
-  caixinha: "f472954c39d03f9984cfd7d2221f647aef20cb8c6544139fdc53217496d376bf",
+  caixinha: "673e1f6a5e6898df13492005dff282a56012fc7ca35e78791240b7828bfc15bb",
 };

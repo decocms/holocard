@@ -981,6 +981,7 @@ export function renderCardDocument(
   .holo-published-card,.holo-reveal{grid-area:1/1}
   .holo-published-card{display:grid;place-items:center;opacity:0;filter:blur(12px);transform:scale(.92)}
   .holo-published-card[data-revealed="true"]{animation:holo-card-uncover 800ms cubic-bezier(.16,1,.3,1) both}
+  body:has(.holo-reveal) .holo-published-card:not([data-revealed]) :is(.holo-photo-foil,.holo-sparkle,.holo-back-foil){animation-play-state:paused}
   .holo-reveal{--reveal-x:50%;--reveal-y:42%;position:relative;z-index:20;width:var(--card-width,min(94vw,560px));aspect-ratio:5/7;filter:drop-shadow(0 32px 46px oklch(.04 0 0/.48))}
   .holo-reveal-button{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;border-radius:clamp(22px,5vw,32px);overflow:visible;background:transparent;color:white;font:inherit;cursor:grab;touch-action:none;box-shadow:inset 0 0 0 2px oklch(1 0 0/.64),inset 0 0 34px oklch(1 0 0/.12);-webkit-tap-highlight-color:transparent}
   .holo-reveal-button:active{cursor:grabbing}
@@ -990,7 +991,7 @@ export function renderCardDocument(
   .holo-reveal.is-dragging .holo-reveal-half{transition:none}
   .holo-reveal-half::before,.holo-reveal-half::after{position:absolute;left:0;width:100%;height:200%;content:""}
   .holo-reveal-half::before{background:radial-gradient(circle at var(--reveal-x) var(--reveal-y),oklch(1 0 0/.52),transparent 36%),repeating-linear-gradient(125deg,oklch(.78 .18 22/.34) 0%,oklch(.9 .15 90/.32) 8%,oklch(.84 .15 155/.3) 16%,oklch(.82 .13 205/.34) 24%,oklch(.7 .17 275/.34) 32%,oklch(.76 .19 325/.34) 40%,oklch(.78 .18 22/.34) 48%),linear-gradient(145deg,var(--reveal-a),var(--reveal-b));background-blend-mode:soft-light,color-dodge,normal;background-size:100% 100%,280% 280%,100% 100%;background-position:center,var(--reveal-x) var(--reveal-y),center}
-  .holo-reveal-half::after{background-image:radial-gradient(circle,oklch(1 0 0/.7) 0 1px,transparent 1.5px),radial-gradient(circle,oklch(.88 .12 205/.7) 0 1px,transparent 1.5px),repeating-linear-gradient(125deg,transparent 0 14px,oklch(1 0 0/.065) 14px 15px,transparent 15px 30px);background-position:0 0,13px 17px,0 0;background-size:31px 37px,43px 47px,auto;mix-blend-mode:color-dodge;opacity:.26;animation:holo-reveal-foil 7s ease-in-out infinite}
+  .holo-reveal-half::after{background-image:radial-gradient(circle,oklch(1 0 0/.7) 0 1px,transparent 1.5px),radial-gradient(circle,oklch(.88 .12 205/.7) 0 1px,transparent 1.5px),repeating-linear-gradient(125deg,transparent 0 14px,oklch(1 0 0/.065) 14px 15px,transparent 15px 30px);background-position:0 0,13px 17px,0 0;background-size:31px 37px,43px 47px,auto;mix-blend-mode:color-dodge;opacity:.26;animation:holo-reveal-foil 7s ease-in-out 3}
   .holo-reveal-half--top{top:0;border-radius:clamp(22px,5vw,32px) clamp(22px,5vw,32px) 0 0;transform:translateY(var(--reveal-top-drag,0))}
   .holo-reveal-half--bottom{bottom:0;border-radius:0 0 clamp(22px,5vw,32px) clamp(22px,5vw,32px);transform:translateY(var(--reveal-bottom-drag,0))}
   .holo-reveal-half--top::before,.holo-reveal-half--top::after{top:0}
