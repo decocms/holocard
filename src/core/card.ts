@@ -769,7 +769,9 @@ function renderAzulejo(
   finishes: string[],
   layers?: PhotoLayersOption,
 ): string {
-  const { left, right } = azulejoStrips(manifest, !paid);
+  const back = layers?.layout.back;
+  const sealed = !paid && !back;
+  const { left, right } = azulejoStrips(manifest, sealed);
   const rows = photoRows(manifest);
   const colors = Object.entries(azulejoVars(manifest)).map(([name, value]) => `${name}:${value}`).join(";");
   return `<div class="holo-stage holo-stage--azulejo holo-stage--standalone">
@@ -789,11 +791,11 @@ function renderAzulejo(
             ${manifest.signature ? `<span class="azu-signature">${escapeHtml(manifest.signature)}</span>` : ""}
           </span>
           <span class="azu-glare" aria-hidden="true"></span>
-          ${paid ? "" : `<a class="holo-chip" href="${escapeHtml(productUrl)}" aria-label="holocard, abrir o site">holocard</a>`}
+          ${sealed ? `<a class="holo-chip" href="${escapeHtml(productUrl)}" aria-label="holocard, abrir o site">holocard</a>` : ""}
         </span>
       </span>
       <span class="holo-face holo-face--back">
-        <span class="azu azu-foil"><span class="azu-cover"></span><span class="azu-back-mark${paid ? " is-paid" : ""}">${paid ? "✦" : "holocard ✦"}</span></span>
+        <span class="azu azu-foil">${back ? `<img class="azu-back-art" src="${escapeHtml(`${layers.dir}${back}?v=${layers.layout.v}`)}" alt="" />` : `<span class="azu-cover"></span><span class="azu-back-mark${paid ? " is-paid" : ""}">${paid ? "✦" : "holocard ✦"}</span>`}</span>
       </span>
     </span>
   </label>
@@ -895,7 +897,7 @@ export function renderCardDocument(
     ? `Caixinha: ${manifest.title}`
     : links
       ? `${manifest.title} · ${manifest.occasion}`
-      : `${manifest.title} · Holocard`;
+      : azulejo && options.photoLayers?.layout.back ? manifest.title : `${manifest.title} · Holocard`;
   const shareText = pix
     ? caixinhaShareText(manifest.title, canonicalUrl)
     : links

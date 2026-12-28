@@ -31,7 +31,7 @@ describe("manifest validation", () => {
   });
 
   test("rejects oversized messages", () => {
-    expect(() => parseManifest({ ...manifest, message: "x".repeat(321) })).toThrow();
+    expect(() => parseManifest({ ...manifest, message: "x".repeat(421) })).toThrow();
   });
 
   test("rejects invalid locale and photo proportions", () => {

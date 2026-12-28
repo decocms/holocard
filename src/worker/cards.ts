@@ -6,6 +6,7 @@ import {
   CardManifestSchema,
   INVALID_KEY,
   type PhotoLayers,
+  MESSAGE_MAX,
   PhotoLayersSchema,
   type PublicCard,
   type StoredCard,
@@ -371,6 +372,9 @@ export async function updateCardManifest(
     throw new HttpError(402, "Os acabamentos extras são liberados depois do Pix.");
   }
   const current = CardManifestSchema.parse(JSON.parse(row.manifest_json));
+  if (!input.ownerOverride && manifest.message !== current.message && manifest.message.length > MESSAGE_MAX) {
+    throw new HttpError(400, `Escreva um recado de até ${MESSAGE_MAX} letras.`);
+  }
   // Left out (MCP, an editor from before this field) means unchanged.
   manifest.finishes ??= current.finishes;
   if (manifest.pix && !current.pix) {
@@ -819,6 +823,7 @@ export async function setPhotoLayers(
   const stored = new Set(await layerKeys(env, row.id));
   const missing = layout.layers
     .flatMap(({ src, mask, foil }) => [src, mask, foil])
+    .concat(layout.back)
     .filter((file): file is string => Boolean(file) && file !== "photo" && file !== "self" && !stored.has(`${dir}${file}`));
   if (missing.length) throw new HttpError(400, `Faltam arquivos: ${[...new Set(missing)].join(", ")}`);
   await env.CARDS.put(`${dir}layout.json`, JSON.stringify(layout), {

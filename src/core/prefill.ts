@@ -1,5 +1,5 @@
 import { type CardTheme, isCardTheme } from "./themes";
-import { CardManifestSchema } from "./types";
+import { CardManifestSchema, MESSAGE_MAX } from "./types";
 
 export interface Prefill {
   theme?: CardTheme;
@@ -21,7 +21,7 @@ export function readPrefill(hash: string): Prefill | null {
   const { title, message, signature } = CardManifestSchema.shape;
   const line = (name: string) => (fields.get(name) ?? "").replace(/\s+/g, " ").trim();
   const theme = fields.get("tema");
-  const text = message.safeParse((fields.get("frase") ?? "").replace(/\r\n?/g, "\n"));
+  const text = message.max(MESSAGE_MAX).safeParse((fields.get("frase") ?? "").replace(/\r\n?/g, "\n"));
   const prefill: Prefill = {
     theme: isCardTheme(theme) ? theme : undefined,
     title: title.safeParse(line("titulo")).data,

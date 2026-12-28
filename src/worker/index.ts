@@ -15,7 +15,7 @@ import { type Animal, ANIMAIS, animalJson, findAnimal, themeAnimal } from "@/cor
 import { type CardTheme, CARD_THEMES, isCardTheme, themedManifest } from "@/core/themes";
 import { azulejoColors } from "@/core/azulejo";
 import { themeOrder } from "@/core/datas";
-import { type CardManifest, CardManifestSchema, CLIENT_EVENTS, IMAGE_PACKS, PRICE_CENTS } from "@/core/types";
+import { type CardManifest, CardManifestSchema, MESSAGE_MAX, CLIENT_EVENTS, IMAGE_PACKS, PRICE_CENTS } from "@/core/types";
 import { requireMcpAuth } from "./auth";
 import {
   CARD_CACHE_CONTROL,
@@ -675,7 +675,7 @@ function writtenCard(form: FormData, theme: CardTheme): { prompt: string; manife
   const { success, data } = CardManifestSchema.safeParse(
     themedManifest(theme, { message: text("message"), title: text("title"), signature: text("signature") }),
   );
-  if (!success) {
+  if (!success || data.message.length > MESSAGE_MAX) {
     throw new HttpError(400, "Escreva uma frase de até 320 caracteres e um título de até 60.");
   }
   return { prompt: data.message, manifest: data };

@@ -51,6 +51,10 @@ const PixSchema = z.object({
 /** One line of the list beside a cartão profissional. */
 const ServiceLine = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\r\n]+$/);
 
+/** What anyone can write. The owner can go further over the admin MCP, up to OWNER_MESSAGE_MAX. */
+export const MESSAGE_MAX = 320;
+export const OWNER_MESSAGE_MAX = 420;
+
 export const CardManifestSchema = z.object({
   version: z.literal(1).default(1),
   locale: z.string().regex(/^[a-z]{2,3}(?:-[A-Z]{2})?$/).default("pt-BR"),
@@ -60,7 +64,7 @@ export const CardManifestSchema = z.object({
   frame: z.enum(CARD_FRAMES).default("silver"),
   pattern: z.enum(CARD_PATTERNS).default("none"),
   title: z.string().trim().min(1).max(60),
-  message: z.string().trim().min(1).max(320),
+  message: z.string().trim().min(1).max(OWNER_MESSAGE_MAX),
   signature: z.string().trim().max(60).default(""),
   occasion: z.string().trim().min(1).max(40),
   photoHeight: z.number().int().min(42).max(68).default(56),
@@ -111,7 +115,7 @@ export const cardManifestJsonSchema = {
     frame: { type: "string", enum: [...CARD_FRAMES] },
     pattern: { type: "string", enum: [...CARD_PATTERNS] },
     title: { type: "string", minLength: 1, maxLength: 60 },
-    message: { type: "string", minLength: 1, maxLength: 320 },
+    message: { type: "string", minLength: 1, maxLength: MESSAGE_MAX },
     signature: { type: "string", maxLength: 60 },
     occasion: { type: "string", minLength: 1, maxLength: 40 },
     photoHeight: { type: "integer", minimum: 42, maximum: 68 },
@@ -206,6 +210,8 @@ export const PhotoLayersSchema = z.object({
     )
     .min(1)
     .max(4),
+  /** A 5:7 picture for the back of the card, in place of ours: the card then carries no holocard mark. The foil shows where it is transparent. */
+  back: LayerFile.optional(),
 });
 
 export type PhotoLayers = z.infer<typeof PhotoLayersSchema>;
