@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { readPrefill } from "../src/core/prefill";
 import { RETIRED } from "../src/core/datas";
 import { CARD_THEMES } from "../src/core/themes";
-import { CardManifestSchema } from "../src/core/types";
+import { CardManifestSchema, MESSAGE_MAX } from "../src/core/types";
 import { createEnv, events, PHOTO } from "./harness";
 
 const { default: worker } = await import("../src/worker/index");
@@ -20,7 +20,8 @@ describe("llms.txt", () => {
   });
 
   test("states the real limits", () => {
-    const { title, message, signature } = CardManifestSchema.shape;
+    const { title, signature } = CardManifestSchema.shape;
+    const message = CardManifestSchema.shape.message.max(MESSAGE_MAX);
     const limit = (name: string) => Number(doc.match(new RegExp(`- ${name}: \\w+, up to (\\d+)`))?.[1]);
     for (const [name, schema] of Object.entries({ phrase: message, title, signature })) {
       expect(schema.safeParse("a".repeat(limit(name))).success).toBe(true);

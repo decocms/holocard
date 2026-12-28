@@ -1,5 +1,5 @@
 import { SERVICE_GROUPS_MAX, SERVICE_ITEM_MAX, SERVICE_ITEMS_MAX, SERVICE_TITLE_MAX } from "@/core/profissional";
-import { cardManifestJsonSchema } from "@/core/types";
+import { cardManifestJsonSchema, OWNER_MESSAGE_MAX } from "@/core/types";
 import {
   createCard,
   deleteCard,
@@ -120,6 +120,7 @@ const tools: ToolDefinition[] = [
           ...cardManifestJsonSchema,
           properties: {
             ...cardManifestJsonSchema.properties,
+            message: { type: "string", minLength: 1, maxLength: OWNER_MESSAGE_MAX },
             services: {
               type: "array",
               maxItems: SERVICE_GROUPS_MAX,
@@ -207,6 +208,7 @@ const tools: ToolDefinition[] = [
                 required: ["src", "box", "depth"],
               },
             },
+            back: { type: "string", description: "File name of a 5:7 picture for the back of the card. It replaces every holocard mark on the card; the foil shows where it is transparent." },
           },
           required: ["layers"],
         },

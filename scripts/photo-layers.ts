@@ -22,7 +22,7 @@ let layout = null;
 const files: Record<string, string> = {};
 if (dir) {
   layout = PhotoLayersSchema.parse(await Bun.file(resolve(dir, "layout.json")).json());
-  const names = new Set(layout.layers.flatMap(({ src, mask, foil }) => [src, mask, foil]));
+  const names = new Set([layout.back, ...layout.layers.flatMap(({ src, mask, foil }) => [src, mask, foil])]);
   for (const name of names) {
     if (!name || name === "photo" || name === "self") continue;
     files[name] = Buffer.from(await Bun.file(resolve(dir, name)).arrayBuffer()).toString("base64");

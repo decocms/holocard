@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { renderCardDocument, renderCardMarkup } from "../src/core/card";
 import { themedManifest } from "../src/core/themes";
 import { PhotoLayersSchema } from "../src/core/types";
-import { createCard, deleteCard, setPhotoLayers } from "../src/worker/cards";
+import { createCard, deleteCard, setPhotoLayers, updateCardManifest } from "../src/worker/cards";
 import { createEnv, PHOTO } from "./harness";
 
 const card = themedManifest("ano-novo", { message: "Feliz ano novo!" });
@@ -68,6 +68,16 @@ describe("the renderer", () => {
     expect(html).not.toContain('"><b>');
   });
 
+  test("a back of its own takes every holocard mark off the card", () => {
+    const own = { ...photoLayers, layout: PhotoLayersSchema.parse({ ...layout, back: "verso.webp" }) };
+    const markup = renderCardMarkup(card, hosted.photoUrl, "/", false, own);
+    expect(markup).toContain('class="azu-back-art" src="https://holocard.test/media/c1/layers/verso.webp?v=abc"');
+    expect(markup).not.toContain("holo-chip");
+    expect(markup).not.toContain("holocard ✦");
+    expect(renderCardMarkup(card, hosted.photoUrl, "/", false, photoLayers)).toContain("holocard ✦");
+    expect(renderCardDocument(card, { ...hosted, photoLayers: own })).toContain(`<title>${card.title}</title>`);
+  });
+
   test("the older templates ignore layers", () => {
     const aurora = { ...card, template: "aurora" as const };
     expect(renderCardMarkup(aurora, hosted.photoUrl, "/", false, photoLayers)).toBe(renderCardMarkup(aurora, hosted.photoUrl));
@@ -123,6 +133,22 @@ describe("the owner attaches layers", () => {
     ).rejects.toThrow("Arquivo inválido: front.png");
     const aurora = await createCard(env, { ...input, manifest: { ...card, template: "aurora" } });
     await expect(setPhotoLayers(env, { id: aurora.id, layout, files, origin: input.origin })).rejects.toThrow("azulejo");
+  });
+
+  test("only the owner writes past the public limit", async () => {
+    const { env } = createEnv();
+    const made = await createCard(env, { ...input, manifest: card });
+    const edit = { id: made.id, manifest: { ...card, message: "a".repeat(411) }, origin: input.origin };
+    await expect(updateCardManifest(env, { ...edit, editToken: made.editToken })).rejects.toThrow("até 320");
+    expect((await updateCardManifest(env, { ...edit, ownerOverride: true })).manifest.message).toHaveLength(411);
+  });
+
+  test("a back that was never uploaded is refused", async () => {
+    const { env } = createEnv();
+    const made = await createCard(env, { ...input, manifest: card });
+    await expect(
+      setPhotoLayers(env, { id: made.id, layout: { ...layout, back: "verso.webp" }, files, origin: input.origin }),
+    ).rejects.toThrow("Faltam arquivos: verso.webp");
   });
 
   test("a null layout takes the layers off and the page is flat again", async () => {
