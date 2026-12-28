@@ -672,7 +672,8 @@ small {
   transform: translateY(-3px);
 }
 
-.mini .azu-foil {
+/* Beats the drift in the card styles, which main.tsx appends after this file. */
+.holo-stage.mini .azu-foil {
   animation: none;
 }
 

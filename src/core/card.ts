@@ -822,6 +822,7 @@ const AZULEJO_PAGE_STYLES = `
   html{background:var(--deep)}
   body[data-template="azulejo"]{background:var(--wall) center top/min(720px,170vw),var(--deep);font-family:${FONT_STACK};font-weight:450;color-scheme:light}
   .holo-reveal,.holo-reveal-button{border-radius:0}
+  body:has(.holo-reveal) .holo-published-card:not([data-revealed]) .azu-foil{animation-play-state:paused}
   .holo-reveal{filter:drop-shadow(0 26px 30px oklch(0 0 0/.45))}
   .holo-reveal-button{border-radius:calc(var(--card-width,500px)*.024);box-shadow:none;overflow:hidden}
   .holo-reveal.is-opening .holo-reveal-button{overflow:visible}
