@@ -72,7 +72,7 @@ export const CARD_STYLES = String.raw`
 .holo-card[data-template="keepsake"] .holo-photo-wrap{border-radius:clamp(15px,3vw,21px)}
 .holo-card[data-template="aurora"] .holo-photo-wrap::after{content:"";position:absolute;inset:auto -15% -25% -15%;height:55%;background:radial-gradient(ellipse,var(--accent),transparent 68%);mix-blend-mode:screen;opacity:.5}
 @media (pointer:coarse){.holo-foil,.holo-lines,.holo-glare,.holo-photo-foil,.holo-sparkle,.holo-back-foil,.holo-back-glare{mix-blend-mode:normal}.holo-lines{opacity:calc(var(--active)*.14)}.holo-photo-foil,.holo-back-foil{opacity:calc(.12 + var(--active)*.32)}}
-@media (hover:none){.holo-photo-foil,.holo-sparkle,.holo-back-foil{animation:holo-idle 7s ease-in-out infinite}}
+@media (hover:none){.holo-photo-foil,.holo-sparkle,.holo-back-foil{animation:holo-idle 7s ease-in-out 3 forwards}}
 @keyframes holo-idle{0%,100%{background-position:35% 45%}50%{background-position:70% 58%}}
 .holo-card[data-finishes~="frame"]{--frame-width:clamp(10px,2.9vw,15px)}
 .holo-card[data-finishes~="frame"] .holo-flipper{background:radial-gradient(circle,oklch(.99 .05 95) 0 1.4px,oklch(.45 .1 65/.55) 2.1px,transparent 2.7px) 0 0/12px 12px round,var(--holo) var(--posx) var(--posy)/260% 260%,linear-gradient(135deg,oklch(.62 .13 74),oklch(.95 .11 92) 22%,oklch(.55 .11 66) 47%,oklch(.94 .11 90) 70%,oklch(.5 .1 62));background-blend-mode:normal,soft-light,normal}
