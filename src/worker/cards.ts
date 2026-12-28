@@ -764,9 +764,9 @@ async function layerKeys(env: Env, id: string): Promise<string[]> {
   return (await env.CARDS.list({ prefix: layersDir(id) })).objects.map(({ key }) => key);
 }
 
-/** A layout that no longer reads is no layout: the card shows its flat photo. */
+/** A layout that no longer reads (or an R2 hiccup) is no layout: the card shows its flat photo. */
 async function readPhotoLayers(env: Env, id: string, origin: string) {
-  const object = await env.CARDS.get(`${layersDir(id)}layout.json`);
+  const object = await env.CARDS.get(`${layersDir(id)}layout.json`).catch(() => null);
   if (!object) return undefined;
   const parsed = PhotoLayersSchema.safeParse(await object.json().catch(() => null));
   return parsed.success ? { layout: parsed.data, dir: `${origin}/media/${id}/layers/` } : undefined;
@@ -779,7 +779,8 @@ export async function getLayerFile(env: Env, id: string, file: string): Promise<
 const IMAGE_TYPES: Array<[magic: number[], type: string]> = [
   [[0x89, 0x50, 0x4e, 0x47], "image/png"],
   [[0xff, 0xd8, 0xff], "image/jpeg"],
-  [[0x52, 0x49, 0x46, 0x46], "image/webp"],
+  // RIFF....WEBP: RIFF alone is also WAV and AVI.
+  [[0x52, 0x49, 0x46, 0x46, -1, -1, -1, -1, 0x57, 0x45, 0x42, 0x50], "image/webp"],
 ];
 
 /**
@@ -806,7 +807,7 @@ export async function setPhotoLayers(
   if (!parsed.success) throw new HttpError(400, `Camadas inválidas: ${parsed.error.issues[0]?.message}`);
   const layout = { ...parsed.data, v: Date.now().toString(36) };
   for (const [file, bytes] of Object.entries(input.files)) {
-    const type = IMAGE_TYPES.find(([magic]) => magic.every((byte, at) => bytes[at] === byte))?.[1];
+    const type = IMAGE_TYPES.find(([magic]) => magic.every((byte, at) => byte < 0 || bytes[at] === byte))?.[1];
     if (!LAYER_FILE.test(file) || !type) {
       throw new HttpError(400, `Arquivo inválido: ${file}`);
     }

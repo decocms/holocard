@@ -52,7 +52,7 @@ describe("the renderer", () => {
 
   test("the layers move with the tilt, and not at all for who asked for less motion", () => {
     const html = renderCardDocument(card, { ...hosted, photoLayers });
-    expect(html).toContain(".azu-layer{position:absolute;translate:calc((50% - var(--mx))*var(--d)*.09)");
+    expect(html).toContain(".azu-layer{position:absolute;isolation:isolate;translate:calc((50% - var(--mx))*var(--d)*.09)");
     expect(html).toContain("@media (prefers-reduced-motion:reduce){.azu-layer{translate:none}}");
     expect(html).toContain("@media (prefers-reduced-motion:no-preference){.azu-layer-foil{animation:azu-drift");
   });
@@ -117,6 +117,10 @@ describe("the owner attaches layers", () => {
     await expect(
       setPhotoLayers(env, { id: made.id, layout, files: { ...files, "front.png": new Uint8Array([60, 115]) }, origin: input.origin }),
     ).rejects.toThrow("Arquivo inválido: front.png");
+    const wav = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45]);
+    await expect(
+      setPhotoLayers(env, { id: made.id, layout, files: { ...files, "front.png": wav }, origin: input.origin }),
+    ).rejects.toThrow("Arquivo inválido: front.png");
     const aurora = await createCard(env, { ...input, manifest: { ...card, template: "aurora" } });
     await expect(setPhotoLayers(env, { id: aurora.id, layout, files, origin: input.origin })).rejects.toThrow("azulejo");
   });
@@ -127,6 +131,19 @@ describe("the owner attaches layers", () => {
     await setPhotoLayers(env, { id: made.id, layout, files, origin: input.origin });
     await setPhotoLayers(env, { id: made.id, layout: null, files: {}, origin: input.origin });
     expect([...objects.keys()].filter((key) => key.includes("/layers/"))).toEqual([]);
+    expect(String(objects.get(`cards/${made.id}/index.html`))).not.toContain("azu-layer");
+  });
+
+  test("an R2 error reading the layout publishes the flat photo instead of failing", async () => {
+    const { env, objects } = createEnv();
+    const made = await createCard(env, { ...input, manifest: card });
+    await setPhotoLayers(env, { id: made.id, layout, files, origin: input.origin });
+    const get = env.CARDS.get.bind(env.CARDS);
+    env.CARDS.get = (async (key: string) => {
+      if (key.endsWith("layout.json")) throw new Error("R2 down");
+      return get(key);
+    }) as typeof env.CARDS.get;
+    await setPhotoLayers(env, { id: made.id, layout, files: {}, origin: input.origin });
     expect(String(objects.get(`cards/${made.id}/index.html`))).not.toContain("azu-layer");
   });
 });

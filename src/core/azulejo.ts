@@ -366,7 +366,7 @@ export const AZULEJO_STYLES = String.raw`
  */
 export const AZULEJO_LAYER_STYLES = String.raw`
 .azu-layers{position:absolute;top:calc((var(--rows,4)*100px - 500px)*var(--ly,.5));left:0;width:400px;height:500px;pointer-events:none}
-.azu-layer{position:absolute;translate:calc((50% - var(--mx))*var(--d)*.09) calc((50% - var(--my))*var(--d)*.06)}
+.azu-layer{position:absolute;isolation:isolate;translate:calc((50% - var(--mx))*var(--d)*.09) calc((50% - var(--my))*var(--d)*.06)}
 .azu-layer>img{display:block;width:100%;height:100%}
 .azu-layer.is-cut{-webkit-mask:var(--mask) 0 0/100% 100% no-repeat;mask:var(--mask) 0 0/100% 100% no-repeat}
 .azu-layer-foil{--x:calc(var(--posx) + var(--drift));position:absolute;inset:0;background:repeating-linear-gradient(115deg,oklch(.62 .2 350) 0,oklch(.7 .16 85) 7%,oklch(.68 .19 150) 14%,oklch(.64 .15 205) 21%,oklch(.56 .2 285) 28%,oklch(.62 .2 350) 35%) var(--x) var(--posy)/300% 300%;-webkit-mask:var(--foil) 0 0/100% 100% no-repeat;mask:var(--foil) 0 0/100% 100% no-repeat;mix-blend-mode:color-dodge;opacity:calc(.5 + var(--active)*.5)}
