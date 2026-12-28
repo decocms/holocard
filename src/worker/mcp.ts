@@ -223,7 +223,8 @@ const tools: ToolDefinition[] = [
         id: requiredString(input.id, "id", 64),
         layout: input.layout ?? null,
         files: Object.fromEntries(
-          Object.entries((input.files ?? {}) as Record<string, unknown>).map(([name, value]) => [
+          // At most three files a layer: each is held decoded in memory until it is stored.
+          limitedEntries((input.files ?? {}) as Record<string, unknown>, 12).map(([name, value]) => [
             name,
             decodeBase64(requiredString(value, name, 6_000_000)),
           ]),
@@ -506,6 +507,12 @@ function isPrivateHost(hostname: string): boolean {
 
 function rpcError(id: number | string | null, code: number, message: string) {
   return { jsonrpc: "2.0", id, error: { code, message } };
+}
+
+function limitedEntries(value: Record<string, unknown>, max: number): Array<[string, unknown]> {
+  const entries = Object.entries(value);
+  if (entries.length > max) throw new Error(`At most ${max} files per call`);
+  return entries;
 }
 
 function decodeBase64(value: string): Uint8Array {
