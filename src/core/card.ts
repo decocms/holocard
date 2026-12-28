@@ -1,6 +1,7 @@
 import { renderSVG } from "uqr";
 import {
   askedRows,
+  AZULEJO_LAYER_STYLES,
   AZULEJO_SCRIPT,
   AZULEJO_STYLES,
   azulejoColors,
@@ -17,7 +18,7 @@ import { brCode } from "./brcode";
 import { caixinhaShareText } from "./caixinha";
 import { type CardLink, LINK_LABELS, linkDetail, linkHref, proShareText } from "./profissional";
 import { CARD_STYLES, whatsappUrl } from "./card-styles";
-import { type CardManifest, CardManifestSchema } from "./types";
+import { type CardManifest, CardManifestSchema, type PhotoLayers } from "./types";
 
 /**
  * The phone's own tilt, in card degrees [rx, ry]. The neutral is not the first reading but a
@@ -701,15 +702,22 @@ export function parseManifest(value: unknown): CardManifest {
   return CardManifestSchema.parse(value);
 }
 
+/** The layers of the photo and the folder their files are served from (ends in "/"). */
+export interface PhotoLayersOption {
+  layout: PhotoLayers;
+  dir: string;
+}
+
 export function renderCardMarkup(
   manifestInput: CardManifest,
   photoUrl: string,
   productUrl = "/",
   paid = false,
+  layers?: PhotoLayersOption,
 ): string {
   const manifest = parseManifest(manifestInput);
   const finishes = paid ? (manifest.finishes ?? []) : [];
-  if (manifest.template === "azulejo") return renderAzulejo(manifest, photoUrl, productUrl, paid, finishes);
+  if (manifest.template === "azulejo") return renderAzulejo(manifest, photoUrl, productUrl, paid, finishes, layers);
   return `<div class="holo-stage holo-stage--standalone">
   <input class="holo-flip-toggle" id="holo-flip" type="checkbox" aria-label="Virar o cartão" />
   <label class="holo-card" for="holo-flip" data-template="${manifest.template}" data-accent="${manifest.accent}" data-frame="${manifest.frame}" data-pattern="${manifest.pattern}"${finishes.length ? ` data-finishes="${finishes.join(" ")}"` : ""} style="--photo-height:${manifest.photoHeight}%;--photo-x:${manifest.photoPositionX}%;--photo-y:${manifest.photoPositionY}%;--custom-color:${manifest.customColor}">
@@ -759,6 +767,7 @@ function renderAzulejo(
   productUrl: string,
   paid: boolean,
   finishes: string[],
+  layers?: PhotoLayersOption,
 ): string {
   const { left, right } = azulejoStrips(manifest, !paid);
   const rows = photoRows(manifest);
@@ -770,7 +779,7 @@ function renderAzulejo(
       <span class="holo-face holo-face--front${finishes.includes("frame") ? " azu-foil" : ""}">
         <span class="azu">
           <span class="azu-left azu-foil" aria-hidden="true">${left}</span>
-          <span class="azu-photo"><img class="holo-photo" src="${escapeHtml(photoUrl)}" alt="" /></span>
+          <span class="azu-photo"><img class="holo-photo" src="${escapeHtml(photoUrl)}" alt="" />${layers ? photoLayers(layers, photoUrl) : ""}</span>
           <span class="azu-right azu-foil" aria-hidden="true">${right}</span>
           ${finishes.includes("snow") ? `<span class="holo-snow" aria-hidden="true"></span>` : ""}
           <span class="azu-copy">
@@ -789,6 +798,22 @@ function renderAzulejo(
     </span>
   </label>
 </div>`;
+}
+
+/**
+ * Over the flat photo, which stays under them: if any layer or cut fails to load, the layers
+ * go and the flat photo is the card again.
+ */
+function photoLayers({ layout, dir }: PhotoLayersOption, photoUrl: string): string {
+  const url = (file: string) => escapeHtml(file === "photo" ? photoUrl : `${dir}${file}?v=${layout.v}`);
+  const fallback = `onerror="this.closest('.azu-layers')?.remove()"`;
+  const layers = layout.layers.map(({ src, mask, foil, box: [x, y, w, h], depth }) => {
+    const shine = foil === "self" ? (mask ?? src) : foil;
+    return `<span class="azu-layer${mask ? " is-cut" : ""}" style="left:${x}%;top:${y}%;width:${w}%;height:${h}%;--d:${depth}${mask ? `;--mask:url(&quot;${url(mask)}&quot;)` : ""}"><img src="${url(src)}" alt="" ${fallback} />${
+      mask ? `<img src="${url(mask)}" alt="" hidden ${fallback} />` : ""
+    }${shine ? `<span class="azu-layer-foil"${foil === "self" ? " data-self" : ""} style="--foil:url(&quot;${url(shine)}&quot;)"></span>` : ""}</span>`;
+  });
+  return `<span class="azu-layers" aria-hidden="true" style="--ly:${layout.y / 100}">${layers.join("")}</span>`;
 }
 
 // On top of the page every card has: the colors of the theme, the closed card as a wall of
@@ -848,6 +873,8 @@ interface RenderDocumentOptions {
   actions?: { createUrl: string; reportUrl: string };
   /** For a file that travels alone: the latin font as a data URL. Hosted cards use the site's. */
   fontUrl?: string;
+  /** Azulejo only: the photo drawn as layers, set by the owner. */
+  photoLayers?: PhotoLayersOption;
 }
 
 export function renderCardDocument(
@@ -989,14 +1016,14 @@ export function renderCardDocument(
   ${pix ? CAIXINHA_STYLES : ""}${
     azulejo
       ? `${fontFaces(assetOrigin, fontUrl)}
-  :root{${vars}}${AZULEJO_STYLES}${AZULEJO_PAGE_STYLES}${pix ? AZULEJO_CAIXINHA_STYLES : ""}`
+  :root{${vars}}${AZULEJO_STYLES}${options.photoLayers ? AZULEJO_LAYER_STYLES : ""}${AZULEJO_PAGE_STYLES}${pix ? AZULEJO_CAIXINHA_STYLES : ""}`
       : ""
   }${links ? PRO_STYLES : ""}${proMore ? PRO_MORE_STYLES : ""}</style>
 </head>
 <body${azulejo ? ' data-template="azulejo"' : ""} data-accent="${manifest.accent}" style="--custom-color:${manifest.customColor}">
   <main class="page">
     <div class="holo-published-card"${azulejo || links ? "" : ' inert aria-hidden="true"'}>
-      ${renderCardMarkup(manifest, options.photoUrl, productUrl, options.paid)}
+      ${renderCardMarkup(manifest, options.photoUrl, productUrl, options.paid, options.photoLayers)}
     </div>${proMore && links ? "" : links ? renderLinks(links) : `
     <div class="holo-reveal">
       <button class="holo-reveal-button" type="button" aria-label="Deslize para abrir o cartão e ativar movimento">
