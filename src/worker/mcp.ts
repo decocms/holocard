@@ -245,7 +245,7 @@ const tools: ToolDefinition[] = [
   {
     name: "set_card_photo",
     description:
-      "Replace the photo of a published card from an HTTPS JPG URL (this site's own /exemplos/*.jpg and /media/<id>/photo work too). Same id, slug and URL. Moderated like a new card. Resets the photo framing to the default, takes the photo layers off and drops the WhatsApp preview (it falls back to the new photo; send a new one with set_social_image if you want).",
+      "Replace the photo of a published card from an HTTPS JPG URL (this site's own /exemplos/*.jpg and /media/<id>/photo work too). Same id, slug and URL. Moderated like a new card. Resets the photo framing to the default, takes the photo layers off (a custom back and the brand stay) and drops the WhatsApp preview (it falls back to the new photo; send a new one with set_social_image if you want).",
     inputSchema: objectSchema(
       {
         id: { type: "string" },
