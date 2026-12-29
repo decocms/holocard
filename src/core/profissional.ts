@@ -102,6 +102,62 @@ export function linkDetail({ kind, value }: CardLink): string {
   return value;
 }
 
+/**
+ * Links any card may carry under it, like a linktree: a label, one of the icons of the contacts
+ * above (or a plain link) and where it goes. Every one opens in a new tab.
+ */
+export const CARD_LINK_ICONS = [...LINK_KINDS, "link"] as const;
+export type CardLinkIcon = (typeof CARD_LINK_ICONS)[number];
+export const CARD_LINKS_MAX = 8;
+export const CARD_LINK_LABEL_MAX = 40;
+export const CARD_LINK_ICON_LABELS: Record<CardLinkIcon, string> = { ...LINK_LABELS, telefone: "Telefone", link: "Link" };
+
+/**
+ * Where a card link may go, as it is stored and published, or null: http(s), or tel:/mailto: read
+ * the way the contacts of a cartão profissional are. Anything else (javascript:, data:…) is refused.
+ */
+export function readCardLinkUrl(raw: string): string | null {
+  const typed = raw.trim();
+  const scheme = typed.match(/^(tel|mailto):(.*)$/i);
+  if (scheme) {
+    const tel = scheme[1].toLowerCase() === "tel";
+    const value = readLink(tel ? "telefone" : "email", scheme[2]);
+    return value && (tel ? `tel:+${value}` : `mailto:${value}`);
+  }
+  return readSite(typed);
+}
+
+export interface CardLinkItem {
+  label: string;
+  icon: CardLinkIcon;
+  url: string;
+}
+
+/**
+ * Links as typed in the editor or sent over MCP: empty rows left out, each url read by
+ * readCardLinkUrl. Returns the first thing to fix as a string.
+ */
+export function readCardLinks(typed: Array<{ label: string; icon?: CardLinkIcon; url: string }>): CardLinkItem[] | string {
+  const rows = typed.filter(({ label, url }) => label.trim() || url.trim());
+  if (rows.length > CARD_LINKS_MAX) return `Um cartão pode ter até ${CARD_LINKS_MAX} links.`;
+  const links: CardLinkItem[] = [];
+  for (const { label, icon = "link", url } of rows) {
+    const name = label.replace(/\s+/g, " ").trim();
+    if (!name || name.length > CARD_LINK_LABEL_MAX) return `Dê a cada link um nome de até ${CARD_LINK_LABEL_MAX} letras.`;
+    const href = readCardLinkUrl(url);
+    if (!href) return `Confira o endereço do link “${name}”. Use um site (https://…), tel: ou mailto:.`;
+    links.push({ label: name, icon, url: href });
+  }
+  return links;
+}
+
+/** The second line of a card link button: where it goes, without the noise of a URL. */
+export function cardLinkDetail(url: string): string {
+  if (url.startsWith("tel:+")) return linkDetail({ kind: "telefone", value: url.slice(5) });
+  if (url.startsWith("mailto:")) return url.slice(7);
+  return new URL(url).hostname.replace(/^www\./, "");
+}
+
 export type ServiceGroup = NonNullable<CardManifest["services"]>[number];
 
 /** The headings the creator starts with. The person may rename them. */

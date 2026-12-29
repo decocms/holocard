@@ -3,6 +3,7 @@ import { brText, PIX_KEY_LABELS, type PixKey, readPixKey } from "@/core/brcode";
 import { caixinhaManifest, JOB_MAX } from "@/core/caixinha";
 import {
   type CardLink,
+  CARD_LINK_ICONS,
   LINK_KINDS,
   LINK_LABELS,
   proManifest,
@@ -21,6 +22,7 @@ import {
   CARD_CACHE_CONTROL,
   CARD_CACHE_NAME,
   consumeEditLimit,
+  cardLinksInput,
   consumeUnlockLimit,
   createCard,
   deleteCard,
@@ -87,6 +89,18 @@ app.post("/api/cards", async (context) => {
   const written = theme && (theme !== "natal" || form.has("message"));
   const words =
     theme === "caixinha" ? caixinhaCard(form) : theme === "profissional" ? proCard(form) : written ? writtenCard(form, theme) : modelRequest(form);
+  // Optional: a JSON list of {label, icon, url}, read with the same rules as an edit.
+  const typedLinks = form.get("cardLinks");
+  let cardLinks: CardManifest["cardLinks"];
+  if (typeof typedLinks === "string" && typedLinks) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(typedLinks);
+    } catch {
+      throw new HttpError(400, "Confira os links embaixo do cartão.");
+    }
+    cardLinks = cardLinksInput(parsed);
+  }
   if (photo instanceof File && photo.size > 8 * 1024 * 1024) throw new HttpError(413, "A foto deve ter no máximo 8 MB.");
   const bytes = photo instanceof File ? await photo.arrayBuffer() : await animalPhoto(context.env, context.req.url, animal);
   requireJpeg(bytes);
@@ -102,6 +116,7 @@ app.post("/api/cards", async (context) => {
       christmas: theme === "natal",
       theme,
       picture: animal ? "animal" : ["own", "animal"].find((kind) => kind === form.get("picture")),
+      cardLinks,
     }),
   );
   return noStoreJson({ card }, 201);
@@ -358,7 +373,7 @@ app.post("/e", async (context) => {
         path: typeof body.path === "string" ? body.path.slice(0, 256) : undefined,
         dims: {
           from: eventSource(body.from) ?? "unknown",
-          ...(name === "link_click" && { kind: [...LINK_KINDS, "pix"].find((kind) => kind === body.kind) ?? "unknown" }),
+          ...(name === "link_click" && { kind: [...CARD_LINK_ICONS, "pix"].find((kind) => kind === body.kind) ?? "unknown" }),
           ...((name === "preview_open" || name === "agent_prompt_copy") && {
             kind: ["normal", "natal", "caixinha", "profissional"].find((kind) => kind === body.kind) ?? "unknown",
           }),
@@ -577,6 +592,7 @@ async function cardForm(request: Request): Promise<FormData> {
     if (name === "photo") continue;
     if (typeof value === "string") form.set(name, value);
     else if (value === true) form.set(name, "yes");
+    else if (name === "cardLinks" && Array.isArray(value)) form.set(name, JSON.stringify(value));
   }
   // Only agents send JSON: counted as "api" unless they say otherwise.
   if (!form.has("from")) form.set("from", "api");

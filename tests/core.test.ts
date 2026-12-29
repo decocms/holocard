@@ -97,5 +97,30 @@ describe("renderer", () => {
     expect(html).toContain(encodeURIComponent("https://example.com/feliz"));
     expect(html).toContain('href="https://example.com/denunciar/1"');
     expect(html).not.toContain('"><b>');
+    // Recipients by default: WhatsApp hidden, the plain link to make one stays.
+    expect(html).toContain('rel="noopener" hidden>Mandar no WhatsApp');
+    expect(html).toContain('data-event="card_cta_click" href="https://example.com/?de=cartao&quot;&gt;&lt;b&gt;">Fazer meu holocard</a>');
+  });
+
+  test("only the browser that made the card gets the WhatsApp button back", () => {
+    const html = renderCardDocument(manifest, {
+      photoUrl: "https://example.com/photo.jpg",
+      actions: { createUrl: "https://example.com/", reportUrl: "https://example.com/denunciar/abc" },
+    });
+    const script = html.match(/<\/nav>\s*<script>(.*?)<\/script>/s)?.[1] ?? "";
+    const run = (stored: Record<string, unknown>) => {
+      const whatsapp = { hidden: true };
+      const nav = {
+        querySelector: (selector: string) =>
+          ({ ".card-action-quiet": { pathname: "/denunciar/abc" }, ".card-action-whatsapp": whatsapp })[selector],
+      };
+      const localStorage = { getItem: (key: string) => (key in stored ? JSON.stringify(stored[key]) : null) };
+      new Function("document", "localStorage", script)({ currentScript: { previousElementSibling: nav } }, localStorage);
+      return !whatsapp.hidden;
+    };
+    expect(run({})).toBe(false);
+    expect(run({ "holocard:cards": [{ id: "other" }] })).toBe(false);
+    expect(run({ "holocard:cards": [{ id: "other" }, { id: "abc" }] })).toBe(true);
+    expect(run({ "holocard:last-card": { id: "abc" } })).toBe(true);
   });
 });
