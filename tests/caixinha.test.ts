@@ -481,7 +481,7 @@ describe("every other card", () => {
     const { card } = await app.create({ theme: "natal", message: "Feliz Natal" });
     expect(card.manifest.pix).toBeUndefined(); // the Pix fields of the form are ignored
     expect(app.html(card.id)).not.toContain("pix");
-    expect(app.html(card.id)).toContain("Fazer um para a minha família");
+    expect(app.html(card.id)).toContain("Fazer meu holocard");
   });
 
   test("cannot take the address of the page", async () => {

@@ -865,6 +865,13 @@ const AZULEJO_CAIXINHA_STYLES = `
   .pix-box :focus-visible{outline-color:var(--dark)}
 `;
 
+/**
+ * WhatsApp is for whoever made the card: the browser that created it keeps it in
+ * localStorage (src/client/saved.ts), same origin. Everyone else does not see it.
+ * The card id is the last part of the report link.
+ */
+const CREATOR_SCRIPT = `try{const n=document.currentScript.previousElementSibling,id=n.querySelector(".card-action-quiet").pathname.split("/").pop();if([].concat(JSON.parse(localStorage.getItem("holocard:cards")),JSON.parse(localStorage.getItem("holocard:last-card"))).some((c)=>c&&c.id===id)){n.querySelector(".card-action-whatsapp").hidden=false}}catch{}`;
+
 interface RenderDocumentOptions {
   photoUrl: string;
   canonicalUrl?: string;
@@ -906,10 +913,11 @@ export function renderCardDocument(
   const actionsHtml = options.actions
     ? `
     <nav class="card-actions" aria-label="Opções do cartão">
-      <a class="card-action-whatsapp" data-event="share_whatsapp" href="${escapeHtml(whatsappUrl(shareText))}" target="_blank" rel="noopener">Mandar no WhatsApp</a>
-      <a data-event="card_cta_click" href="${escapeHtml(options.actions.createUrl)}">${pix ? "Fazer a minha caixinha" : links ? "Fazer o meu cartão profissional" : "Fazer um para a minha família"}</a>
+      <a class="card-action-whatsapp" data-event="share_whatsapp" href="${escapeHtml(whatsappUrl(shareText))}" target="_blank" rel="noopener" hidden>Mandar no WhatsApp</a>
+      <a data-event="card_cta_click" href="${escapeHtml(options.actions.createUrl)}">Fazer meu holocard</a>
       <a class="card-action-quiet" data-event="report_click" href="${escapeHtml(options.actions.reportUrl)}">Denunciar</a>
-    </nav>`
+    </nav>
+    <script>${CREATOR_SCRIPT}</script>`
     : "";
   const description = manifest.message.replace(/\s+/g, " ").slice(0, 180);
   const structuredData = JSON.stringify({
@@ -975,6 +983,7 @@ export function renderCardDocument(
   .holo-published-card[data-revealed="true"] ~ .card-actions{visibility:visible}
   .card-actions a{display:inline-flex;align-items:center;min-height:44px;color:white;font-size:.95rem;font-weight:700;text-underline-offset:4px}
   .card-actions a:focus-visible{outline:3px solid white;outline-offset:3px}
+  .card-actions [hidden]{display:none}
   .card-actions .card-action-whatsapp{flex:1 0 100%;justify-content:center;min-height:50px;border-radius:14px;color:oklch(.2 .05 155);background:oklch(.8 .19 150);font-size:1.05rem;text-decoration:none}
   .card-actions .card-action-quiet{color:oklch(1 0 0/.82);font-size:.85rem;font-weight:400}
   @media (orientation:portrait) and (max-height:520px){.card-actions{gap:0 12px}.card-actions .card-action-whatsapp{min-height:44px}.card-actions a{font-size:.8rem}.card-actions .card-action-quiet{font-size:.75rem}}

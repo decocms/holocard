@@ -4,7 +4,9 @@
 // card's script when it is next published. The look did not change. Moved a second time on
 // purpose: the phone photo shimmer and the sealed-envelope shimmer play 3 times and rest instead of
 // looping forever (CPU while idle), and the photo shimmer waits for the envelope to open. Only
-// animation iteration counts, fill and play state changed.
+// animation iteration counts, fill and play state changed. Moved a third time on purpose: "Mandar no
+// WhatsApp" shows only in the browser that made the card, and the link to make one reads "Fazer meu
+// holocard" on every card. Only the links under a hosted card changed.
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { renderCardDocument, renderCardMarkup } from "../src/core/card";
@@ -89,9 +91,9 @@ test("a manifest from before a field existed still reads with the old look", () 
 
 const GOLDEN = {
   templates: {
-    aurora: "6b2a8074b9d4f5b84d3dbad430f0114d6ebe49722e7358a6283a4b1d7eb12c1d",
-    confetti: "244d53c46726fb375456e20936ce6ee18787c24a805a6760fb17d5f42a6c059e",
-    keepsake: "8199502eda7b17e9a79a56861c97956fd13509e4aefb332d1cebb717e3c61cfc",
+    aurora: "823db8f7140b0254b8de6bd4b29f0f6cccabe7d6d06aef3eb2c717149c010cb6",
+    confetti: "b5635e534123bbb4d8f970a833fbcdd2786b77c67b93c9b1d06bd40f171c0ff9",
+    keepsake: "08a0532370b51018c31f88652d43c55b02f00b6d544c10456d1e0818b887ad95",
   },
-  caixinha: "673e1f6a5e6898df13492005dff282a56012fc7ca35e78791240b7828bfc15bb",
+  caixinha: "06a80b87b3712a7f340b4d7179024de84577b2e28a7cf2167219f00a4daa22bf",
 };
