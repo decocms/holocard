@@ -23,6 +23,7 @@ import {
   CARD_CACHE_CONTROL,
   CARD_CACHE_NAME,
   consumeEditLimit,
+  replaceCardPhoto,
   cardLinksInput,
   consumeUnlockLimit,
   createCard,
@@ -200,6 +201,27 @@ app.put("/api/cards/:id/social", async (context) => {
     bytes,
     resolveOrigin(context.req.raw, context.env),
   );
+  return noStoreJson({ card });
+});
+
+app.put("/api/cards/:id/photo", async (context) => {
+  const editToken = context.req.header("x-edit-token");
+  if (!editToken) throw new HttpError(401, "Chave de edição ausente.");
+  const form = await context.req.raw.formData().catch(() => null);
+  const photo = form?.get("photo");
+  if (!(photo instanceof File)) throw new HttpError(400, "Escolha uma foto.");
+  if (form?.get("consent") !== "yes") throw new HttpError(400, "Confirme que você é maior de 18 e pode publicar esta foto.");
+  if (photo.size > 8 * 1024 * 1024) throw new HttpError(413, "A foto deve ter no máximo 8 MB.");
+  const bytes = await photo.arrayBuffer();
+  requireJpeg(bytes);
+  await consumeEditLimit(context.env, context.req.raw);
+  const card = await replaceCardPhoto(context.env, {
+    id: context.req.param("id"),
+    photo: bytes,
+    editToken,
+    origin: resolveOrigin(context.req.raw, context.env),
+    from: "web",
+  });
   return noStoreJson({ card });
 });
 
