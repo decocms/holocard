@@ -648,43 +648,66 @@ const LINK_ICONS: Record<CardLinkIcon, string> = {
 // On a card that is not a cartão profissional: the list comes right after the card (and its Pix),
 // and the actions sit at the bottom, like on a card without links; the card and its list are
 // centered in the space above them. The empty 1fr rows take that space, and fold to nothing when
-// the list is long and the page scrolls. The list waits for the opening to pass over it, then
-// fades in. On a wide screen the list goes beside the card only when it does not fit under a card
-// at least 500px tall: each link is 68px plus a 10px gap, and the padding, the four gaps and the
-// actions take 124px. A caixinha's Pix never fits, so with one the list is always beside the card.
+// the list is long and the page scrolls. The opening passes over the hidden list, which appears at
+// once when it ends (CARD_LINKS_SCRIPT), and then leans a fifth as much as the card when it tilts.
+// On a wide screen the list goes beside the card only when it does not fit under a card at least
+// 500px tall: each link is 68px plus a 10px gap, and the padding, the four gaps, the 14px more
+// above the list and the actions take 138px. A caixinha's Pix never fits, so with one the list is
+// always beside the card.
 function cardLinksStyles(count: number, pix: boolean): string {
   const list = count * 78 - 10;
   const wide = "(min-width:860px) and (min-height:521px)";
   return `
-  .card-links{visibility:hidden}
-  .holo-published-card[data-revealed="true"] ~ .card-links{visibility:visible;animation:card-links-in 450ms ease-out 700ms both}
-  @keyframes card-links-in{from{opacity:0;transform:translateY(12px)}}
-  @media (prefers-reduced-motion:reduce){.holo-published-card[data-revealed="true"] ~ .card-links{animation:none}}
+  .card-links{visibility:hidden;margin-top:14px;transform:perspective(900px) rotateX(calc(var(--rx,0deg)*.2)) rotateY(calc(var(--ry,0deg)*.2))}
+  .card-links.is-shown{visibility:visible}
+  @media (prefers-reduced-motion:reduce){.holo-published-card[data-revealed="true"] ~ .card-links{visibility:visible}}
   .page.page:has(.card-actions){grid-template-rows:1fr auto auto 1fr auto}
   .page.page:has(.pix-box){grid-template-rows:1fr auto auto auto 1fr auto}
   .holo-published-card,.holo-reveal{grid-row:2}
   .pix-box{grid-row:-5}
   .card-links{grid-row:-4}
   .card-actions{grid-row:-2}${pix ? "" : `
-  @media ${wide} and (min-height:${624 + list}px){
-    .page{--card-width:min(560px,(var(--app-height,100vh) - ${124 + list}px)*5/7)}
+  @media ${wide} and (min-height:${638 + list}px){
+    .page{--card-width:min(560px,(var(--app-height,100vh) - ${138 + list}px)*5/7)}
   }`}
-  @media ${wide}${pix ? "" : ` and (max-height:${623 + list}px)`}{
+  @media ${wide}${pix ? "" : ` and (max-height:${637 + list}px)`}{
     .page{--card-width:min(48vw,560px,max(300px,(var(--app-height,100vh) - 100px)*5/7))}
     .page.page:has(.card-actions){grid-template-columns:auto 400px;align-content:stretch;gap:16px 56px}
     .holo-published-card,.holo-reveal{grid-area:1/1/-2/2;align-self:center}
     .pix-box,.card-links{grid-column:2;width:100%}
+    .card-links{margin-top:0}
     .card-actions{grid-column:1/-1;justify-self:center}
   }
 `;
 }
 
-/** Counts a click on a link by its icon only: never the URL. */
+/**
+ * Counts a click on a link by its icon only: never the URL. Shows the list the moment the opening's
+ * lower half lands (or the reveal is hidden, as with reduced motion), and copies the card's tilt to
+ * it: no listener of its own, it follows what the card's script writes.
+ */
 const CARD_LINKS_SCRIPT = `
-document.querySelector(".card-links")?.addEventListener("click", (event) => {
-  const kind = event.target.closest("[data-kind]")?.dataset.kind;
-  if (kind) navigator.sendBeacon?.("/e", JSON.stringify({ name: "link_click", path: location.pathname, from: "cartao", kind }));
-});
+(() => {
+  const links = document.querySelector(".card-links");
+  const reveal = document.querySelector(".holo-reveal");
+  const card = document.querySelector(".holo-card");
+  if (!links) return;
+  links.addEventListener("click", (event) => {
+    const kind = event.target.closest("[data-kind]")?.dataset.kind;
+    if (kind) navigator.sendBeacon?.("/e", JSON.stringify({ name: "link_click", path: location.pathname, from: "cartao", kind }));
+  });
+  const show = () => links.classList.add("is-shown");
+  if (!reveal) show();
+  reveal?.addEventListener("animationend", (event) => {
+    if (/^(holo-reveal|azu-open)-bottom$/.test(event.animationName)) show();
+  });
+  const observer = new MutationObserver(() => {
+    if (!reveal || reveal.hidden) show();
+    for (const name of ["--rx", "--ry"]) links.style.setProperty(name, card?.style.getPropertyValue(name) || "0deg");
+  });
+  if (reveal) observer.observe(reveal, { attributes: true, attributeFilter: ["hidden"] });
+  if (card) observer.observe(card, { attributes: true, attributeFilter: ["style"] });
+})();
 `;
 
 /** One button of the list: the contacts of a cartão profissional and the links under any card share it. */
