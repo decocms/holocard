@@ -7,6 +7,11 @@ export interface Brand {
   name: string;
   /** Ground of the back. */
   ground: string;
+  /**
+   * The six colors of an azulejo card (see Palette in azulejo.ts) in place of the theme's: the page,
+   * its wall, the browser bars, the tiles and the words' panel. The theme keeps its shapes.
+   */
+  palette: { deep: string; mid: string; dark: string; hot: string; pale: string; pop: string };
   /** The logo, as fixed SVG markup, drawn at the center of the back, in front of the relief. */
   logo: string;
   /** CSS mask of the logo's outline only: where its foil sweep shines. */
@@ -37,6 +42,9 @@ export const BRANDS = {
   deco: {
     name: "deco",
     ground: DECO_GREEN,
+    // deco greens (the d chat bubble sheet in deco-design, and @decocms/ui) with lime for the loud
+    // tiles; the words sit on lime tint (--brand-lime-tint) in the darkest green.
+    palette: { deep: DECO_GREEN, mid: "#0e5a27", dark: "#052e12", hot: DECO_LIME, pale: "#eff6cc", pop: DECO_LIME },
     logo: `<svg class="azu-brand-word" viewBox="0 0 49 20" role="img" aria-label="deco"><path d="${DECO_OUTLINE}" fill="${DECO_LIME}"/><path d="${DECO_LETTERS}" fill="${DECO_GREEN}"/></svg>`,
     logoFoil: outlineMask("0 0 49 20", DECO_OUTLINE, DECO_LETTERS),
     // Rio from Guanabara Bay (Corcovado and the hills, Pão de Açúcar, the sea), drawn once by

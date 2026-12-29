@@ -1,6 +1,7 @@
 // The azulejo template: a card of 5 by 7 square tiles. The photo takes a block of them, the
 // words another, and the rest is a small family of shapes per theme, some cut out of foil.
 // Nothing here touches the older templates, whose pages are already out there.
+import { BRANDS } from "./brands";
 import type { CardManifest } from "./types";
 
 type Accent = CardManifest["accent"];
@@ -132,9 +133,11 @@ function customColors(color: string): Palette {
   );
 }
 
-type Look = Pick<CardManifest, "accent" | "customColor">;
+type Look = Pick<CardManifest, "accent" | "customColor"> & Partial<Pick<CardManifest, "brand">>;
 
-export function azulejoColors({ accent, customColor }: Look): Palette {
+/** A brand's palette (brands.ts) wins over the theme's and a picked color; the theme keeps its shapes. */
+export function azulejoColors({ accent, customColor, brand }: Look): Palette {
+  if (brand) return BRANDS[brand].palette;
   return accent === "custom" ? customColors(customColor) : FAMILIES[accent].colors;
 }
 
