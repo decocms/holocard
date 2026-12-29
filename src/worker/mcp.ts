@@ -1,8 +1,18 @@
-import { SERVICE_GROUPS_MAX, SERVICE_ITEM_MAX, SERVICE_ITEMS_MAX, SERVICE_TITLE_MAX } from "@/core/profissional";
 import { BRAND_IDS, isBrandId } from "@/core/brands";
 import { CARD_THEMES, isCardTheme, themedManifest } from "@/core/themes";
-import { CardManifestSchema, cardManifestJsonSchema, OWNER_MESSAGE_MAX } from "@/core/types";
 import {
+  CARD_LINK_ICONS,
+  CARD_LINK_LABEL_MAX,
+  CARD_LINKS_MAX,
+  SERVICE_GROUPS_MAX,
+  SERVICE_ITEM_MAX,
+  SERVICE_ITEMS_MAX,
+  SERVICE_TITLE_MAX,
+} from "@/core/profissional";
+import { CardManifestSchema, cardManifestJsonSchema, OWNER_MESSAGE_MAX } from "@/core/types";
+
+import {
+  cardLinksInput,
   createCard,
   deleteCard,
   getPublicCardById,
@@ -21,6 +31,24 @@ import { IMPROVE_TOOLS } from "./improve";
 import { MCP_APP_MIME, readResource, RESOURCES } from "./mcp-resources";
 import { checkOrder, listOrders, refundOrder } from "./pix";
 import { track } from "./track";
+
+/** The links under a card, as create_card and update_card take them. */
+const cardLinksJsonSchema = {
+  type: "array",
+  maxItems: CARD_LINKS_MAX,
+  description: `Buttons under the card, like a linktree; sites open in a new tab. url: https/http, tel:+55… or mailto:. icon defaults to "link".`,
+  items: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      label: { type: "string", minLength: 1, maxLength: CARD_LINK_LABEL_MAX },
+      icon: { type: "string", enum: [...CARD_LINK_ICONS] },
+      url: { type: "string", maxLength: 200 },
+    },
+    required: ["label", "url"],
+  },
+};
+
 
 interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -71,6 +99,7 @@ const tools: ToolDefinition[] = [
           description:
             "True only after the person confirmed: 'sou maior de 18 e posso publicar esta foto'. The card is public to anyone with the link.",
         },
+        cardLinks: cardLinksJsonSchema,
       },
       ["imageUrl", "password", "consent"],
     ),
@@ -79,6 +108,7 @@ const tools: ToolDefinition[] = [
       const signature =
         typeof input.signature === "string" ? input.signature.trim().slice(0, 60) : "";
       const password = requiredPassword(input.password);
+      const cardLinks = cardLinksInput(input.cardLinks);
       if (input.brand !== undefined && !isBrandId(input.brand)) throw new Error(`brand must be one of: ${BRAND_IDS.join(", ")}`);
       if (input.brand !== undefined && input.theme === undefined) throw new Error("brand needs theme and message");
       let words: { prompt: string; manifest?: ReturnType<typeof themedManifest> };
@@ -99,6 +129,7 @@ const tools: ToolDefinition[] = [
       const photo = await downloadImage(imageUrl);
       // The whole /mcp route is behind the owner's token, so a brand here is the owner's.
       return createCard(env, {
+        cardLinks,
         ...words,
         signature,
         password,
@@ -137,7 +168,7 @@ const tools: ToolDefinition[] = [
   {
     name: "update_card",
     description:
-      "Save direct text and design edits without consuming an AI revision. Send the whole manifest from get_card with your changes; finishes, links, services and proPix left out stay as they are. On a cartão profissional, services sets the list beside the card ([] takes it off). A Pix key never changes here without editToken, the card's own edit token: with it, proPix {key, name} sets the professional's Pix (key as banks register it: digits, +55 phone, lowercase e-mail or random key) and proPix null takes it off.",
+      "Save direct text and design edits without consuming an AI revision. Send the whole manifest from get_card with your changes; finishes, links, services, proPix and cardLinks left out stay as they are. cardLinks sets the buttons under any card (null or [] takes them off). On a cartão profissional, services sets the list beside the card ([] takes it off). A Pix key never changes here without editToken, the card's own edit token: with it, proPix {key, name} sets the professional's Pix (key as banks register it: digits, +55 phone, lowercase e-mail or random key) and proPix null takes it off.",
     inputSchema: objectSchema(
       {
         id: { type: "string" },
@@ -160,6 +191,7 @@ const tools: ToolDefinition[] = [
                 required: ["title", "items"],
               },
             },
+            cardLinks: { ...cardLinksJsonSchema, type: ["array", "null"] },
             proPix: {
               type: ["object", "null"],
               additionalProperties: false,
@@ -176,7 +208,10 @@ const tools: ToolDefinition[] = [
       const editToken = input.editToken === undefined ? "" : requiredString(input.editToken, "editToken", 200);
       return updateCardManifest(env, {
         id: requiredString(input.id, "id", 64),
-        manifest: input.manifest,
+        manifest:
+          input.manifest && typeof input.manifest === "object" && "cardLinks" in input.manifest
+            ? { ...input.manifest, cardLinks: cardLinksInput(input.manifest.cardLinks) }
+            : input.manifest,
         origin: resolveOrigin(request, env),
         ...(editToken ? { editToken } : { ownerOverride: true }),
       });

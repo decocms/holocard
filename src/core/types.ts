@@ -2,7 +2,11 @@ import { z } from "zod";
 import { BRAND_IDS } from "./brands";
 import { brText, storedPixKey } from "./brcode";
 import {
+  CARD_LINK_ICONS,
+  CARD_LINK_LABEL_MAX,
+  CARD_LINKS_MAX,
   LINK_KINDS,
+  readCardLinkUrl,
   readLink,
   SERVICE_GROUPS_MAX,
   SERVICE_ITEM_MAX,
@@ -51,6 +55,17 @@ const PixSchema = z.object({
 
 /** One line of the list beside a cartão profissional. */
 const ServiceLine = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\r\n]+$/);
+
+/** The links under any card. Each url is stored as readCardLinkUrl reads it, so the page builds safe links. */
+export const CardLinksSchema = z
+  .array(
+    z.object({
+      label: ServiceLine(CARD_LINK_LABEL_MAX),
+      icon: z.enum(CARD_LINK_ICONS).default("link"),
+      url: z.string().refine((url) => readCardLinkUrl(url) === url),
+    }),
+  )
+  .max(CARD_LINKS_MAX);
 
 /** What anyone can write. The owner can go further over the admin MCP, up to OWNER_MESSAGE_MAX. */
 export const MESSAGE_MAX = 320;
@@ -103,6 +118,9 @@ export const CardManifestSchema = z.object({
   // A company's back (brands.ts), azulejo only. Not in cardManifestJsonSchema: only the owner sets it,
   // and createCard, reviseCard and updateCardManifest keep anyone else from changing it.
   brand: z.enum(BRAND_IDS).optional(),
+  // Any card: buttons under it, like a linktree. Not in cardManifestJsonSchema: the text model never
+  // writes a URL. Null in an edit takes them off.
+  cardLinks: CardLinksSchema.nullable().optional(),
 });
 
 export type CardManifest = z.infer<typeof CardManifestSchema>;

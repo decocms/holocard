@@ -467,6 +467,12 @@ export const AZULEJO_SCRIPT = String.raw`
       for (const [t, m, spare] of rows > 3 ? steps : [...steps, ...last]) {
         size(t, m);
         if (free() >= spare) {
+          // Long words: the steps are coarse, so what is left under the title goes to the letters.
+          if (m < .9) {
+            let bigger = m + .06;
+            do size(t, bigger -= .01); while (bigger > m + .005 && free() < 0);
+            if (bigger <= m + .005) size(t, m);
+          }
           copy.removeAttribute("data-over");
           return;
         }

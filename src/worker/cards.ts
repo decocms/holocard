@@ -2,7 +2,9 @@ import { track } from "./track";
 import type { BrandId } from "@/core/brands";
 import { renderCardDocument, slugify } from "@/core/card";
 import type { CardTheme } from "@/core/themes";
+import { CARD_LINK_ICONS, type CardLinkIcon, readCardLinks } from "@/core/profissional";
 import {
+  CardLinksSchema,
   type CardManifest,
   CardManifestSchema,
   INVALID_KEY,
@@ -119,7 +121,26 @@ async function requireSafeContent(
   );
 }
 
-function publishedText({ occasion, title, message, signature, pix, links, proPix, services }: CardManifest): string {
+export /** Links as an agent or the creation form sends them (a URL without https://, a spaced phone) into what the card stores. */
+function cardLinksInput(value: unknown): CardManifest["cardLinks"] {
+  if (value === undefined || value === null) return value;
+  if (!Array.isArray(value)) throw new HttpError(400, "cardLinks must be a list.");
+  const text = (field: unknown) => (typeof field === "string" ? field : "");
+  const links = readCardLinks(
+    value.map((link: Record<string, unknown> | null) => ({
+      label: text(link?.label),
+      url: text(link?.url),
+      // Checked by the schema below: one unknown icon refuses the whole list.
+      icon: (link?.icon ?? "link") as CardLinkIcon,
+    })),
+  );
+  if (typeof links === "string") throw new HttpError(400, links);
+  const parsed = CardLinksSchema.safeParse(links);
+  if (!parsed.success) throw new HttpError(400, `Use um destes ícones: ${CARD_LINK_ICONS.join(", ")}.`);
+  return parsed.data;
+}
+
+function publishedText({ occasion, title, message, signature, pix, links, proPix, services, cardLinks }: CardManifest): string {
   return [
     occasion,
     title,
@@ -129,6 +150,7 @@ function publishedText({ occasion, title, message, signature, pix, links, proPix
     ...(links ?? []).map(({ value }) => value),
     proPix?.name,
     ...(services ?? []).flatMap(({ title, items }) => [title, ...items]),
+    ...(cardLinks ?? []).flatMap(({ label, url }) => [label, url]),
   ]
     .filter(Boolean)
     .join("\n");
@@ -175,6 +197,8 @@ export async function createCard(
     picture?: string;
     /** A company's back. Callers pass it only for the owner: any brand in the manifest is dropped. */
     brand?: BrandId;
+    /** Links under the card, already read by CardLinksSchema. */
+    cardLinks?: CardManifest["cardLinks"];
   },
 ): Promise<PublicCard & { editToken: string }> {
   if (!input.consent) {
@@ -183,6 +207,7 @@ export async function createCard(
   requireJpeg(input.photo);
   const manifest = {
     ...(input.manifest ?? (await createManifest(env, input.prompt, input.signature, input.christmas))),
+    ...(input.cardLinks?.length && { cardLinks: input.cardLinks }),
     brand: input.brand,
   };
   if (manifest.brand && manifest.template !== "azulejo") {
@@ -315,6 +340,7 @@ export async function reviseCard(
   manifest.proPix = current.proPix;
   manifest.services = current.services;
   manifest.brand = current.brand;
+  manifest.cardLinks = current.cardLinks;
   // The model only knows the older templates: here it changes the words, not the look.
   if (current.template === "azulejo") {
     const { template, accent, customColor, frame, pattern, photoHeight, photoPositionX, photoPositionY } = current;
@@ -406,8 +432,10 @@ export async function updateCardManifest(
   // Left out means unchanged; null (or no groups) takes it off.
   if (manifest.proPix === undefined) manifest.proPix = current.proPix;
   if (manifest.services === undefined) manifest.services = current.services;
+  if (manifest.cardLinks === undefined) manifest.cardLinks = current.cardLinks;
   if (!manifest.proPix) delete manifest.proPix;
   if (!manifest.services?.length) delete manifest.services;
+  if (!manifest.cardLinks?.length) delete manifest.cardLinks;
   const text = publishedText(manifest);
   if (text !== publishedText(current)) {
     await requireSafeContent(env, "update", { text, caixinha: Boolean(manifest.pix), profissional: Boolean(manifest.links) });
