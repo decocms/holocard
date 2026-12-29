@@ -311,6 +311,15 @@ export const FONT_STACK = `Anybody,"Anybody Fallback",system-ui,sans-serif`;
  * The inside of the card is always laid out at 500 by 700 and then scaled as one picture, so
  * the lines break at the same words on every screen, in the preview and in the opened card.
  */
+/**
+ * The graphic behind a brand's logo: wave lines rising to the top right, as a mask. What shows
+ * through it is an iridescent gradient that follows the tilt (--posx, --posy) and brightens with it
+ * (--active). Static: nothing moves unless the card does.
+ */
+const BRAND_WAVES = `url("data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 700" preserveAspectRatio="none"><defs><pattern id="w" width="180" height="54" patternUnits="userSpaceOnUse" patternTransform="rotate(-34 250 350)"><path d="M0 27c22-16 68-16 90 0s68 16 90 0" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></pattern></defs><rect width="500" height="700" fill="url(#w)"/></svg>',
+)}")`;
+
 export const AZULEJO_STYLES = String.raw`
 @property --drift{syntax:"<percentage>";inherits:false;initial-value:0%}
 .holo-stage--azulejo{container-type:inline-size;font-family:${FONT_STACK}}
@@ -354,6 +363,9 @@ export const AZULEJO_STYLES = String.raw`
 .azu-back-mark{position:absolute;top:300px;left:0;display:grid;place-items:center;width:500px;height:100px;background:var(--dark);color:var(--pale);font-size:64px;font-weight:850;letter-spacing:-.05em;line-height:1}
 .azu-back-mark.is-paid{left:200px;width:100px}
 .azu-back-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.azu-brand{position:absolute;inset:0;display:grid;place-items:center}
+.azu .azu-brand-word{position:relative;z-index:1;width:300px;height:auto}
+.azu-brand::before{position:absolute;inset:0;background:linear-gradient(118deg,oklch(.93 .15 118),oklch(.87 .11 190),oklch(.8 .12 280),oklch(.85 .13 340),oklch(.93 .15 118),oklch(.87 .11 190)) calc(100% - var(--posx)) var(--posy)/300% 300%;content:"";opacity:calc(.3 + var(--active)*.6);pointer-events:none;mask:${BRAND_WAVES} 0 0/100% 100%;-webkit-mask:${BRAND_WAVES} 0 0/100% 100%}
 @media (pointer:coarse){.azu-glare{mix-blend-mode:normal;opacity:calc(var(--active)*.35)}}
 @media (prefers-reduced-motion:no-preference){.holo-stage--azulejo .azu-foil{animation:azu-drift 8s ease-in-out 3 alternate forwards}}
 @keyframes azu-drift{from{--drift:-22%}to{--drift:26%}}

@@ -15,9 +15,10 @@ import {
 import { type Animal, ANIMAIS, animalJson, findAnimal, themeAnimal } from "@/core/animais";
 import { type CardTheme, CARD_THEMES, isCardTheme, themedManifest } from "@/core/themes";
 import { azulejoColors } from "@/core/azulejo";
+import { isBrandId } from "@/core/brands";
 import { themeOrder } from "@/core/datas";
 import { type CardManifest, CardManifestSchema, MESSAGE_MAX, CLIENT_EVENTS, IMAGE_PACKS, PRICE_CENTS } from "@/core/types";
-import { requireMcpAuth } from "./auth";
+import { isOwner, requireMcpAuth } from "./auth";
 import {
   CARD_CACHE_CONTROL,
   CARD_CACHE_NAME,
@@ -72,6 +73,15 @@ app.post("/api/cards", async (context) => {
   const password = form.get("password");
   const theme = form.get("theme") ?? undefined;
   if (theme !== undefined && theme !== "caixinha" && theme !== "profissional" && !isCardTheme(theme)) throw new HttpError(400, "Escolha um tema da lista.");
+  // A company's back is the owner's alone: the same bearer token as the admin MCP.
+  const brand = form.get("brand") ?? undefined;
+  if (brand !== undefined) {
+    if (!isBrandId(brand)) throw new HttpError(400, "Marca desconhecida.");
+    if (!isOwner(context.env, context.req.raw)) {
+      await track(context.env, "brand_denied", { dims: { brand } });
+      throw new HttpError(403, "Esta marca não está disponível para você.");
+    }
+  }
   // No photo: the animal asked for, or else the one of the theme, as the site does.
   const animal = photo instanceof File ? undefined : (findAnimal(animalId) ?? (isCardTheme(theme) ? themeAnimal(theme) : undefined));
   if (animalId !== null && !findAnimal(animalId)) throw new HttpError(400, "Escolha um bichinho da lista em /api/animais, ou envie uma foto.");
@@ -116,6 +126,7 @@ app.post("/api/cards", async (context) => {
       christmas: theme === "natal",
       theme,
       picture: animal ? "animal" : ["own", "animal"].find((kind) => kind === form.get("picture")),
+      brand,
       cardLinks,
     }),
   );
@@ -555,6 +566,7 @@ const ERRORS_EN: Record<HttpError["status"], string> = {
   400: "A field is missing, invalid or too long (the Portuguese message says which). Fix it and send again.",
   401: "Wrong or missing edit token or password.",
   402: "Payment required.",
+  403: "Only the owner (the admin MCP token, as Authorization: Bearer) may use this, such as a brand. Leave it out.",
   404: "Not found.",
   409: "Conflict with the current state (address taken, limit used up, or something already in progress). The Portuguese message says which.",
   413: "Too large: a photo is up to 8 MB.",

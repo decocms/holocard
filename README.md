@@ -161,7 +161,7 @@ Add an external MCP connection:
 
 Available tools:
 
-- `create_card` — accepts a public HTTPS URL of a JPG image, prompt, recovery password, and the person's 18+ confirmation (`consent: true`).
+- `create_card` — accepts a public HTTPS URL of a JPG image, prompt, recovery password, and the person's 18+ confirmation (`consent: true`). With `theme` + `message` (and optional `title`) the words are published as written on an azulejo card; `brand` puts a company's back on it (see [Brands](#brands)).
 - `revise_card` — applies one of two available revisions.
 - `update_card` — saves direct text and design changes without consuming a revision.
 - `get_card`
@@ -181,6 +181,18 @@ Available tools:
 Reports land in the `denuncias` room: `room_read {"room": "denuncias"}` shows the reason, the URL, and the card id. Check it with `get_card`, then `delete_card` with the same id.
 
 MCP authentication fails closed when `MCP_AUTH_TOKEN` is missing. Query-string tokens are not accepted.
+
+## Brands
+
+A brand is a company's back for an azulejo card, in place of the holocard one, and the card then carries no holocard mark. They live in `src/core/brands.ts`, drawn by our own code (fixed SVG and colors), never by a request or a model. `deco` is the first: the official outline-negative wordmark (lime contour, letters in deco green) on deco green, from the `/design` brand kit in `deco-sites/decocms-tanstack`, colors from `@decocms/ui` in studio.
+
+Only the owner picks one: the admin MCP (`create_card`/`update_card` with `brand`), or `POST /api/cards` with `brand` and `Authorization: Bearer <MCP_AUTH_TOKEN>`. Anyone else gets 403 and a `brand_denied` event. An edit token or an AI revision never adds, changes or removes a card's brand. `card_created` carries `brand` in its dims.
+
+```bash
+curl -X POST https://holocard.page/api/cards -H "Authorization: Bearer $HOLOCARD_MCP_TOKEN" \
+  -F theme=ano-novo -F title='Feliz 2027!' -F message='…' -F brand=deco -F consent=yes \
+  -F password='…' -F photo=@capivara.jpg
+```
 
 ## Data and privacy
 

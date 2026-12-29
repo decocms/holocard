@@ -1,4 +1,5 @@
 import { track } from "./track";
+import type { BrandId } from "@/core/brands";
 import { renderCardDocument, slugify } from "@/core/card";
 import type { CardTheme } from "@/core/themes";
 import { CARD_LINK_ICONS, type CardLinkIcon, readCardLinks } from "@/core/profissional";
@@ -43,7 +44,7 @@ interface CardRow {
 
 export class HttpError extends Error {
   constructor(
-    public readonly status: 400 | 401 | 402 | 404 | 409 | 413 | 422 | 429 | 500 | 503,
+    public readonly status: 400 | 401 | 402 | 403 | 404 | 409 | 413 | 422 | 429 | 500 | 503,
     message: string,
   ) {
     super(message);
@@ -194,6 +195,8 @@ export async function createCard(
     theme?: CardTheme | "caixinha" | "profissional";
     /** For the funnel: "own" photo or the "animal" of the theme or job. */
     picture?: string;
+    /** A company's back. Callers pass it only for the owner: any brand in the manifest is dropped. */
+    brand?: BrandId;
     /** Links under the card, already read by CardLinksSchema. */
     cardLinks?: CardManifest["cardLinks"];
   },
@@ -205,7 +208,11 @@ export async function createCard(
   const manifest = {
     ...(input.manifest ?? (await createManifest(env, input.prompt, input.signature, input.christmas))),
     ...(input.cardLinks?.length && { cardLinks: input.cardLinks }),
+    brand: input.brand,
   };
+  if (manifest.brand && manifest.template !== "azulejo") {
+    throw new HttpError(400, "A marca só vai no verso de um cartão com tema (azulejo).");
+  }
   await requireSafeContent(env, "create", {
     text: publishedText(manifest),
     image: input.photo,
@@ -260,6 +267,7 @@ export async function createCard(
         from: input.from ?? "unknown",
         ...(input.theme && { theme: input.theme }),
         ...(input.picture && { picture: input.picture }),
+        ...(manifest.brand && { brand: manifest.brand }),
       },
     });
     return { ...toPublicCard(row, input.origin), editToken };
@@ -331,6 +339,7 @@ export async function reviseCard(
   manifest.links = current.links;
   manifest.proPix = current.proPix;
   manifest.services = current.services;
+  manifest.brand = current.brand;
   manifest.cardLinks = current.cardLinks;
   // The model only knows the older templates: here it changes the words, not the look.
   if (current.template === "azulejo") {
@@ -404,6 +413,11 @@ export async function updateCardManifest(
   }
   // Left out (MCP, an editor from before this field) means unchanged.
   manifest.finishes ??= current.finishes;
+  // Only the owner picks a brand; anyone else keeps the card's own.
+  manifest.brand = input.ownerOverride ? (manifest.brand ?? current.brand) : current.brand;
+  if (manifest.brand && manifest.template !== "azulejo") {
+    throw new HttpError(400, "A marca só vai no verso de um cartão com tema (azulejo).");
+  }
   if (manifest.pix && !current.pix) {
     throw new HttpError(400, "Para receber Pix, faça uma caixinha nova em holocard.page/caixinha.");
   }
