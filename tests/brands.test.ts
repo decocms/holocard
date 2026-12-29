@@ -57,6 +57,10 @@ describe("brand", () => {
     expect(html).toContain('class="azu-brand-foil"');
     expect(html).not.toContain("holocard ✦");
     expect(html).toContain("<title>Feliz ano novo! · deco</title>");
+    expect(html).toContain('<meta name="theme-color" content="#07401a" />');
+    // The front takes the brand's palette, not the theme's (ano-novo is navy and yellow).
+    expect(html).toContain("--hot:#d0ec1a");
+    expect(html).toContain("--pale:#eff6cc");
     expect(JSON.parse(events(db, "card_created")[0]?.dims ?? "")).toMatchObject({ brand: "deco" });
   });
 
