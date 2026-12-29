@@ -648,8 +648,9 @@ const LINK_ICONS: Record<CardLinkIcon, string> = {
 // On a card that is not a cartão profissional: the list comes right after the card (and its Pix),
 // and the actions sit at the bottom, like on a card without links; the card and its list are
 // centered in the space above them. The empty 1fr rows take that space, and fold to nothing when
-// the list is long and the page scrolls. The opening passes over the hidden list, which appears at
-// once when it ends (CARD_LINKS_SCRIPT), and then leans a fifth as much as the card when it tilts.
+// the list is long and the page scrolls. The opening's lower half slides over the hidden list,
+// which turns on under it and is uncovered by its edge (CARD_LINKS_SCRIPT). It tilts as if it lay
+// on the card's plane: the card's angle and perspective, turned around the card's center.
 // On a wide screen the list goes beside the card only when it does not fit under a card at least
 // 500px tall: each link is 68px plus a 10px gap, and the padding, the four gaps, the 14px more
 // above the list and the actions take 138px. A caixinha's Pix never fits, so with one the list is
@@ -658,7 +659,7 @@ function cardLinksStyles(count: number, pix: boolean): string {
   const list = count * 78 - 10;
   const wide = "(min-width:860px) and (min-height:521px)";
   return `
-  .card-links{visibility:hidden;margin-top:14px;transform:perspective(900px) rotateX(calc(var(--rx,0deg)*.2)) rotateY(calc(var(--ry,0deg)*.2))}
+  .card-links{visibility:hidden;margin-top:14px;transform-origin:50% calc(-28px - var(--card-width)*.7);transform:perspective(1100px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg))}
   .card-links.is-shown{visibility:visible}
   @media (prefers-reduced-motion:reduce){.holo-published-card[data-revealed="true"] ~ .card-links{visibility:visible}}
   .page.page:has(.card-actions){grid-template-rows:1fr auto auto 1fr auto}
@@ -675,16 +676,16 @@ function cardLinksStyles(count: number, pix: boolean): string {
     .page.page:has(.card-actions){grid-template-columns:auto 400px;align-content:stretch;gap:16px 56px}
     .holo-published-card,.holo-reveal{grid-area:1/1/-2/2;align-self:center}
     .pix-box,.card-links{grid-column:2;width:100%}
-    .card-links{margin-top:0}
+    .card-links{margin-top:0;transform-origin:calc(-56px - var(--card-width)*.5) 50%}
     .card-actions{grid-column:1/-1;justify-self:center}
   }
 `;
 }
 
 /**
- * Counts a click on a link by its icon only: never the URL. Shows the list the moment the opening's
- * lower half lands (or the reveal is hidden, as with reduced motion), and copies the card's tilt to
- * it: no listener of its own, it follows what the card's script writes.
+ * Counts a click on a link by its icon only: never the URL. Shows the list under the opening's
+ * lower half as it slides over it (or when the reveal is hidden, as with reduced motion), and
+ * copies the card's tilt to it: no listener of its own, it follows what the card's script writes.
  */
 const CARD_LINKS_SCRIPT = `
 (() => {
@@ -698,8 +699,26 @@ const CARD_LINKS_SCRIPT = `
   });
   const show = () => links.classList.add("is-shown");
   if (!reveal) show();
+  // The list turns on under the opening's lower half, while it covers the whole list, so its edge
+  // uncovers links already there. Beside the card it never covers them: then once it leaves the
+  // card. A list taller than the half is never covered whole: also once it leaves the card. At the
+  // end of the slide anyway.
+  const cover = reveal?.querySelector(".holo-reveal-half--bottom");
+  const sliding = /^(holo-reveal|azu-open)-bottom$/;
+  reveal?.addEventListener("animationstart", (event) => {
+    if (!cover || !sliding.test(event.animationName)) return;
+    const cardBottom = reveal.getBoundingClientRect().bottom;
+    const watch = () => {
+      if (links.classList.contains("is-shown")) return;
+      const c = cover.getBoundingClientRect(), l = links.getBoundingClientRect();
+      const covered = c.top <= l.top && c.bottom >= l.bottom && c.left <= l.left + 1 && c.right >= l.right - 1;
+      if (covered || c.top >= cardBottom) show();
+      else requestAnimationFrame(watch);
+    };
+    watch();
+  });
   reveal?.addEventListener("animationend", (event) => {
-    if (/^(holo-reveal|azu-open)-bottom$/.test(event.animationName)) show();
+    if (sliding.test(event.animationName)) show();
   });
   const observer = new MutationObserver(() => {
     if (!reveal || reveal.hidden) show();
