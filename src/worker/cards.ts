@@ -118,7 +118,7 @@ async function requireSafeContent(
   );
 }
 
-function publishedText({ occasion, title, message, signature, pix, links, proPix, services }: CardManifest): string {
+function publishedText({ occasion, title, message, signature, pix, links, proPix, services, cardLinks }: CardManifest): string {
   return [
     occasion,
     title,
@@ -128,6 +128,7 @@ function publishedText({ occasion, title, message, signature, pix, links, proPix
     ...(links ?? []).map(({ value }) => value),
     proPix?.name,
     ...(services ?? []).flatMap(({ title, items }) => [title, ...items]),
+    ...(cardLinks ?? []).flatMap(({ label, url }) => [label, url]),
   ]
     .filter(Boolean)
     .join("\n");
@@ -172,14 +173,18 @@ export async function createCard(
     theme?: CardTheme | "caixinha" | "profissional";
     /** For the funnel: "own" photo or the "animal" of the theme or job. */
     picture?: string;
+    /** Links under the card, already read by CardLinksSchema. */
+    cardLinks?: CardManifest["cardLinks"];
   },
 ): Promise<PublicCard & { editToken: string }> {
   if (!input.consent) {
     throw new HttpError(400, `Confirme que você é maior de 18 e pode publicar ${input.picture === "animal" ? "este cartão" : "esta foto"}.`);
   }
   requireJpeg(input.photo);
-  const manifest =
-    input.manifest ?? (await createManifest(env, input.prompt, input.signature, input.christmas));
+  const manifest = {
+    ...(input.manifest ?? (await createManifest(env, input.prompt, input.signature, input.christmas))),
+    ...(input.cardLinks?.length && { cardLinks: input.cardLinks }),
+  };
   await requireSafeContent(env, "create", {
     text: publishedText(manifest),
     image: input.photo,
@@ -305,6 +310,7 @@ export async function reviseCard(
   manifest.links = current.links;
   manifest.proPix = current.proPix;
   manifest.services = current.services;
+  manifest.cardLinks = current.cardLinks;
   // The model only knows the older templates: here it changes the words, not the look.
   if (current.template === "azulejo") {
     const { template, accent, customColor, frame, pattern, photoHeight, photoPositionX, photoPositionY } = current;
@@ -391,8 +397,10 @@ export async function updateCardManifest(
   // Left out means unchanged; null (or no groups) takes it off.
   if (manifest.proPix === undefined) manifest.proPix = current.proPix;
   if (manifest.services === undefined) manifest.services = current.services;
+  if (manifest.cardLinks === undefined) manifest.cardLinks = current.cardLinks;
   if (!manifest.proPix) delete manifest.proPix;
   if (!manifest.services?.length) delete manifest.services;
+  if (!manifest.cardLinks?.length) delete manifest.cardLinks;
   const text = publishedText(manifest);
   if (text !== publishedText(current)) {
     await requireSafeContent(env, "update", { text, caixinha: Boolean(manifest.pix), profissional: Boolean(manifest.links) });

@@ -3,6 +3,7 @@ import { brText, PIX_KEY_LABELS, type PixKey, readPixKey } from "@/core/brcode";
 import { caixinhaManifest, JOB_MAX } from "@/core/caixinha";
 import {
   type CardLink,
+  CARD_LINK_ICONS,
   LINK_KINDS,
   LINK_LABELS,
   proManifest,
@@ -358,7 +359,7 @@ app.post("/e", async (context) => {
         path: typeof body.path === "string" ? body.path.slice(0, 256) : undefined,
         dims: {
           from: eventSource(body.from) ?? "unknown",
-          ...(name === "link_click" && { kind: [...LINK_KINDS, "pix"].find((kind) => kind === body.kind) ?? "unknown" }),
+          ...(name === "link_click" && { kind: [...CARD_LINK_ICONS, "pix"].find((kind) => kind === body.kind) ?? "unknown" }),
           ...((name === "preview_open" || name === "agent_prompt_copy") && {
             kind: ["normal", "natal", "caixinha", "profissional"].find((kind) => kind === body.kind) ?? "unknown",
           }),

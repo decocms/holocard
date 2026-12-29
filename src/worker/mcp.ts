@@ -1,8 +1,20 @@
-import { SERVICE_GROUPS_MAX, SERVICE_ITEM_MAX, SERVICE_ITEMS_MAX, SERVICE_TITLE_MAX } from "@/core/profissional";
-import { cardManifestJsonSchema, OWNER_MESSAGE_MAX } from "@/core/types";
+import {
+  CARD_LINK_ICONS,
+  type CardLinkIcon,
+  CARD_LINK_LABEL_MAX,
+  CARD_LINKS_MAX,
+  readCardLinks,
+  SERVICE_GROUPS_MAX,
+  SERVICE_ITEM_MAX,
+  SERVICE_ITEMS_MAX,
+  SERVICE_TITLE_MAX,
+} from "@/core/profissional";
+import { type CardManifest, cardManifestJsonSchema, CardLinksSchema, OWNER_MESSAGE_MAX } from "@/core/types";
+
 import {
   createCard,
   deleteCard,
+  HttpError,
   getPublicCardById,
   listCards,
   refreshCardHtml,
@@ -19,6 +31,42 @@ import { IMPROVE_TOOLS } from "./improve";
 import { MCP_APP_MIME, readResource, RESOURCES } from "./mcp-resources";
 import { checkOrder, listOrders, refundOrder } from "./pix";
 import { track } from "./track";
+
+/** The links under a card, as create_card and update_card take them. */
+const cardLinksJsonSchema = {
+  type: "array",
+  maxItems: CARD_LINKS_MAX,
+  description: `Buttons under the card, like a linktree; each opens in a new tab. url: https/http, tel:+55… or mailto:. icon defaults to "link".`,
+  items: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      label: { type: "string", minLength: 1, maxLength: CARD_LINK_LABEL_MAX },
+      icon: { type: "string", enum: [...CARD_LINK_ICONS] },
+      url: { type: "string", maxLength: 200 },
+    },
+    required: ["label", "url"],
+  },
+};
+
+/** Links as an agent sends them (a URL without https://, a spaced phone) into what the card stores. */
+function cardLinksInput(value: unknown): CardManifest["cardLinks"] {
+  if (value === undefined || value === null) return value;
+  if (!Array.isArray(value)) throw new HttpError(400, "cardLinks must be a list.");
+  const text = (field: unknown) => (typeof field === "string" ? field : "");
+  const links = readCardLinks(
+    value.map((link: Record<string, unknown> | null) => ({
+      label: text(link?.label),
+      url: text(link?.url),
+      // Checked by the schema below: one unknown icon refuses the whole list.
+      icon: (link?.icon ?? "link") as CardLinkIcon,
+    })),
+  );
+  if (typeof links === "string") throw new HttpError(400, links);
+  const parsed = CardLinksSchema.safeParse(links);
+  if (!parsed.success) throw new HttpError(400, `Use um destes ícones: ${CARD_LINK_ICONS.join(", ")}.`);
+  return parsed.data;
+}
 
 interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -65,6 +113,7 @@ const tools: ToolDefinition[] = [
           description:
             "True only after the person confirmed: 'sou maior de 18 e posso publicar esta foto'. The card is public to anyone with the link.",
         },
+        cardLinks: cardLinksJsonSchema,
       },
       ["imageUrl", "prompt", "password", "consent"],
     ),
@@ -74,8 +123,10 @@ const tools: ToolDefinition[] = [
       const signature =
         typeof input.signature === "string" ? input.signature.trim().slice(0, 60) : "";
       const password = requiredPassword(input.password);
+      const cardLinks = cardLinksInput(input.cardLinks);
       const photo = await downloadImage(imageUrl);
       return createCard(env, {
+        cardLinks,
         prompt,
         signature,
         password,
@@ -112,7 +163,7 @@ const tools: ToolDefinition[] = [
   {
     name: "update_card",
     description:
-      "Save direct text and design edits without consuming an AI revision. Send the whole manifest from get_card with your changes; finishes, links, services and proPix left out stay as they are. On a cartão profissional, services sets the list beside the card ([] takes it off). A Pix key never changes here without editToken, the card's own edit token: with it, proPix {key, name} sets the professional's Pix (key as banks register it: digits, +55 phone, lowercase e-mail or random key) and proPix null takes it off.",
+      "Save direct text and design edits without consuming an AI revision. Send the whole manifest from get_card with your changes; finishes, links, services, proPix and cardLinks left out stay as they are. cardLinks sets the buttons under any card (null or [] takes them off). On a cartão profissional, services sets the list beside the card ([] takes it off). A Pix key never changes here without editToken, the card's own edit token: with it, proPix {key, name} sets the professional's Pix (key as banks register it: digits, +55 phone, lowercase e-mail or random key) and proPix null takes it off.",
     inputSchema: objectSchema(
       {
         id: { type: "string" },
@@ -134,6 +185,7 @@ const tools: ToolDefinition[] = [
                 required: ["title", "items"],
               },
             },
+            cardLinks: { ...cardLinksJsonSchema, type: ["array", "null"] },
             proPix: {
               type: ["object", "null"],
               additionalProperties: false,
@@ -150,7 +202,10 @@ const tools: ToolDefinition[] = [
       const editToken = input.editToken === undefined ? "" : requiredString(input.editToken, "editToken", 200);
       return updateCardManifest(env, {
         id: requiredString(input.id, "id", 64),
-        manifest: input.manifest,
+        manifest:
+          input.manifest && typeof input.manifest === "object" && "cardLinks" in input.manifest
+            ? { ...input.manifest, cardLinks: cardLinksInput(input.manifest.cardLinks) }
+            : input.manifest,
         origin: resolveOrigin(request, env),
         ...(editToken ? { editToken } : { ownerOverride: true }),
       });

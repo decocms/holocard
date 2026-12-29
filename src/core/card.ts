@@ -16,9 +16,11 @@ import {
 } from "./azulejo";
 import { brCode } from "./brcode";
 import { caixinhaShareText } from "./caixinha";
-import { type CardLink, LINK_LABELS, linkDetail, linkHref, proShareText } from "./profissional";
+import { type CardLink, type CardLinkIcon, cardLinkDetail, LINK_LABELS, linkDetail, linkHref, proShareText } from "./profissional";
 import { CARD_STYLES, whatsappUrl } from "./card-styles";
 import { type CardManifest, CardManifestSchema, type PhotoLayers } from "./types";
+
+type CardLinks = NonNullable<CardManifest["cardLinks"]>;
 
 /**
  * The phone's own tilt, in card degrees [rx, ry]. The neutral is not the first reading but a
@@ -359,14 +361,15 @@ const interactionScript = (azulejo: boolean) => {
 // Only on the page of a caixinha, which scrolls: the card, then the Pix, then the links.
 // On a wide screen the card stays on the left. The width of the card leaves room for the
 // copy button on a phone's first screen.
-const CAIXINHA_STYLES = `
+const SCROLL_STYLES = `
   html,body{height:auto;min-height:100%;overflow:visible;overscroll-behavior:auto}
   html:not(:has([data-revealed="true"])){overflow:hidden}
   .page{position:relative;height:auto;min-height:var(--app-height,100vh);overflow:clip;--card-width:min(100vw - 24px,560px,max(300px,(var(--app-height,100vh) - 170px)*5/7))}
   .page.page:has(.card-actions){grid-template:auto auto 1fr/minmax(0,1fr);align-items:start;justify-content:center;gap:14px}
   .holo-stage--standalone{touch-action:pan-y}
   .holo-copy{overscroll-behavior:auto}
-  .pix-box{position:relative;z-index:1;display:grid;gap:12px;box-sizing:border-box;width:min(100%,420px);padding:18px;border-radius:22px;background:white;color:oklch(.19 .025 345);font-size:1.02rem;line-height:1.4;visibility:hidden}
+`;
+const CAIXINHA_STYLES = `${SCROLL_STYLES}  .pix-box{position:relative;z-index:1;display:grid;gap:12px;box-sizing:border-box;width:min(100%,420px);padding:18px;border-radius:22px;background:white;color:oklch(.19 .025 345);font-size:1.02rem;line-height:1.4;visibility:hidden}
   .holo-published-card[data-revealed="true"] ~ .pix-box{visibility:visible}
   .pix-box :is(h2,p,figure,ol){margin:0}
   .pix-box h2{font-size:1.35rem;line-height:1.1;letter-spacing:-.02em}
@@ -416,6 +419,18 @@ const CAIXINHA_SCRIPT = `
 })();
 `;
 
+/** The buttons of the contacts of a cartão profissional, and of the links under any card. */
+const LINK_BUTTON_STYLES = `
+  .pro-links{position:relative;z-index:1;display:grid;gap:10px;width:min(100%,420px)}
+  .pro-link{display:grid;grid-template-columns:48px minmax(0,1fr);align-items:center;gap:14px;min-height:68px;padding:10px 16px 10px 10px;box-sizing:border-box;background:var(--pale,white);color:var(--dark,#222);text-decoration:none;box-shadow:0 10px 24px -14px oklch(0 0 0/.6)}
+  .pro-link:hover{background:var(--pop,#ffd84d)}
+  .pro-link:focus-visible{outline:3px solid white;outline-offset:3px}
+  .pro-link svg{width:48px;height:48px;padding:11px;box-sizing:border-box;background:var(--dark,#222);color:var(--pale,white);fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .pro-link[data-kind="whatsapp"] svg{background:oklch(.62 .17 150);color:white}
+  .pro-link strong{display:block;font-size:1.2rem;font-weight:850;line-height:1.1;letter-spacing:-.02em}
+  .pro-link small{display:block;margin-top:2px;font-size:.98rem;line-height:1.25;overflow-wrap:anywhere}
+`;
+
 // A cartão profissional opens straight to the card and its links, on a page that scrolls. No
 // opening, no drift, no motion prompt on load: the card moves under a finger or a mouse, nods once
 // on the first scroll, and follows the phone after a tap on it.
@@ -426,16 +441,7 @@ const PRO_STYLES = `
   .holo-published-card{opacity:1;filter:none;transform:none}
   .holo-stage--standalone{touch-action:pan-y}
   .holo-stage--azulejo .azu-foil{animation:none}
-  .card-actions{visibility:visible}
-  .pro-links{position:relative;z-index:1;display:grid;gap:10px;width:min(100%,420px)}
-  .pro-link{display:grid;grid-template-columns:48px minmax(0,1fr);align-items:center;gap:14px;min-height:68px;padding:10px 16px 10px 10px;box-sizing:border-box;background:var(--pale,white);color:var(--dark,#222);text-decoration:none;box-shadow:0 10px 24px -14px oklch(0 0 0/.6)}
-  .pro-link:hover{background:var(--pop,#ffd84d)}
-  .pro-link:focus-visible{outline:3px solid white;outline-offset:3px}
-  .pro-link svg{width:48px;height:48px;padding:11px;box-sizing:border-box;background:var(--dark,#222);color:var(--pale,white);fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-  .pro-link[data-kind="whatsapp"] svg{background:oklch(.62 .17 150);color:white}
-  .pro-link strong{display:block;font-size:1.2rem;font-weight:850;line-height:1.1;letter-spacing:-.02em}
-  .pro-link small{display:block;margin-top:2px;font-size:.98rem;line-height:1.25;overflow-wrap:anywhere}
-  @media (min-width:860px) and (min-height:521px){
+  .card-actions{visibility:visible}${LINK_BUTTON_STYLES}  @media (min-width:860px) and (min-height:521px){
     .page{--card-width:min(44vw,460px,max(300px,(100svh - 64px)*5/7))}
     .page.page:has(.card-actions){grid-template:1fr auto auto 1fr/auto 400px;align-content:stretch;justify-content:center;gap:16px 56px;min-height:100svh}
     .holo-published-card{grid-area:1/1/5/2;align-self:center}
@@ -628,28 +634,68 @@ function renderServices(services: NonNullable<CardManifest["services"]>): string
     </div>`;
 }
 
-const LINK_ICONS: Record<CardLink["kind"], string> = {
+const LINK_ICONS: Record<CardLinkIcon, string> = {
   whatsapp: '<path d="M4 20l1.4-4.3A8 8 0 1 1 8.4 18.7Z"/><path d="M9 9.5c.5 2.5 2.5 4.5 5 5"/>',
   telefone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
   instagram: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01"/>',
   site: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
   email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
   endereco: '<path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12Z"/><circle cx="12" cy="9" r="2.5"/>',
+  link: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>',
 };
 
+// Under the actions of a card that is not a cartão profissional: hidden until the card opens, and
+// beside the card on a wide screen. The page scrolls like a caixinha's.
+const CARD_LINKS_STYLES = `
+  .card-links{visibility:hidden}
+  .holo-published-card[data-revealed="true"] ~ .card-links{visibility:visible}
+  @media (min-width:860px) and (min-height:521px){
+    .page{--card-width:min(48vw,560px,max(300px,(var(--app-height,100vh) - 64px)*5/7))}
+    .page.page:has(.card-actions){grid-template:auto auto/auto 400px;align-content:center;gap:16px 56px}
+    .holo-published-card,.holo-reveal{grid-area:1/1/4/2;align-self:center}
+    .pix-box,.card-actions,.card-links{grid-column:2;width:100%}
+  }
+`;
+
+/** Counts a click on a link by its icon only: never the URL. */
+const CARD_LINKS_SCRIPT = `
+document.querySelector(".card-links")?.addEventListener("click", (event) => {
+  const kind = event.target.closest("[data-kind]")?.dataset.kind;
+  if (kind) navigator.sendBeacon?.("/e", JSON.stringify({ name: "link_click", path: location.pathname, from: "cartao", kind }));
+});
+`;
+
+/** One button of the list: the contacts of a cartão profissional and the links under any card share it. */
+function linkButton(icon: CardLinkIcon, href: string, label: string, detail: string, target: string): string {
+  return `
+      <a class="pro-link" data-event="link_click" data-kind="${icon}" href="${escapeHtml(href)}"${target}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">${LINK_ICONS[icon]}</svg>
+        <span><strong>${escapeHtml(label)}</strong><small>${escapeHtml(detail)}</small></span>
+      </a>`;
+}
+
 /** Every href is built from a value the schema already read with readLink, and escaped again here. */
-function renderLinks(links: CardLink[]): string {
-  if (!links.length) return "";
+function renderLinks(links: CardLink[], cardLinks: CardLinks = []): string {
+  if (!links.length && !cardLinks.length) return "";
   const items = links.map((link) => {
     const outside = link.kind !== "telefone" && link.kind !== "email";
-    return `
-      <a class="pro-link" data-event="link_click" data-kind="${link.kind}" href="${escapeHtml(linkHref(link))}"${outside ? ' target="_blank" rel="noopener"' : ""}>
-        <svg viewBox="0 0 24 24" aria-hidden="true">${LINK_ICONS[link.kind]}</svg>
-        <span><strong>${LINK_LABELS[link.kind]}</strong><small>${escapeHtml(linkDetail(link))}</small></span>
-      </a>`;
+    return linkButton(link.kind, linkHref(link), LINK_LABELS[link.kind], linkDetail(link), outside ? ' target="_blank" rel="noopener"' : "");
   });
   return `
-    <nav class="pro-links" aria-label="Contatos">${items.join("")}
+    <nav class="pro-links" aria-label="Contatos">${items.join("")}${renderCardLinkItems(cardLinks)}
+    </nav>`;
+}
+
+/** The links under any card. Each url was read by readCardLinkUrl at the schema; all open in a new tab. */
+function renderCardLinkItems(cardLinks: CardLinks): string {
+  return cardLinks
+    .map(({ label, icon, url }) => linkButton(icon, url, label, cardLinkDetail(url), ' target="_blank" rel="noopener noreferrer"'))
+    .join("");
+}
+
+function renderCardLinks(cardLinks: CardLinks): string {
+  return `
+    <nav class="pro-links card-links" aria-label="Links">${renderCardLinkItems(cardLinks)}
     </nav>`;
 }
 
@@ -897,6 +943,9 @@ export function renderCardDocument(
   const productUrl = options.productUrl ?? "/";
   const assetOrigin = productUrl.replace(/\/$/, "");
   const { pix, links, proPix, services } = manifest;
+  // On a cartão profissional they join the contacts; on any other card they get their own list.
+  const cardLinks = manifest.cardLinks?.length ? manifest.cardLinks : undefined;
+  const ownLinks = Boolean(cardLinks && !links);
   // A pro card with neither keeps the page it was published with.
   const proMore = Boolean(links && (proPix || services?.length));
   const azulejo = manifest.template === "azulejo";
@@ -1031,13 +1080,13 @@ export function renderCardDocument(
       ? `${fontFaces(assetOrigin, fontUrl)}
   :root{${vars}}${AZULEJO_STYLES}${options.photoLayers ? AZULEJO_LAYER_STYLES : ""}${AZULEJO_PAGE_STYLES}${pix ? AZULEJO_CAIXINHA_STYLES : ""}`
       : ""
-  }${links ? PRO_STYLES : ""}${proMore ? PRO_MORE_STYLES : ""}</style>
+  }${links ? PRO_STYLES : ""}${proMore ? PRO_MORE_STYLES : ""}${ownLinks ? `${pix ? "" : SCROLL_STYLES}${LINK_BUTTON_STYLES}${CARD_LINKS_STYLES}` : ""}</style>
 </head>
 <body${azulejo ? ' data-template="azulejo"' : ""} data-accent="${manifest.accent}" style="--custom-color:${manifest.customColor}">
   <main class="page">
     <div class="holo-published-card"${azulejo || links ? "" : ' inert aria-hidden="true"'}>
       ${renderCardMarkup(manifest, options.photoUrl, productUrl, options.paid, options.photoLayers)}
-    </div>${proMore && links ? "" : links ? renderLinks(links) : `
+    </div>${proMore && links ? "" : links ? renderLinks(links, cardLinks) : `
     <div class="holo-reveal">
       <button class="holo-reveal-button" type="button" aria-label="Deslize para abrir o cartão e ativar movimento">
         <span class="holo-reveal-half holo-reveal-half--top" aria-hidden="true"></span>
@@ -1054,13 +1103,13 @@ export function renderCardDocument(
     </div>`}${pix ? renderPixBox(pix) : ""}${
       proMore && links
         ? `
-    <div class="pro-side">${renderLinks(links)}${proPix ? renderProPix(proPix) : ""}${actionsHtml}
+    <div class="pro-side">${renderLinks(links, cardLinks)}${proPix ? renderProPix(proPix) : ""}${actionsHtml}
     </div>${services?.length ? renderServices(services) : ""}`
         : actionsHtml
-    }
+    }${ownLinks && cardLinks ? renderCardLinks(cardLinks) : ""}
   </main>
-  <noscript><style>.holo-reveal{display:none}.holo-published-card{opacity:1;filter:none;transform:none}.card-actions{visibility:visible}${azulejo ? ".holo-stage--standalone{touch-action:auto}.azu-copy{overflow-y:auto}" : ""}${pix ? ".pix-box{visibility:visible}.pix-code[hidden]{display:block}.pix-copy{display:none}html{overflow:visible!important}" : ""}${proMore && proPix ? ".pro-pix .pix-code[hidden]{display:block}.pro-pix .pix-copy{display:none}" : ""}</style></noscript>
-  <script>${azulejo ? AZULEJO_SCRIPT : ""}${links ? PRO_SCRIPT : interactionScript(azulejo)}${pix || (proMore && proPix) ? CAIXINHA_SCRIPT : ""}</script>
+  <noscript><style>.holo-reveal{display:none}.holo-published-card{opacity:1;filter:none;transform:none}.card-actions{visibility:visible}${azulejo ? ".holo-stage--standalone{touch-action:auto}.azu-copy{overflow-y:auto}" : ""}${pix ? ".pix-box{visibility:visible}.pix-code[hidden]{display:block}.pix-copy{display:none}html{overflow:visible!important}" : ""}${proMore && proPix ? ".pro-pix .pix-code[hidden]{display:block}.pro-pix .pix-copy{display:none}" : ""}${ownLinks ? ".card-links{visibility:visible}html{overflow:visible!important}" : ""}</style></noscript>
+  <script>${azulejo ? AZULEJO_SCRIPT : ""}${links ? PRO_SCRIPT : interactionScript(azulejo)}${pix || (proMore && proPix) ? CAIXINHA_SCRIPT : ""}${ownLinks ? CARD_LINKS_SCRIPT : ""}</script>
 </body>
 </html>`;
 }

@@ -33,7 +33,15 @@ import {
 } from "./Caixinha";
 import { drawAzulejoPreview } from "./azulejoPreview";
 import { NEW_PRO, ProFields, proFields, ProLinksPreview, proPreview } from "./Profissional";
-import { proShareText } from "@/core/profissional";
+import {
+  CARD_LINK_ICON_LABELS,
+  CARD_LINK_ICONS,
+  CARD_LINK_LABEL_MAX,
+  CARD_LINKS_MAX,
+  type CardLinkItem,
+  proShareText,
+  readCardLinks,
+} from "@/core/profissional";
 import { HoloCard, MiniCard } from "./HoloCard";
 import { AiImages } from "./Images";
 import { type CreatedCard, isPaying, keepPixVisit, pixVisit, savedCards, storeCards } from "./saved";
@@ -697,9 +705,19 @@ export default function App() {
     void saveCard({ key: pix.key, name: newPix.name.trim() });
   }
 
+  /** The links under the card as typed: they are read (and may be refused) only on save. */
+  function changeCardLinks(change: (links: CardLinkItem[]) => CardLinkItem[]) {
+    if (!card) return;
+    updateManifest({ cardLinks: change((draftManifestRef.current ?? card.manifest).cardLinks ?? []) });
+  }
+
   async function saveCard(pix?: CardManifest["pix"]) {
     if (!card || (!isDirty && !pix)) return;
-    const sent = draftManifestRef.current ?? card.manifest;
+    const typed = draftManifestRef.current ?? card.manifest;
+    const cardLinks = typed.cardLinks && readCardLinks(typed.cardLinks);
+    if (typeof cardLinks === "string") return setError(cardLinks);
+    // null takes the links off; an empty list would be read as "left out".
+    const sent = typed.cardLinks ? { ...typed, cardLinks: cardLinks?.length ? cardLinks : null } : typed;
     draftManifestRef.current = sent;
     setBusy("save");
     setError("");
@@ -1569,6 +1587,68 @@ export default function App() {
                     </small>
                   </div>
                 ) : null}
+
+                <fieldset className="control-group publish-controls card-links-editor">
+                  <legend className="control-title">Links embaixo do cartão</legend>
+                  <small>Como um linktree: cada botão abre numa aba nova. Até {CARD_LINKS_MAX}.</small>
+                  {(card.manifest.cardLinks ?? []).map((link, index) => (
+                    <div key={index} className="card-link-row">
+                      <input
+                        aria-label={`Nome do link ${index + 1}`}
+                        placeholder="Ex.: Meu portfólio"
+                        maxLength={CARD_LINK_LABEL_MAX}
+                        value={link.label}
+                        onChange={(event) =>
+                          changeCardLinks((links) => links.map((item, at) => (at === index ? { ...item, label: event.target.value } : item)))
+                        }
+                      />
+                      <select
+                        aria-label={`Ícone do link ${index + 1}`}
+                        value={link.icon}
+                        onChange={(event) =>
+                          changeCardLinks((links) =>
+                            links.map((item, at) => (at === index ? { ...item, icon: event.target.value as CardLinkItem["icon"] } : item)),
+                          )
+                        }
+                      >
+                        {CARD_LINK_ICONS.map((icon) => (
+                          <option key={icon} value={icon}>
+                            {CARD_LINK_ICON_LABELS[icon]}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        className="card-link-url"
+                        aria-label={`Endereço do link ${index + 1}`}
+                        placeholder="https://…"
+                        inputMode="url"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        maxLength={200}
+                        value={link.url}
+                        onChange={(event) =>
+                          changeCardLinks((links) => links.map((item, at) => (at === index ? { ...item, url: event.target.value } : item)))
+                        }
+                      />
+                      <button
+                        className="card-link-remove"
+                        type="button"
+                        onClick={() => changeCardLinks((links) => links.filter((_, at) => at !== index))}
+                      >
+                        Remover
+                      </button>
+                    </div>
+                  ))}
+                  {(card.manifest.cardLinks ?? []).length < CARD_LINKS_MAX ? (
+                    <button
+                      type="button"
+                      onClick={() => changeCardLinks((links) => [...links, { label: "", icon: "link", url: "" }])}
+                    >
+                      Adicionar link
+                    </button>
+                  ) : null}
+                </fieldset>
 
                 <div className="control-group publish-controls">
                   <span className="control-title">Endereço do cartão</span>

@@ -59,6 +59,8 @@ One screen: headline, photo, message, and theme on one side, the live card on th
 
 The public card route is single-purpose: one centered card, the recipient message, and, only after it is opened, the WhatsApp button with two quiet links below (make another, report). Nothing competes with the gift before that.
 
+Any card may carry up to 8 links under it, like a linktree: the same buttons as the contacts of a cartão profissional (white panel, icon tile, label and where it goes), each opening in a new tab. On most cards they sit under the action links, hidden until the card opens, and the page then scrolls like a caixinha's; on a cartão profissional they join the contacts.
+
 A caixinha (`/caixinha`) keeps both screens and adds one thing to each: the Pix key in the form, and a white Pix panel after the card on the public page, which then scrolls. On a phone the copy button shows on the first screen and the QR code comes after it; on a wide screen the panel stands beside the card. Its color is cardboard brown.
 
 A cartão profissional (`/profissional`) may add a list of services (groups with a heading and bullets, such as "Serviços", "Modelos atendidos", "Onde atendo") and the professional's own Pix (QR code and “Copiar Pix copia e cola”, no amount). That is not a caixinha: no tip, no fees, no payment flow. On a phone they stack under the contacts, the list first and the copy button before the QR; from 860px the Pix joins the contacts beside the card, and from 1200px the list takes a third column on the right.

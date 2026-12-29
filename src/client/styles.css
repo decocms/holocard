@@ -1686,6 +1686,43 @@ small {
   gap: 8px;
 }
 
+.card-links-editor {
+  margin: 0;
+  padding-inline: 0;
+  padding-bottom: 0;
+  border-inline: 0;
+  border-bottom: 0;
+  min-width: 0;
+}
+
+.card-links-editor legend {
+  float: left;
+  padding: 0;
+}
+
+.card-link-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.card-link-row input,
+.card-link-row select {
+  min-width: 0;
+  min-height: 48px;
+  padding: 11px 12px;
+  border: 1px solid var(--dark);
+  border-radius: 0;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+}
+
+.card-link-row .card-link-url {
+  grid-column: 1 / -1;
+}
+
+.publish-controls .card-link-remove,
 .publish-controls .slug-cancel {
   border: 1px solid var(--dark);
   background: white;
