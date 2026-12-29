@@ -1722,6 +1722,36 @@ small {
   grid-column: 1 / -1;
 }
 
+.card-links-fields {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 2px 18px 16px;
+  border: 0;
+}
+
+.card-link-add,
+.card-link-remove {
+  width: fit-content;
+  min-height: 44px;
+  border: 1px solid var(--dark);
+  border-radius: 0;
+  padding: 10px 13px;
+  font-weight: 720;
+  cursor: pointer;
+}
+
+.card-link-add {
+  background: var(--ink);
+  color: white;
+}
+
+.card-link-remove {
+  background: white;
+  color: var(--ink);
+}
+
 .publish-controls .card-link-remove,
 .publish-controls .slug-cancel {
   border: 1px solid var(--dark);

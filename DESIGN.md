@@ -59,7 +59,7 @@ One screen: headline, photo, message, and theme on one side, the live card on th
 
 The public card route is single-purpose: one centered card, the recipient message, and, only after it is opened, the WhatsApp button with two quiet links below (make another, report). Nothing competes with the gift before that.
 
-Any card may carry up to 8 links under it, like a linktree: the same buttons as the contacts of a cartão profissional (white panel, icon tile, label and where it goes), each opening in a new tab. On most cards they sit under the action links, hidden until the card opens, and the page then scrolls like a caixinha's; on a cartão profissional they join the contacts.
+Any card may carry up to 8 links under it, like a linktree: the same buttons as the contacts of a cartão profissional (white panel, icon tile, label and where it goes). Sites open in a new tab; `tel:` and `mailto:` open the phone or mail app from the same one. The creation forms offer them folded under “Links embaixo do cartão (opcional)”, and Ajustar edits them. On most cards they sit under the action links, hidden until the card opens, and the page then scrolls like a caixinha's; on a cartão profissional they join the contacts.
 
 A caixinha (`/caixinha`) keeps both screens and adds one thing to each: the Pix key in the form, and a white Pix panel after the card on the public page, which then scrolls. On a phone the copy button shows on the first screen and the QR code comes after it; on a wide screen the panel stands beside the card. Its color is cardboard brown.
 

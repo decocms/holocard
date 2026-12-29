@@ -71,7 +71,7 @@ describe("card links", () => {
     expect(readCardLinks([{ label: "", url: "exemplo.com.br" }])).toContain("nome");
   });
 
-  test("render escaped, in a new tab, and count clicks by icon only", () => {
+  test("render escaped, sites in a new tab, and count clicks by icon only", () => {
     const html = renderCardDocument(
       {
         ...azulejo,
@@ -88,7 +88,11 @@ describe("card links", () => {
     expect(html).toContain('href="https://exemplo.com.br/o&#039;i?a=1&amp;b=%222%22"');
     const tags = linkTags(html);
     expect(tags).toHaveLength(3);
-    for (const tag of tags) expect(tag).toContain(' target="_blank" rel="noopener noreferrer"');
+    // Sites in a new tab; the phone and the mail app from this one.
+    expect(tags[0]).toContain(' target="_blank" rel="noopener noreferrer"');
+    for (const tag of tags.slice(1)) expect(tag).not.toContain("target=");
+    expect(tags[1]).toContain('href="tel:+5511912345678">');
+    expect(tags[2]).toContain('href="mailto:oi@exemplo.com.br">');
     expect(tags.map((tag) => tag.match(/data-kind="(\w+)"/)?.[1])).toEqual(["instagram", "telefone", "link"]);
     // Under the actions, and the page scrolls to them.
     expect(html.indexOf('class="pro-links card-links"')).toBeGreaterThan(html.indexOf('class="card-actions"'));
@@ -140,6 +144,32 @@ describe("card links on the site and over MCP", () => {
     for (const [name, value] of Object.entries({ theme: "natal", message: "Feliz Natal", consent: "yes" })) body.set(name, value);
     return (await app.json("/api/cards", { method: "POST", body })).card;
   }
+
+  test("the creation form saves them, read as typed, and refuses javascript:", async () => {
+    const app = site();
+    const create = (cardLinks: unknown) => {
+      const body = new FormData();
+      body.set("photo", new File([PHOTO], "photo.jpg", { type: "image/jpeg" }));
+      for (const [name, value] of Object.entries({ theme: "natal", message: "Feliz Natal", consent: "yes" })) body.set(name, value);
+      body.set("cardLinks", typeof cardLinks === "string" ? cardLinks : JSON.stringify(cardLinks));
+      return app.json("/api/cards", { method: "POST", body });
+    };
+    const made = await create([{ label: " Lista ", icon: "site", url: "exemplo.com.br/lista" }, { label: "", url: "" }]);
+    expect(made.status).toBe(201);
+    expect(made.card.manifest.cardLinks).toEqual([{ label: "Lista", icon: "site", url: "https://exemplo.com.br/lista" }]);
+    expect(app.objects.get(`cards/${made.card.id}/index.html`)).toContain('href="https://exemplo.com.br/lista" target="_blank"');
+    for (const bad of [[{ label: "x", url: "javascript:alert(1)" }], [{ label: "x", icon: "tiktok", url: "exemplo.com.br" }], "{nope"]) {
+      expect((await create(bad)).status).toBe(400);
+    }
+    // An agent posting JSON sends the list as it is, read the same way (before the photo is even looked at).
+    const json = await app.json("/api/cards", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ theme: "natal", message: "Feliz Natal", consent: true, cardLinks: [{ label: "Oi", url: "javascript:alert(1)" }] }),
+    });
+    expect(json.status).toBe(400);
+    expect(json.error).toContain("Confira o endereço do link “Oi”");
+  });
 
   test("an edit sets them, keeps them when left out, and null takes them off", async () => {
     const app = site();

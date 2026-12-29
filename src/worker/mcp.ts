@@ -1,20 +1,18 @@
 import {
   CARD_LINK_ICONS,
-  type CardLinkIcon,
   CARD_LINK_LABEL_MAX,
   CARD_LINKS_MAX,
-  readCardLinks,
   SERVICE_GROUPS_MAX,
   SERVICE_ITEM_MAX,
   SERVICE_ITEMS_MAX,
   SERVICE_TITLE_MAX,
 } from "@/core/profissional";
-import { type CardManifest, cardManifestJsonSchema, CardLinksSchema, OWNER_MESSAGE_MAX } from "@/core/types";
+import { cardManifestJsonSchema, OWNER_MESSAGE_MAX } from "@/core/types";
 
 import {
+  cardLinksInput,
   createCard,
   deleteCard,
-  HttpError,
   getPublicCardById,
   listCards,
   refreshCardHtml,
@@ -36,7 +34,7 @@ import { track } from "./track";
 const cardLinksJsonSchema = {
   type: "array",
   maxItems: CARD_LINKS_MAX,
-  description: `Buttons under the card, like a linktree; each opens in a new tab. url: https/http, tel:+55… or mailto:. icon defaults to "link".`,
+  description: `Buttons under the card, like a linktree; sites open in a new tab. url: https/http, tel:+55… or mailto:. icon defaults to "link".`,
   items: {
     type: "object",
     additionalProperties: false,
@@ -49,24 +47,6 @@ const cardLinksJsonSchema = {
   },
 };
 
-/** Links as an agent sends them (a URL without https://, a spaced phone) into what the card stores. */
-function cardLinksInput(value: unknown): CardManifest["cardLinks"] {
-  if (value === undefined || value === null) return value;
-  if (!Array.isArray(value)) throw new HttpError(400, "cardLinks must be a list.");
-  const text = (field: unknown) => (typeof field === "string" ? field : "");
-  const links = readCardLinks(
-    value.map((link: Record<string, unknown> | null) => ({
-      label: text(link?.label),
-      url: text(link?.url),
-      // Checked by the schema below: one unknown icon refuses the whole list.
-      icon: (link?.icon ?? "link") as CardLinkIcon,
-    })),
-  );
-  if (typeof links === "string") throw new HttpError(400, links);
-  const parsed = CardLinksSchema.safeParse(links);
-  if (!parsed.success) throw new HttpError(400, `Use um destes ícones: ${CARD_LINK_ICONS.join(", ")}.`);
-  return parsed.data;
-}
 
 interface JsonRpcRequest {
   jsonrpc: "2.0";

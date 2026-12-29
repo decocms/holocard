@@ -33,15 +33,8 @@ import {
 } from "./Caixinha";
 import { drawAzulejoPreview } from "./azulejoPreview";
 import { NEW_PRO, ProFields, proFields, ProLinksPreview, proPreview } from "./Profissional";
-import {
-  CARD_LINK_ICON_LABELS,
-  CARD_LINK_ICONS,
-  CARD_LINK_LABEL_MAX,
-  CARD_LINKS_MAX,
-  type CardLinkItem,
-  proShareText,
-  readCardLinks,
-} from "@/core/profissional";
+import { CARD_LINKS_MAX, type CardLinkItem, proShareText, readCardLinks } from "@/core/profissional";
+import { CardLinksEditor } from "./CardLinks";
 import { HoloCard, MiniCard } from "./HoloCard";
 import { AiImages } from "./Images";
 import { type CreatedCard, isPaying, keepPixVisit, pixVisit, savedCards, storeCards } from "./saved";
@@ -85,6 +78,7 @@ function sendEvent(name: ClientEvent, from = SOURCE, extra?: Record<string, stri
 /** The card written in the link, if any. /caixinha is filled in by hand: the link has no fields for it. */
 const linkedCard = (): Prefill | null => (CAIXINHA || PRO ? null : readPrefill(location.hash));
 const LINK_COPIED = "Link copiado";
+const LINKS_HELP = `Como um linktree: botões embaixo do cartão, até ${CARD_LINKS_MAX}. Sites abrem numa aba nova.`;
 const KEEP_ACCESS =
   "Sem senha, só este navegador edita ou apaga o cartão, e ele pode perder esse acesso sozinho. No iPhone, depois de 7 dias sem visitar o site.";
 const KEEP_CAIXINHA =
@@ -182,6 +176,7 @@ export default function App() {
   const [signature, setSignature] = useState(arrived?.signature ?? "");
   const [caixinha, setCaixinha] = useState(NEW_CAIXINHA);
   const [pro, setPro] = useState(NEW_PRO);
+  const [newLinks, setNewLinks] = useState<CardLinkItem[]>([]);
   const [newPix, setNewPix] = useState(NEW_PIX);
   const [pixChanged, setPixChanged] = useState(false);
   const [consent, setConsent] = useState(false);
@@ -476,7 +471,9 @@ export default function App() {
           : view.themeShown(theme, { message, title, signature }, Boolean(photo));
       // A data URL: the preview has no origin of its own, so it cannot read this page's blobs.
       const photoUrl = photo ? await dataUrl(photo) : new URL(animal, location.href).href;
-      setRecipientView({ html: view.previewDocument(shown.manifest, photoUrl, location.origin), ...shown });
+      const cardLinks = readCardLinks(newLinks);
+      const manifest = typeof cardLinks !== "string" && cardLinks.length ? { ...shown.manifest, cardLinks } : shown.manifest;
+      setRecipientView({ html: view.previewDocument(manifest, photoUrl, location.origin), ...shown });
       sendEvent("preview_open", SOURCE, {
         kind: view.previewKind(CAIXINHA, PRO, theme),
         content: shown.example ? "example" : "own",
@@ -534,6 +531,8 @@ export default function App() {
         ? "Escreva a sua frase."
         : { theme, message: preview.message, title: preview.title, signature: preview.signature };
     if (typeof fields === "string") return setError(fields);
+    const cardLinks = readCardLinks(newLinks);
+    if (typeof cardLinks === "string") return setError(cardLinks);
     if (!consent) return setError(`Confirme que você é maior de 18 e pode publicar ${publishing}.`);
 
     setBusy("create");
@@ -544,6 +543,7 @@ export default function App() {
       data.set("photo", image, "photo.jpg");
       data.set("picture", photo ? "own" : "animal");
       for (const [name, value] of Object.entries(fields)) data.set(name, value);
+      if (cardLinks.length) data.set("cardLinks", JSON.stringify(cardLinks));
       data.set("consent", "yes");
       data.set("from", link ? "agente" : SOURCE);
       const response = await fetch("/api/cards", { method: "POST", body: data });
@@ -561,6 +561,7 @@ export default function App() {
       setTitle("");
       setCaixinha(NEW_CAIXINHA);
       setPro(NEW_PRO);
+      setNewLinks([]);
       setConsent(false);
       // Until here the fragment stays, so that a reload does not lose the words.
       if (link && location.hash === fragment) history.replaceState(null, "", location.pathname + location.search);
@@ -1590,64 +1591,11 @@ export default function App() {
 
                 <fieldset className="control-group publish-controls card-links-editor">
                   <legend className="control-title">Links embaixo do cartão</legend>
-                  <small>Como um linktree: cada botão abre numa aba nova. Até {CARD_LINKS_MAX}.</small>
-                  {(card.manifest.cardLinks ?? []).map((link, index) => (
-                    <div key={index} className="card-link-row">
-                      <input
-                        aria-label={`Nome do link ${index + 1}`}
-                        placeholder="Ex.: Meu portfólio"
-                        maxLength={CARD_LINK_LABEL_MAX}
-                        value={link.label}
-                        onChange={(event) =>
-                          changeCardLinks((links) => links.map((item, at) => (at === index ? { ...item, label: event.target.value } : item)))
-                        }
-                      />
-                      <select
-                        aria-label={`Ícone do link ${index + 1}`}
-                        value={link.icon}
-                        onChange={(event) =>
-                          changeCardLinks((links) =>
-                            links.map((item, at) => (at === index ? { ...item, icon: event.target.value as CardLinkItem["icon"] } : item)),
-                          )
-                        }
-                      >
-                        {CARD_LINK_ICONS.map((icon) => (
-                          <option key={icon} value={icon}>
-                            {CARD_LINK_ICON_LABELS[icon]}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        className="card-link-url"
-                        aria-label={`Endereço do link ${index + 1}`}
-                        placeholder="https://…"
-                        inputMode="url"
-                        autoCapitalize="none"
-                        autoCorrect="off"
-                        spellCheck={false}
-                        maxLength={200}
-                        value={link.url}
-                        onChange={(event) =>
-                          changeCardLinks((links) => links.map((item, at) => (at === index ? { ...item, url: event.target.value } : item)))
-                        }
-                      />
-                      <button
-                        className="card-link-remove"
-                        type="button"
-                        onClick={() => changeCardLinks((links) => links.filter((_, at) => at !== index))}
-                      >
-                        Remover
-                      </button>
-                    </div>
-                  ))}
-                  {(card.manifest.cardLinks ?? []).length < CARD_LINKS_MAX ? (
-                    <button
-                      type="button"
-                      onClick={() => changeCardLinks((links) => [...links, { label: "", icon: "link", url: "" }])}
-                    >
-                      Adicionar link
-                    </button>
-                  ) : null}
+                  <small>{LINKS_HELP}</small>
+                  <CardLinksEditor
+                    links={card.manifest.cardLinks ?? []}
+                    onChange={(links) => changeCardLinks(() => links)}
+                  />
                 </fieldset>
 
                 <div className="control-group publish-controls">
@@ -1825,7 +1773,7 @@ export default function App() {
                 <p className="photo-hint">Com a sua foto fica mais especial. Sem ela, vai este bichinho.</p>
               )}
               {CAIXINHA ? <p>Embaixo do cartão vão o botão “Copiar Pix” e o QR code.</p> : null}
-              {PRO ? <ProLinksPreview draft={pro} /> : null}
+              {PRO ? <ProLinksPreview draft={pro} cardLinks={newLinks} /> : null}
             </div>
 
             <div className="screen-controls">
@@ -1952,6 +1900,21 @@ export default function App() {
               </details>
                 </>
               )}
+
+              <details className="drawer card-links-drawer" open={newLinks.length > 0 || undefined}>
+                <summary>Links embaixo do cartão (opcional)</summary>
+                <fieldset className="card-links-fields">
+                  <legend className="sr-only">Links embaixo do cartão</legend>
+                  <small>{LINKS_HELP}</small>
+                  <CardLinksEditor
+                    links={newLinks}
+                    onChange={(links) => {
+                      markStarted();
+                      setNewLinks(links);
+                    }}
+                  />
+                </fieldset>
+              </details>
 
               <label className="consent">
                 <input

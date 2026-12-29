@@ -1,11 +1,14 @@
 import { NEW_PIX, PixFields, type PixDraft, readPixDraft } from "./Caixinha";
 import {
   type CardLink,
+  cardLinkDetail,
+  type CardLinkItem,
   LINK_KINDS,
   LINK_LABELS,
   type LinkKind,
   linkDetail,
   proManifest,
+  readCardLinkUrl,
   readLink,
   readServices,
   ROLE_MAX,
@@ -97,8 +100,13 @@ export function proFields(draft: ProDraft): Record<string, string> | string {
 }
 
 /** Under the preview: the buttons the page will have. */
-export function ProLinksPreview({ draft }: { draft: ProDraft }) {
+export function ProLinksPreview({ draft, cardLinks = [] }: { draft: ProDraft; cardLinks?: CardLinkItem[] }) {
   const links = readLinks(draft);
+  // The extra links that already read well.
+  const extra = cardLinks.flatMap(({ label, url }) => {
+    const href = label.trim() ? readCardLinkUrl(url) : null;
+    return href ? [{ label: label.trim(), detail: cardLinkDetail(href) }] : [];
+  });
   const services = readServices(draft.services);
   if (!links.length) return <p>Embaixo do cartão vão os botões dos contatos que você preencher.</p>;
   return (
@@ -106,6 +114,11 @@ export function ProLinksPreview({ draft }: { draft: ProDraft }) {
       {links.map((link) => (
         <li key={link.kind}>
           <strong>{LINK_LABELS[link.kind]}</strong> {linkDetail(link)}
+        </li>
+      ))}
+      {extra.map(({ label, detail }, index) => (
+        <li key={`link-${index}`}>
+          <strong>{label}</strong> {detail}
         </li>
       ))}
       {typeof services !== "string"

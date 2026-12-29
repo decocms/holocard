@@ -1,7 +1,9 @@
 import { track } from "./track";
 import { renderCardDocument, slugify } from "@/core/card";
 import type { CardTheme } from "@/core/themes";
+import { CARD_LINK_ICONS, type CardLinkIcon, readCardLinks } from "@/core/profissional";
 import {
+  CardLinksSchema,
   type CardManifest,
   CardManifestSchema,
   INVALID_KEY,
@@ -116,6 +118,25 @@ async function requireSafeContent(
     422,
     "Não podemos publicar essa imagem ou esse texto. Troque o que puder ofender ou expor alguém e tente de novo.",
   );
+}
+
+export /** Links as an agent or the creation form sends them (a URL without https://, a spaced phone) into what the card stores. */
+function cardLinksInput(value: unknown): CardManifest["cardLinks"] {
+  if (value === undefined || value === null) return value;
+  if (!Array.isArray(value)) throw new HttpError(400, "cardLinks must be a list.");
+  const text = (field: unknown) => (typeof field === "string" ? field : "");
+  const links = readCardLinks(
+    value.map((link: Record<string, unknown> | null) => ({
+      label: text(link?.label),
+      url: text(link?.url),
+      // Checked by the schema below: one unknown icon refuses the whole list.
+      icon: (link?.icon ?? "link") as CardLinkIcon,
+    })),
+  );
+  if (typeof links === "string") throw new HttpError(400, links);
+  const parsed = CardLinksSchema.safeParse(links);
+  if (!parsed.success) throw new HttpError(400, `Use um destes ícones: ${CARD_LINK_ICONS.join(", ")}.`);
+  return parsed.data;
 }
 
 function publishedText({ occasion, title, message, signature, pix, links, proPix, services, cardLinks }: CardManifest): string {

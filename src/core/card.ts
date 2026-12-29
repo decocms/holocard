@@ -686,10 +686,15 @@ function renderLinks(links: CardLink[], cardLinks: CardLinks = []): string {
     </nav>`;
 }
 
-/** The links under any card. Each url was read by readCardLinkUrl at the schema; all open in a new tab. */
+/**
+ * The links under any card. Each url was read by readCardLinkUrl at the schema. Sites open in a new
+ * tab; tel: and mailto: open the phone or the mail app from this one.
+ */
 function renderCardLinkItems(cardLinks: CardLinks): string {
   return cardLinks
-    .map(({ label, icon, url }) => linkButton(icon, url, label, cardLinkDetail(url), ' target="_blank" rel="noopener noreferrer"'))
+    .map(({ label, icon, url }) =>
+      linkButton(icon, url, label, cardLinkDetail(url), /^https?:/.test(url) ? ' target="_blank" rel="noopener noreferrer"' : ""),
+    )
     .join("");
 }
 
