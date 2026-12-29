@@ -167,6 +167,7 @@ Available tools:
 - `get_card`
 - `list_cards`
 - `set_social_image` — replaces a card's social preview as the MCP owner.
+- `set_card_photo` — replaces a card's photo from a JPG URL (this site's own files included), keeping its id and URL. Moderated like a new card; resets the framing, takes photo layers off and drops the social preview so it falls back to the new photo. The web does the same with `PUT /api/cards/:id/photo` (multipart `photo` + `consent=yes`, `x-edit-token`).
 - `set_card_password` — sets or replaces a card's recovery password as the MCP owner.
 - `update_card_slug` — changes the public URL while retaining the previous URL as a redirect.
 - `refresh_card_html` — rebuilds stored cards after a template update without consuming revisions.
@@ -184,7 +185,7 @@ MCP authentication fails closed when `MCP_AUTH_TOKEN` is missing. Query-string t
 
 ## Brands
 
-A brand is a company's back for an azulejo card, in place of the holocard one, and the card then carries no holocard mark. They live in `src/core/brands.ts`, drawn by our own code (fixed SVG and colors), never by a request or a model. `deco` is the first: the official outline-negative wordmark (lime contour, letters in deco green) on deco green, from the `/design` brand kit in `deco-sites/decocms-tanstack`, colors from `@decocms/ui` in studio.
+A brand is a company's back for an azulejo card, in place of the holocard one, and the card then carries no holocard mark. They live in `src/core/brands.ts`, drawn by our own code (fixed SVG and colors), never by a request or a model. `deco` is the first: the official outline-negative wordmark (lime contour, letters in deco green) on deco green, from the `/design` brand kit in `deco-sites/decocms-tanstack`, with a holographic foil sweep and a raised emboss. Behind it, Rio from Guanabara Bay (Corcovado, Pão de Açúcar, the sea) in three relief layers (`public/brands/deco/rio-*.webp`, drawn once by `google/gemini-nano-banana-3`), nearly invisible at rest and lit by an iridescent sheen, with a shadow and parallax, when the card tilts. Nothing animates while the card is still.
 
 Only the owner picks one: the admin MCP (`create_card`/`update_card` with `brand`), or `POST /api/cards` with `brand` and `Authorization: Bearer <MCP_AUTH_TOKEN>`. Anyone else gets 403 and a `brand_denied` event. An edit token or an AI revision never adds, changes or removes a card's brand. `card_created` carries `brand` in its dims.
 

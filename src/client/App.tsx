@@ -149,6 +149,7 @@ export default function App() {
   const resultRef = useRef<HTMLElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const adjustRef = useRef<HTMLDetailsElement>(null);
+  const newPhotoRef = useRef<HTMLInputElement>(null);
   const openDialogRef = useRef<HTMLDialogElement>(null);
   const pixDialogRef = useRef<HTMLDialogElement>(null);
   const slugInputRef = useRef<HTMLInputElement>(null);
@@ -180,6 +181,7 @@ export default function App() {
   const [newPix, setNewPix] = useState(NEW_PIX);
   const [pixChanged, setPixChanged] = useState(false);
   const [consent, setConsent] = useState(false);
+  const [newPhotoConsent, setNewPhotoConsent] = useState(false);
   const [existingUrl, setExistingUrl] = useState("");
   const [existingPassword, setExistingPassword] = useState("");
   const [editorPassword, setEditorPassword] = useState("");
@@ -195,7 +197,7 @@ export default function App() {
   );
   const [adjusting, setAdjusting] = useState(false);
   const [busy, setBusy] = useState<
-    "create" | "photo" | "open" | "save" | "slug" | "password" | "revise" | "delete" | "pix" | null
+    "create" | "photo" | "newphoto" | "open" | "save" | "slug" | "password" | "revise" | "delete" | "pix" | null
   >(null);
   const [isDirty, setIsDirty] = useState(false);
   const [error, setError] = useState("");
@@ -408,6 +410,7 @@ export default function App() {
     setIsEditingSlug(false);
     setRevisionPrompt("");
     setEditorPassword("");
+    setNewPhotoConsent(false);
     setNewPix(NEW_PIX);
     setPixChanged(false);
     setCharge(null);
@@ -757,6 +760,44 @@ export default function App() {
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível salvar as mudanças.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** Same card, same link: only the photo changes, and the framing goes back to the center. */
+  async function replacePhoto(file: File | undefined) {
+    if (!card || !file || busy !== null) return;
+    if (isDirty) return setError("Salve as mudanças antes de trocar a foto.");
+    if (!newPhotoConsent) return setError("Confirme que você é maior de 18 e pode publicar esta foto.");
+    setBusy("newphoto");
+    setError("");
+    try {
+      const optimized = await optimizePhoto(file);
+      const data = new FormData();
+      data.set("photo", optimized, "photo.jpg");
+      data.set("consent", "yes");
+      const response = await fetch(`/api/cards/${card.id}/photo`, {
+        method: "PUT",
+        headers: { "x-edit-token": card.editToken },
+        body: data,
+      });
+      const payload = await readJson(response);
+      if (!response.ok) throw new Error(payload.error ?? "Não foi possível trocar a foto. O cartão continua com a anterior.");
+      const updated: CreatedCard = { ...card, ...(payload.card as PublicCard) };
+      draftManifestRef.current = updated.manifest;
+      setCard(updated);
+      setIsDirty(false);
+      setNewPhotoConsent(false);
+      remember(updated);
+      setAnnouncement("Foto trocada. O link do cartão continua o mesmo.");
+      try {
+        await uploadSocialPreview(updated, optimized);
+      } catch (cause) {
+        console.warn("Could not refresh social preview after photo swap", cause);
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Não foi possível trocar a foto. O cartão continua com a anterior.");
     } finally {
       setBusy(null);
     }
@@ -1399,6 +1440,42 @@ export default function App() {
                 </div>
 
                 <div className="visual-control-grid">
+                <div className="control-group">
+                  <span className="control-title">Foto</span>
+                  <label className="consent">
+                    <input
+                      type="checkbox"
+                      checked={newPhotoConsent}
+                      onChange={(event) => setNewPhotoConsent(event.target.checked)}
+                    />
+                    <span>Sou maior de 18 e posso publicar a nova foto.</span>
+                  </label>
+                  <div className="photo-position-actions">
+                    <small>JPG, PNG ou WebP, até 8 MB. O link continua o mesmo.</small>
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={() =>
+                        newPhotoConsent
+                          ? newPhotoRef.current?.click()
+                          : setError("Confirme que você é maior de 18 e pode publicar esta foto.")
+                      }
+                    >
+                      {busy === "newphoto" ? "Trocando…" : "Trocar foto"}
+                    </button>
+                    <input
+                      ref={newPhotoRef}
+                      type="file"
+                      hidden
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={(event) => {
+                        replacePhoto(event.target.files?.[0]);
+                        event.target.value = "";
+                      }}
+                    />
+                  </div>
+                </div>
+
                 <div className="control-group">
                   <div className="control-label">
                     <span>Altura da imagem</span>

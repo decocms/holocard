@@ -1,6 +1,7 @@
 // The azulejo template: a card of 5 by 7 square tiles. The photo takes a block of them, the
 // words another, and the rest is a small family of shapes per theme, some cut out of foil.
 // Nothing here touches the older templates, whose pages are already out there.
+import { BRANDS } from "./brands";
 import type { CardManifest } from "./types";
 
 type Accent = CardManifest["accent"];
@@ -132,9 +133,11 @@ function customColors(color: string): Palette {
   );
 }
 
-type Look = Pick<CardManifest, "accent" | "customColor">;
+type Look = Pick<CardManifest, "accent" | "customColor"> & Partial<Pick<CardManifest, "brand">>;
 
-export function azulejoColors({ accent, customColor }: Look): Palette {
+/** A brand's palette (brands.ts) wins over the theme's and a picked color; the theme keeps its shapes. */
+export function azulejoColors({ accent, customColor, brand }: Look): Palette {
+  if (brand) return BRANDS[brand].palette;
   return accent === "custom" ? customColors(customColor) : FAMILIES[accent].colors;
 }
 
@@ -311,15 +314,6 @@ export const FONT_STACK = `Anybody,"Anybody Fallback",system-ui,sans-serif`;
  * The inside of the card is always laid out at 500 by 700 and then scaled as one picture, so
  * the lines break at the same words on every screen, in the preview and in the opened card.
  */
-/**
- * The graphic behind a brand's logo: wave lines rising to the top right, as a mask. What shows
- * through it is an iridescent gradient that follows the tilt (--posx, --posy) and brightens with it
- * (--active). Static: nothing moves unless the card does.
- */
-const BRAND_WAVES = `url("data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 700" preserveAspectRatio="none"><defs><pattern id="w" width="180" height="54" patternUnits="userSpaceOnUse" patternTransform="rotate(-34 250 350)"><path d="M0 27c22-16 68-16 90 0s68 16 90 0" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></pattern></defs><rect width="500" height="700" fill="url(#w)"/></svg>',
-)}")`;
-
 export const AZULEJO_STYLES = String.raw`
 @property --drift{syntax:"<percentage>";inherits:false;initial-value:0%}
 .holo-stage--azulejo{container-type:inline-size;font-family:${FONT_STACK}}
@@ -363,13 +357,18 @@ export const AZULEJO_STYLES = String.raw`
 .azu-back-mark{position:absolute;top:300px;left:0;display:grid;place-items:center;width:500px;height:100px;background:var(--dark);color:var(--pale);font-size:64px;font-weight:850;letter-spacing:-.05em;line-height:1}
 .azu-back-mark.is-paid{left:200px;width:100px}
 .azu-back-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.azu-brand{position:absolute;inset:0;display:grid;place-items:center}
-.azu .azu-brand-word{position:relative;z-index:1;width:300px;height:auto}
-.azu-brand::before{position:absolute;inset:0;background:linear-gradient(118deg,oklch(.93 .15 118),oklch(.87 .11 190),oklch(.8 .12 280),oklch(.85 .13 340),oklch(.93 .15 118),oklch(.87 .11 190)) calc(100% - var(--posx)) var(--posy)/300% 300%;content:"";opacity:calc(.3 + var(--active)*.6);pointer-events:none;mask:${BRAND_WAVES} 0 0/100% 100%;-webkit-mask:${BRAND_WAVES} 0 0/100% 100%}
+.azu-brand{position:absolute;inset:0;display:grid;place-items:end center;padding-bottom:150px;box-sizing:border-box;overflow:hidden}
+.azu-relief{position:absolute;inset:-3%;transform:translate(calc((var(--posx) - 50%)*.06*var(--depth)),calc((var(--posy) - 50%)*.06*var(--depth)));pointer-events:none}
+.azu-relief::before,.azu-relief::after{position:absolute;inset:0;content:"";mask:var(--relief) 0 0/100% 100% no-repeat;-webkit-mask:var(--relief) 0 0/100% 100% no-repeat}
+.azu-relief::before{background:oklch(.14 .05 150/.7);opacity:calc(var(--active)*.6);transform:translate(calc((var(--posx) - 50%)*.012),calc((var(--posy) - 50%)*.012))}
+.azu-relief::after{background:linear-gradient(125deg,transparent 22%,oklch(.86 .12 190/.55) 34%,oklch(.97 .1 118/.95) 42%,oklch(.84 .13 300/.6) 50%,oklch(.9 .12 350/.45) 58%,transparent 70%) calc(100% - var(--posx)) calc(100% - var(--posy))/200% 200%;opacity:calc(.022 + var(--active)*.8);transform:translate(calc((var(--posx) - 50%)*-.008),calc((var(--posy) - 50%)*-.008))}
+.azu-brand-logo{position:relative;z-index:1;display:block;width:300px;transform:translate(calc((var(--posx) - 50%)*.1),calc((var(--posy) - 50%)*.1));filter:drop-shadow(0 -1.5px 0 oklch(1 0 0/.4)) drop-shadow(0 3px 0 oklch(.12 .05 150/.6)) drop-shadow(0 14px 18px oklch(0 0 0/.45))}
+.azu .azu-brand-word{position:relative;display:block;width:100%;height:auto}
+.azu-brand-foil{position:absolute;inset:0;background:linear-gradient(110deg,transparent 28%,oklch(1 0 0/.85) 40%,oklch(.86 .12 190/.8) 47%,oklch(.78 .14 290/.8) 54%,oklch(.86 .15 345/.75) 61%,transparent 74%) calc(100% - var(--posx)) 0/320% 100%;mix-blend-mode:hard-light;opacity:calc(.3 + var(--active)*.7);mask:var(--logo-foil) 0 0/100% 100% no-repeat;-webkit-mask:var(--logo-foil) 0 0/100% 100% no-repeat;pointer-events:none}
 @media (pointer:coarse){.azu-glare{mix-blend-mode:normal;opacity:calc(var(--active)*.35)}}
 @media (prefers-reduced-motion:no-preference){.holo-stage--azulejo .azu-foil{animation:azu-drift 8s ease-in-out 3 alternate forwards}}
 @keyframes azu-drift{from{--drift:-22%}to{--drift:26%}}
-@media (prefers-reduced-motion:reduce){.azu-photo::after,.azu-glare{display:none}}
+@media (prefers-reduced-motion:reduce){.azu-photo::after,.azu-glare{display:none}.azu-relief::after{opacity:.12}}
 `;
 
 /**

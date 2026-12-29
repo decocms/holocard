@@ -15,7 +15,9 @@ import {
   cardLinksInput,
   createCard,
   deleteCard,
+  getMedia,
   getPublicCardById,
+  replaceCardPhoto,
   listCards,
   refreshCardHtml,
   resolveOrigin,
@@ -126,7 +128,7 @@ const tools: ToolDefinition[] = [
       } else {
         words = { prompt: requiredString(input.prompt, "prompt", 800) };
       }
-      const photo = await downloadImage(imageUrl);
+      const photo = await downloadImage(env, request, imageUrl);
       // The whole /mcp route is behind the owner's token, so a brand here is the owner's.
       return createCard(env, {
         cardLinks,
@@ -239,6 +241,26 @@ const tools: ToolDefinition[] = [
         resolveOrigin(request, env),
         true,
       ),
+  },
+  {
+    name: "set_card_photo",
+    description:
+      "Replace the photo of a published card from an HTTPS JPG URL (this site's own /exemplos/*.jpg and /media/<id>/photo work too). Same id, slug and URL. Moderated like a new card. Resets the photo framing to the default, takes the photo layers off and drops the WhatsApp preview (it falls back to the new photo; send a new one with set_social_image if you want).",
+    inputSchema: objectSchema(
+      {
+        id: { type: "string" },
+        imageUrl: { type: "string", description: "Public HTTPS URL for a JPG image. PNG and WebP are refused." },
+      },
+      ["id", "imageUrl"],
+    ),
+    execute: async (env, request, input) =>
+      replaceCardPhoto(env, {
+        id: requiredString(input.id, "id", 64),
+        photo: await downloadImage(env, request, requiredString(input.imageUrl, "imageUrl", 2_000)),
+        origin: resolveOrigin(request, env),
+        ownerOverride: true,
+        from: "mcp",
+      }),
   },
   {
     name: "set_photo_layers",
@@ -515,8 +537,17 @@ function requiredPassword(value: unknown): string {
   return password;
 }
 
-async function downloadImage(urlValue: string): Promise<ArrayBuffer> {
+export async function downloadImage(env: Env, request: Request, urlValue: string): Promise<ArrayBuffer> {
   const url = new URL(urlValue);
+  // Our own files are read from where they live: a Worker fetching its own domain gets a 522.
+  if (url.origin === resolveOrigin(request, env) || url.origin === new URL(request.url).origin) {
+    const media = url.pathname.match(/^\/media\/([^/]+)\/(photo|social)$/);
+    const response = media
+      ? await getMedia(env, media[1], media[2] as "photo" | "social").then((object) => object && new Response(object.body))
+      : await env.ASSETS.fetch(new Request(url));
+    if (!response?.ok || !response.body) throw new Error(`Could not read ${url.pathname} from this site`);
+    return readBounded(response.body, 8 * 1024 * 1024);
+  }
   if (url.protocol !== "https:" || isPrivateHost(url.hostname)) {
     throw new Error("imageUrl must be a public HTTPS URL");
   }

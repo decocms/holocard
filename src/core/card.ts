@@ -14,7 +14,7 @@ import {
   photoRows,
   showsOccasion,
 } from "./azulejo";
-import { BRANDS } from "./brands";
+import { type Brand, BRANDS } from "./brands";
 import { brCode } from "./brcode";
 import { caixinhaShareText } from "./caixinha";
 import { type CardLink, type CardLinkIcon, cardLinkDetail, LINK_LABELS, linkDetail, linkHref, proShareText } from "./profissional";
@@ -912,11 +912,20 @@ function renderAzulejo(
         </span>
       </span>
       <span class="holo-face holo-face--back">
-        <span class="azu azu-foil">${back ? `<img class="azu-back-art" src="${escapeHtml(`${layers.dir}${back}?v=${layers.layout.v}`)}" alt="" />` : brand ? `<span class="azu-brand" style="background:${brand.ground}">${brand.logo}</span>` : `<span class="azu-cover"></span><span class="azu-back-mark${paid ? " is-paid" : ""}">${paid ? "✦" : "holocard ✦"}</span>`}</span>
+        <span class="azu azu-foil">${back ? `<img class="azu-back-art" src="${escapeHtml(`${layers.dir}${back}?v=${layers.layout.v}`)}" alt="" />` : brand ? brandBack(brand, productUrl) : `<span class="azu-cover"></span><span class="azu-back-mark${paid ? " is-paid" : ""}">${paid ? "✦" : "holocard ✦"}</span>`}</span>
       </span>
     </span>
   </label>
 </div>`;
+}
+
+/** A company's back: the relief layers, then the logo in front with its foil. All fixed markup from brands.ts. */
+function brandBack(brand: Brand, productUrl: string): string {
+  const origin = productUrl.replace(/\/$/, "");
+  const relief = brand.relief
+    .map(({ src, depth }) => `<span class="azu-relief" style="--relief:url(&quot;${escapeHtml(origin + src)}&quot;);--depth:${depth}" aria-hidden="true"></span>`)
+    .join("");
+  return `<span class="azu-brand" style="background:${brand.ground}">${relief}<span class="azu-brand-logo">${brand.logo}<span class="azu-brand-foil" style="--logo-foil:${escapeHtml(brand.logoFoil)}" aria-hidden="true"></span></span></span>`;
 }
 
 /**
