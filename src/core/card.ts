@@ -6,6 +6,7 @@ import {
   AZULEJO_STYLES,
   azulejoColors,
   azulejoPatterns,
+  brandWall,
   azulejoStrips,
   azulejoVars,
   FONT_PATH,
@@ -1046,6 +1047,11 @@ export function renderCardDocument(
     ? Object.entries({
         ...azulejoVars(manifest),
         ...azulejoPatterns(manifest),
+        // A brand paints the page; the card keeps its theme (its own vars are on the card).
+        ...(manifest.brand && {
+          "--deep": BRANDS[manifest.brand].page.deep,
+          "--wall": brandWall(manifest, BRANDS[manifest.brand].page.deep, BRANDS[manifest.brand].page.mid),
+        }),
       }).map(([name, value]) => `${name}:${value}`).join(";")
     : "";
   const fontUrl = options.fontUrl ?? `${assetOrigin}${FONT_PATH}`;
@@ -1061,7 +1067,7 @@ export function renderCardDocument(
   <link rel="manifest" href="${escapeHtml(`${assetOrigin}/site.webmanifest`)}" />
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(description)}" />
-  <meta name="theme-color" content="${azulejo ? azulejoColors(manifest).deep : manifest.accent === "natal" ? "#06241a" : "#2b1521"}" />${
+  <meta name="theme-color" content="${azulejo ? (manifest.brand ? BRANDS[manifest.brand].page.deep : azulejoColors(manifest).deep) : manifest.accent === "natal" ? "#06241a" : "#2b1521"}" />${
     azulejo && !options.fontUrl
       ? `
   <link rel="preload" href="${escapeHtml(fontUrl)}" as="font" type="font/woff2" crossorigin />`

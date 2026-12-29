@@ -7,6 +7,8 @@ export interface Brand {
   name: string;
   /** Ground of the back. */
   ground: string;
+  /** The page around the card: the theme's wall of tiles in these two tones, and the browser bars. */
+  page: { deep: string; mid: string };
   /** The logo, as fixed SVG markup, drawn at the center of the back, in front of the relief. */
   logo: string;
   /** CSS mask of the logo's outline only: where its foil sweep shines. */
@@ -37,6 +39,8 @@ export const BRANDS = {
   deco: {
     name: "deco",
     ground: DECO_GREEN,
+    // The darker deco greens of the d chat bubble sheet (deco-design), tone on tone.
+    page: { deep: DECO_GREEN, mid: "#0e5a27" },
     logo: `<svg class="azu-brand-word" viewBox="0 0 49 20" role="img" aria-label="deco"><path d="${DECO_OUTLINE}" fill="${DECO_LIME}"/><path d="${DECO_LETTERS}" fill="${DECO_GREEN}"/></svg>`,
     logoFoil: outlineMask("0 0 49 20", DECO_OUTLINE, DECO_LETTERS),
     // Rio from Guanabara Bay (Corcovado and the hills, Pão de Açúcar, the sea), drawn once by

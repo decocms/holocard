@@ -197,7 +197,7 @@ const QUIET: Paint[] = [["deep", "mid"], ["mid", "deep"], ["deep", "mid"]];
 const LOUD: Paint[] = [["dark", "hot"], FOIL_SHAPE, ["hot", "pale"], ["deep", "hot"], FOIL_GROUND, ["pale", "dark"]];
 
 /** The same tiles every time for the same look: no randomness in what is published. */
-function field(look: Look, columns: number, rows: number, paints: Paint[]): string {
+function field(look: Look, columns: number, rows: number, paints: Paint[], colors = azulejoColors(look)): string {
   const shapes = shapesOf(look);
   let seed = 7;
   const pick = (count: number) => {
@@ -211,11 +211,15 @@ function field(look: Look, columns: number, rows: number, paints: Paint[]): stri
     x: index % columns,
     y: Math.floor(index / columns),
   }));
-  return drawTiles(tiles, columns, rows, azulejoColors(look));
+  return drawTiles(tiles, columns, rows, colors);
 }
 
 /** Tone on tone, to repeat behind everything else. */
 const azulejoWall = (look: Look): string => field(look, 6, 6, QUIET);
+
+/** A brand's page (brands.ts): the same wall of the theme's shapes, in the brand's two tones. */
+export const brandWall = (look: Look, deep: string, mid: string): string =>
+  cssUrl(field(look, 6, 6, QUIET, { ...azulejoColors(look), deep, mid }));
 
 /** All the colors of the theme, with holes for the foil: the closed card and the back. */
 const azulejoCover = (look: Look): string => field(look, 5, 7, LOUD);
