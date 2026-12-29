@@ -97,5 +97,31 @@ describe("renderer", () => {
     expect(html).toContain(encodeURIComponent("https://example.com/feliz"));
     expect(html).toContain('href="https://example.com/denunciar/1"');
     expect(html).not.toContain('"><b>');
+    // Recipients by default: WhatsApp hidden, "make your own" is the main button.
+    expect(html).toContain('rel="noopener" hidden>Mandar no WhatsApp');
+    expect(html).toContain('class="card-action-primary" data-event="card_cta_click"');
+  });
+
+  test("only the browser that made the card gets the WhatsApp button back", () => {
+    const html = renderCardDocument(manifest, {
+      photoUrl: "https://example.com/photo.jpg",
+      actions: { createUrl: "https://example.com/", reportUrl: "https://example.com/denunciar/abc" },
+    });
+    const script = html.match(/<\/nav>\s*<script>(.*?)<\/script>/s)?.[1] ?? "";
+    const run = (stored: Record<string, unknown>) => {
+      const whatsapp = { hidden: true };
+      const create = { classList: { removed: "", remove(name: string) { this.removed = name; } } };
+      const nav = {
+        querySelector: (selector: string) =>
+          ({ ".card-action-quiet": { pathname: "/denunciar/abc" }, ".card-action-whatsapp": whatsapp, ".card-action-primary": create })[selector],
+      };
+      const localStorage = { getItem: (key: string) => (key in stored ? JSON.stringify(stored[key]) : null) };
+      new Function("document", "localStorage", script)({ currentScript: { previousElementSibling: nav } }, localStorage);
+      return { shown: !whatsapp.hidden, demoted: create.classList.removed === "card-action-primary" };
+    };
+    expect(run({})).toEqual({ shown: false, demoted: false });
+    expect(run({ "holocard:cards": [{ id: "other" }] })).toEqual({ shown: false, demoted: false });
+    expect(run({ "holocard:cards": [{ id: "other" }, { id: "abc" }] })).toEqual({ shown: true, demoted: true });
+    expect(run({ "holocard:last-card": { id: "abc" } })).toEqual({ shown: true, demoted: true });
   });
 });
