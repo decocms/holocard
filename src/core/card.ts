@@ -644,16 +644,25 @@ const LINK_ICONS: Record<CardLinkIcon, string> = {
   link: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>',
 };
 
-// Under the actions of a card that is not a cartão profissional: hidden until the card opens, and
-// beside the card on a wide screen. The page scrolls like a caixinha's.
+// On a card that is not a cartão profissional: the list comes right after the card (and its Pix),
+// hidden until the card opens, and beside it on a wide screen. The actions sit at the bottom, like
+// on a card without links; the card and its list are centered in the space above them. The empty
+// 1fr rows take that space, and fold to nothing when the list is long and the page scrolls.
 const CARD_LINKS_STYLES = `
   .card-links{visibility:hidden}
   .holo-published-card[data-revealed="true"] ~ .card-links{visibility:visible}
+  .page.page:has(.card-actions){grid-template-rows:1fr auto auto 1fr auto}
+  .page.page:has(.pix-box){grid-template-rows:1fr auto auto auto 1fr auto}
+  .holo-published-card,.holo-reveal{grid-row:2}
+  .pix-box{grid-row:-5}
+  .card-links{grid-row:-4}
+  .card-actions{grid-row:-2}
   @media (min-width:860px) and (min-height:521px){
-    .page{--card-width:min(48vw,560px,max(300px,(var(--app-height,100vh) - 64px)*5/7))}
-    .page.page:has(.card-actions){grid-template:auto auto/auto 400px;align-content:center;gap:16px 56px}
-    .holo-published-card,.holo-reveal{grid-area:1/1/4/2;align-self:center}
-    .pix-box,.card-actions,.card-links{grid-column:2;width:100%}
+    .page{--card-width:min(48vw,560px,max(300px,(var(--app-height,100vh) - 100px)*5/7))}
+    .page.page:has(.card-actions){grid-template-columns:auto 400px;align-content:stretch;gap:16px 56px}
+    .holo-published-card,.holo-reveal{grid-area:1/1/-2/2;align-self:center}
+    .pix-box,.card-links{grid-column:2;width:100%}
+    .card-actions{grid-column:1/-1;justify-self:center}
   }
 `;
 
