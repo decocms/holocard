@@ -76,6 +76,42 @@ describe("trocar a foto", () => {
     expect(events(app.db, "photo_replaced").map(({ dims }) => JSON.parse(dims ?? "{}"))).toEqual([{ from: "web" }]);
   });
 
+  test("a custom back stays; the layers cut from the old photo go", async () => {
+    const app = site();
+    const card = await app.create();
+    const dir = `cards/${card.id}/layers/`;
+    for (const file of ["mask.png", "front.png", "verso.png"]) app.objects.set(`${dir}${file}`, PHOTO);
+    app.objects.set(
+      `${dir}layout.json`,
+      JSON.stringify({
+        v: "abc",
+        y: 40,
+        layers: [
+          { src: "photo", mask: "mask.png", box: [0, 0, 100, 100], depth: 0.5 },
+          { src: "front.png", box: [0, 0, 100, 100], depth: 1 },
+        ],
+        back: "verso.png",
+      }),
+    );
+    expect((await app.replace(card.id, card.editToken)).status).toBe(200);
+    expect([...app.objects.keys()].filter((key) => key.startsWith(dir)).sort()).toEqual([`${dir}layout.json`, `${dir}verso.png`]);
+    expect(JSON.parse(app.objects.get(`${dir}layout.json`) as string)).toEqual({ v: "abc", y: 40, layers: [], back: "verso.png" });
+    const html = app.html(card.id);
+    expect(html).toContain(`<img class="azu-back-art" src="https://holocard.test/media/${card.id}/layers/verso.png?v=abc"`);
+    expect(html).not.toContain("azu-layer");
+    expect(html).not.toContain("holocard ✦");
+  });
+
+  test("the brand on the back stays", async () => {
+    const app = site();
+    const card = await app.create();
+    app.db.run("UPDATE cards SET manifest_json = json_set(manifest_json, '$.brand', 'deco') WHERE id = ?", [card.id]);
+    const { status, card: replaced } = await app.replace(card.id, card.editToken);
+    expect(status).toBe(200);
+    expect(replaced.manifest.brand).toBe("deco");
+    expect(app.html(card.id)).toContain('class="azu-brand"');
+  });
+
   test("the version changes on every replacement", async () => {
     const app = site();
     const card = await app.create();

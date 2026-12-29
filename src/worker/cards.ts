@@ -313,7 +313,8 @@ export async function setSocialImage(
  * Puts a new photo on a published card: same id, slug and URL. The photo goes to a new key,
  * so its URL carries a version (?v=) and browsers and WhatsApp drop the one they hold for a
  * year. What was made from the old photo goes with it: the WhatsApp preview (og falls back to
- * the photo until a new one is sent), the layers, and the framing, back to the default.
+ * the photo until a new one is sent), the layers, and the framing, back to the default. A custom
+ * back and the brand are not of the photo: they stay.
  */
 export async function replaceCardPhoto(
   env: Env,
@@ -360,7 +361,18 @@ export async function replaceCardPhoto(
     throw new HttpError(409, "O cartão mudou enquanto a foto era conferida. A foto não foi trocada. Tente de novo.");
   }
   // Layers were cut from the old photo: a mask of someone else over the new one would show.
-  await env.CARDS.delete([row.photo_key, `cards/${row.id}/social.jpg`, ...(await layerKeys(env, row.id))]);
+  // A custom back is not of the photo: it stays, its layout rewritten first so the page never points at a deleted file.
+  const dir = layersDir(row.id);
+  const old = (await readPhotoLayers(env, row.id, input.origin))?.layout;
+  const keep = old?.back ? [`${dir}layout.json`, `${dir}${old.back}`] : [];
+  if (old?.back) {
+    await env.CARDS.put(`${dir}layout.json`, JSON.stringify({ v: old.v, y: old.y, layers: [], back: old.back }), {
+      httpMetadata: { contentType: "application/json" },
+      customMetadata: { cardId: row.id, kind: "layer" },
+    });
+  }
+  const stale = (await layerKeys(env, row.id)).filter((key) => !keep.includes(key));
+  await env.CARDS.delete([row.photo_key, `cards/${row.id}/social.jpg`, ...stale]);
   const published = await publishFresh(env, row.id, input.origin);
   await track(env, "photo_replaced", { dims: { from: input.from } });
   return toPublicCard(published, input.origin);

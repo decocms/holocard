@@ -898,7 +898,7 @@ function renderAzulejo(
       <span class="holo-face holo-face--front${finishes.includes("frame") ? " azu-foil" : ""}">
         <span class="azu">
           <span class="azu-left azu-foil" aria-hidden="true">${left}</span>
-          <span class="azu-photo"><img class="holo-photo" src="${escapeHtml(photoUrl)}" alt="" />${layers ? photoLayers(layers, photoUrl) : ""}</span>
+          <span class="azu-photo"><img class="holo-photo" src="${escapeHtml(photoUrl)}" alt="" />${layers?.layout.layers.length ? photoLayers(layers, photoUrl) : ""}</span>
           <span class="azu-right azu-foil" aria-hidden="true">${right}</span>
           ${finishes.includes("snow") ? `<span class="holo-snow" aria-hidden="true"></span>` : ""}
           <span class="azu-copy">
@@ -1160,7 +1160,7 @@ export function renderCardDocument(
   ${pix ? CAIXINHA_STYLES : ""}${
     azulejo
       ? `${fontFaces(assetOrigin, fontUrl)}
-  :root{${vars}}${AZULEJO_STYLES}${options.photoLayers ? AZULEJO_LAYER_STYLES : ""}${AZULEJO_PAGE_STYLES}${pix ? AZULEJO_CAIXINHA_STYLES : ""}`
+  :root{${vars}}${AZULEJO_STYLES}${options.photoLayers?.layout.layers.length ? AZULEJO_LAYER_STYLES : ""}${AZULEJO_PAGE_STYLES}${pix ? AZULEJO_CAIXINHA_STYLES : ""}`
       : ""
   }${links ? PRO_STYLES : ""}${proMore ? PRO_MORE_STYLES : ""}${ownLinks ? `${pix ? "" : SCROLL_STYLES}${LINK_BUTTON_STYLES}${cardLinksStyles(cardLinks?.length ?? 0, Boolean(pix))}` : ""}</style>
 </head>

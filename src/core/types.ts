@@ -211,7 +211,8 @@ const Percent = z.number().min(-200).max(300);
  * front), each with its own foil and depth. Only the owner sets it, never the person or a model:
  * it lives in R2 beside the card (cards/<id>/layers/layout.json), not in the manifest.
  * Boxes are in percent of a 4:5 stage as wide as the photo, placed in the photo like a cover
- * image whose vertical position is `y` (0 top, 100 bottom).
+ * image whose vertical position is `y` (0 top, 100 bottom). No layers and only a `back` is a card
+ * whose photo is flat but whose back is its own (what a photo swap leaves).
  */
 export const PhotoLayersSchema = z.object({
   /** Set by the server on every save: the layer URLs change with it. */
@@ -230,7 +231,6 @@ export const PhotoLayersSchema = z.object({
         depth: z.number().min(0).max(1),
       }),
     )
-    .min(1)
     .max(4),
   /** A 5:7 picture for the back of the card, in place of ours: the card then carries no holocard mark. The foil shows where it is transparent. */
   back: LayerFile.optional(),
