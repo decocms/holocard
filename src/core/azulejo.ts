@@ -1,6 +1,7 @@
 // The azulejo template: a card of 5 by 7 square tiles. The photo takes a block of them, the
 // words another, and the rest is a small family of shapes per theme, some cut out of foil.
 // Nothing here touches the older templates, whose pages are already out there.
+import { BRANDS } from "./brands";
 import type { CardManifest } from "./types";
 
 type Accent = CardManifest["accent"];
@@ -132,9 +133,11 @@ function customColors(color: string): Palette {
   );
 }
 
-type Look = Pick<CardManifest, "accent" | "customColor">;
+type Look = Pick<CardManifest, "accent" | "customColor"> & Partial<Pick<CardManifest, "brand">>;
 
-export function azulejoColors({ accent, customColor }: Look): Palette {
+/** A brand's palette (brands.ts) wins over the theme's and a picked color; the theme keeps its shapes. */
+export function azulejoColors({ accent, customColor, brand }: Look): Palette {
+  if (brand) return BRANDS[brand].palette;
   return accent === "custom" ? customColors(customColor) : FAMILIES[accent].colors;
 }
 
@@ -197,7 +200,7 @@ const QUIET: Paint[] = [["deep", "mid"], ["mid", "deep"], ["deep", "mid"]];
 const LOUD: Paint[] = [["dark", "hot"], FOIL_SHAPE, ["hot", "pale"], ["deep", "hot"], FOIL_GROUND, ["pale", "dark"]];
 
 /** The same tiles every time for the same look: no randomness in what is published. */
-function field(look: Look, columns: number, rows: number, paints: Paint[], colors = azulejoColors(look)): string {
+function field(look: Look, columns: number, rows: number, paints: Paint[]): string {
   const shapes = shapesOf(look);
   let seed = 7;
   const pick = (count: number) => {
@@ -211,15 +214,11 @@ function field(look: Look, columns: number, rows: number, paints: Paint[], color
     x: index % columns,
     y: Math.floor(index / columns),
   }));
-  return drawTiles(tiles, columns, rows, colors);
+  return drawTiles(tiles, columns, rows, azulejoColors(look));
 }
 
 /** Tone on tone, to repeat behind everything else. */
 const azulejoWall = (look: Look): string => field(look, 6, 6, QUIET);
-
-/** A brand's page (brands.ts): the same wall of the theme's shapes, in the brand's two tones. */
-export const brandWall = (look: Look, deep: string, mid: string): string =>
-  cssUrl(field(look, 6, 6, QUIET, { ...azulejoColors(look), deep, mid }));
 
 /** All the colors of the theme, with holes for the foil: the closed card and the back. */
 const azulejoCover = (look: Look): string => field(look, 5, 7, LOUD);
