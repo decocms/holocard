@@ -167,6 +167,7 @@ Available tools:
 - `get_card`
 - `list_cards`
 - `set_social_image` — replaces a card's social preview as the MCP owner.
+- `set_card_photo` — replaces a card's photo from a JPG URL (this site's own files included), keeping its id and URL. Moderated like a new card; resets the framing, takes photo layers off and drops the social preview so it falls back to the new photo. The web does the same with `PUT /api/cards/:id/photo` (multipart `photo` + `consent=yes`, `x-edit-token`).
 - `set_card_password` — sets or replaces a card's recovery password as the MCP owner.
 - `update_card_slug` — changes the public URL while retaining the previous URL as a redirect.
 - `refresh_card_html` — rebuilds stored cards after a template update without consuming revisions.

@@ -94,7 +94,7 @@ export async function consumeEditLimit(env: Env, request: Request): Promise<void
 /** Nothing becomes public without passing here. Throws unless explicitly approved. */
 async function requireSafeContent(
   env: Env,
-  stage: "create" | "revise" | "update" | "slug" | "social",
+  stage: "create" | "revise" | "update" | "slug" | "social" | "photo",
   content: PublishedContent,
 ): Promise<void> {
   // Edits stop at 80% of the daily checks: the rest is kept for new cards.
@@ -307,6 +307,63 @@ export async function setSocialImage(
     throw new HttpError(404, "Cartão não encontrado.");
   }
   return toPublicCard(await publishFresh(env, id, origin), origin);
+}
+
+/**
+ * Puts a new photo on a published card: same id, slug and URL. The photo goes to a new key,
+ * so its URL carries a version (?v=) and browsers and WhatsApp drop the one they hold for a
+ * year. What was made from the old photo goes with it: the WhatsApp preview (og falls back to
+ * the photo until a new one is sent), the layers, and the framing, back to the default.
+ */
+export async function replaceCardPhoto(
+  env: Env,
+  input: {
+    id: string;
+    /** JPEG only, as at creation. */
+    photo: ArrayBuffer;
+    origin: string;
+    editToken?: string;
+    ownerOverride?: boolean;
+    from: "web" | "mcp";
+  },
+): Promise<PublicCard> {
+  const row = await getCardRowById(env, input.id);
+  if (!row) throw new HttpError(404, "Cartão não encontrado.");
+  if (!input.ownerOverride && !(await canEditCard(env, row, input.editToken ?? null))) {
+    throw new HttpError(401, INVALID_KEY);
+  }
+  requireJpeg(input.photo);
+  const current = CardManifestSchema.parse(JSON.parse(row.manifest_json));
+  await requireSafeContent(env, "photo", {
+    text: publishedText(current),
+    image: input.photo,
+    caixinha: Boolean(current.pix),
+    profissional: Boolean(current.links),
+  });
+  const { photoHeight, photoPositionX, photoPositionY, ...rest } = current;
+  const manifest = CardManifestSchema.parse(rest);
+  const photoKey = `cards/${row.id}/photo-${Date.now().toString(36)}.jpg`;
+  await env.CARDS.put(photoKey, input.photo, {
+    httpMetadata: { contentType: "image/jpeg", cacheControl: "public, max-age=31536000, immutable" },
+    customMetadata: { cardId: row.id, kind: "photo" },
+  });
+  // The check above can take seconds: an edit saved meanwhile wins, and this photo is dropped.
+  const result = await env.DB.prepare(
+    `UPDATE cards SET photo_key = ?, social_key = NULL, manifest_json = ?, updated_at = ?
+     WHERE id = ? AND photo_key = ? AND manifest_json = ?`,
+  )
+    .bind(photoKey, JSON.stringify(manifest), new Date().toISOString(), row.id, row.photo_key, row.manifest_json)
+    .run();
+  if (result.meta.changes !== 1) {
+    await env.CARDS.delete(photoKey);
+    if (!(await getCardRowById(env, row.id))) throw new HttpError(404, "Cartão não encontrado.");
+    throw new HttpError(409, "O cartão mudou enquanto a foto era conferida. A foto não foi trocada. Tente de novo.");
+  }
+  // Layers were cut from the old photo: a mask of someone else over the new one would show.
+  await env.CARDS.delete([row.photo_key, `cards/${row.id}/social.jpg`, ...(await layerKeys(env, row.id))]);
+  const published = await publishFresh(env, row.id, input.origin);
+  await track(env, "photo_replaced", { dims: { from: input.from } });
+  return toPublicCard(published, input.origin);
 }
 
 export async function reviseCard(
@@ -655,7 +712,9 @@ function toStoredCard(row: CardRow): StoredCard {
 
 function toPublicCard(row: CardRow, origin: string): PublicCard {
   const stored = toStoredCard(row);
-  const photoUrl = `${origin}/media/${row.id}/photo`;
+  // A replaced photo has a versioned key; the first one keeps its plain URL, so older pages stay as they are.
+  const version = row.photo_key.match(/\/photo-([a-z0-9]+)\.jpg$/)?.[1];
+  const photoUrl = `${origin}/media/${row.id}/photo${version ? `?v=${version}` : ""}`;
   return {
     ...stored,
     url: `${origin}/${row.slug}`,
@@ -690,8 +749,8 @@ async function publishCard(env: Env, row: CardRow, origin: string): Promise<Card
 }
 
 /** Everything the public page is built from. */
-function pageSource({ manifest_json, slug, social_key, updated_at, paid }: CardRow): string {
-  return JSON.stringify([manifest_json, slug, social_key, updated_at, paid]);
+function pageSource({ manifest_json, slug, photo_key, social_key, updated_at, paid }: CardRow): string {
+  return JSON.stringify([manifest_json, slug, photo_key, social_key, updated_at, paid]);
 }
 
 /** Publishes the card as it is in the database now, not as it was before a slow check. */
