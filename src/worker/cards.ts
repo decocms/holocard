@@ -1,4 +1,5 @@
 import { track } from "./track";
+import type { BrandId } from "@/core/brands";
 import { renderCardDocument, slugify } from "@/core/card";
 import type { CardTheme } from "@/core/themes";
 import {
@@ -41,7 +42,7 @@ interface CardRow {
 
 export class HttpError extends Error {
   constructor(
-    public readonly status: 400 | 401 | 402 | 404 | 409 | 413 | 422 | 429 | 500 | 503,
+    public readonly status: 400 | 401 | 402 | 403 | 404 | 409 | 413 | 422 | 429 | 500 | 503,
     message: string,
   ) {
     super(message);
@@ -172,14 +173,21 @@ export async function createCard(
     theme?: CardTheme | "caixinha" | "profissional";
     /** For the funnel: "own" photo or the "animal" of the theme or job. */
     picture?: string;
+    /** A company's back. Callers pass it only for the owner: any brand in the manifest is dropped. */
+    brand?: BrandId;
   },
 ): Promise<PublicCard & { editToken: string }> {
   if (!input.consent) {
     throw new HttpError(400, `Confirme que você é maior de 18 e pode publicar ${input.picture === "animal" ? "este cartão" : "esta foto"}.`);
   }
   requireJpeg(input.photo);
-  const manifest =
-    input.manifest ?? (await createManifest(env, input.prompt, input.signature, input.christmas));
+  const manifest = {
+    ...(input.manifest ?? (await createManifest(env, input.prompt, input.signature, input.christmas))),
+    brand: input.brand,
+  };
+  if (manifest.brand && manifest.template !== "azulejo") {
+    throw new HttpError(400, "A marca só vai no verso de um cartão com tema (azulejo).");
+  }
   await requireSafeContent(env, "create", {
     text: publishedText(manifest),
     image: input.photo,
@@ -234,6 +242,7 @@ export async function createCard(
         from: input.from ?? "unknown",
         ...(input.theme && { theme: input.theme }),
         ...(input.picture && { picture: input.picture }),
+        ...(manifest.brand && { brand: manifest.brand }),
       },
     });
     return { ...toPublicCard(row, input.origin), editToken };
@@ -305,6 +314,7 @@ export async function reviseCard(
   manifest.links = current.links;
   manifest.proPix = current.proPix;
   manifest.services = current.services;
+  manifest.brand = current.brand;
   // The model only knows the older templates: here it changes the words, not the look.
   if (current.template === "azulejo") {
     const { template, accent, customColor, frame, pattern, photoHeight, photoPositionX, photoPositionY } = current;
@@ -377,6 +387,11 @@ export async function updateCardManifest(
   }
   // Left out (MCP, an editor from before this field) means unchanged.
   manifest.finishes ??= current.finishes;
+  // Only the owner picks a brand; anyone else keeps the card's own.
+  manifest.brand = input.ownerOverride ? (manifest.brand ?? current.brand) : current.brand;
+  if (manifest.brand && manifest.template !== "azulejo") {
+    throw new HttpError(400, "A marca só vai no verso de um cartão com tema (azulejo).");
+  }
   if (manifest.pix && !current.pix) {
     throw new HttpError(400, "Para receber Pix, faça uma caixinha nova em holocard.page/caixinha.");
   }

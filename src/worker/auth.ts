@@ -46,12 +46,21 @@ export function timingSafeEqual(left: string, right: string): boolean {
   return mismatch === 0;
 }
 
+/** The owner sends MCP_AUTH_TOKEN as a bearer (or x-mcp-auth). False when the deployment has none. */
+export function isOwner(env: Env, request: Request): boolean {
+  const expected = env.MCP_AUTH_TOKEN;
+  const authorization = request.headers.get("authorization");
+  const received = authorization?.startsWith("Bearer ")
+    ? authorization.slice("Bearer ".length).trim()
+    : request.headers.get("x-mcp-auth")?.trim();
+  return Boolean(expected && received && timingSafeEqual(received, expected));
+}
+
 export async function requireMcpAuth(
   context: Context<{ Bindings: Env }>,
   next: Next,
 ): Promise<Response | void> {
-  const expected = context.env.MCP_AUTH_TOKEN;
-  if (!expected) {
+  if (!context.env.MCP_AUTH_TOKEN) {
     return context.json(
       {
         jsonrpc: "2.0",
@@ -65,12 +74,7 @@ export async function requireMcpAuth(
     );
   }
 
-  const authorization = context.req.header("authorization");
-  const received = authorization?.startsWith("Bearer ")
-    ? authorization.slice("Bearer ".length).trim()
-    : context.req.header("x-mcp-auth")?.trim();
-
-  if (!received || !timingSafeEqual(received, expected)) {
+  if (!isOwner(context.env, context.req.raw)) {
     return context.json(
       {
         jsonrpc: "2.0",

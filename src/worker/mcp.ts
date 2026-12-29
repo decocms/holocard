@@ -1,5 +1,7 @@
 import { SERVICE_GROUPS_MAX, SERVICE_ITEM_MAX, SERVICE_ITEMS_MAX, SERVICE_TITLE_MAX } from "@/core/profissional";
-import { cardManifestJsonSchema, OWNER_MESSAGE_MAX } from "@/core/types";
+import { BRAND_IDS, isBrandId } from "@/core/brands";
+import { CARD_THEMES, isCardTheme, themedManifest } from "@/core/themes";
+import { CardManifestSchema, cardManifestJsonSchema, OWNER_MESSAGE_MAX } from "@/core/types";
 import {
   createCard,
   deleteCard,
@@ -39,7 +41,7 @@ const tools: ToolDefinition[] = [
   {
     name: "create_card",
     description:
-      "Create and publish a personalized holographic card from an HTTPS image URL and a rough message.",
+      "Create and publish a personalized holographic card from an HTTPS image URL and a rough message. With theme and message, the words are published as written on an azulejo card (no text model); add brand to put a company's back on it, such as deco.",
     inputSchema: objectSchema(
       {
         imageUrl: { type: "string", description: "Public HTTPS URL for a JPG image. PNG and WebP are refused." },
@@ -47,8 +49,12 @@ const tools: ToolDefinition[] = [
           type: "string",
           minLength: 8,
           maxLength: 800,
-          description: "Occasion, recipient context, and desired message.",
+          description: "Occasion, recipient context, and desired message. Not needed with theme and message.",
         },
+        theme: { type: "string", enum: Object.keys(CARD_THEMES), description: "Azulejo theme, such as ano-novo. Publishes message as written." },
+        title: { type: "string", maxLength: 60, description: "With theme: the title. Defaults to the theme's." },
+        message: { type: "string", minLength: 1, maxLength: OWNER_MESSAGE_MAX, description: "With theme: the words of the card, published as written." },
+        brand: { type: "string", enum: [...BRAND_IDS], description: "With theme: a company's back for the card, in place of the holocard one." },
         signature: {
           type: "string",
           maxLength: 60,
@@ -66,23 +72,42 @@ const tools: ToolDefinition[] = [
             "True only after the person confirmed: 'sou maior de 18 e posso publicar esta foto'. The card is public to anyone with the link.",
         },
       },
-      ["imageUrl", "prompt", "password", "consent"],
+      ["imageUrl", "password", "consent"],
     ),
     async execute(env, request, input) {
       const imageUrl = requiredString(input.imageUrl, "imageUrl", 2_000);
-      const prompt = requiredString(input.prompt, "prompt", 800);
       const signature =
         typeof input.signature === "string" ? input.signature.trim().slice(0, 60) : "";
       const password = requiredPassword(input.password);
+      if (input.brand !== undefined && !isBrandId(input.brand)) throw new Error(`brand must be one of: ${BRAND_IDS.join(", ")}`);
+      if (input.brand !== undefined && input.theme === undefined) throw new Error("brand needs theme and message");
+      let words: { prompt: string; manifest?: ReturnType<typeof themedManifest> };
+      if (input.theme !== undefined) {
+        if (!isCardTheme(input.theme)) throw new Error("theme must be one of the themes listed in the schema");
+        const manifest = CardManifestSchema.safeParse(
+          themedManifest(input.theme, {
+            message: requiredString(input.message, "message", OWNER_MESSAGE_MAX),
+            title: typeof input.title === "string" ? input.title : undefined,
+            signature,
+          }),
+        );
+        if (!manifest.success) throw new Error("title up to 60 characters, message up to 420");
+        words = { prompt: manifest.data.message, manifest: manifest.data };
+      } else {
+        words = { prompt: requiredString(input.prompt, "prompt", 800) };
+      }
       const photo = await downloadImage(imageUrl);
+      // The whole /mcp route is behind the owner's token, so a brand here is the owner's.
       return createCard(env, {
-        prompt,
+        ...words,
         signature,
         password,
         consent: input.consent === true,
         photo,
         origin: resolveOrigin(request, env),
         from: "mcp",
+        theme: isCardTheme(input.theme) ? input.theme : undefined,
+        brand: isBrandId(input.brand) ? input.brand : undefined,
       });
     },
   },
@@ -121,6 +146,7 @@ const tools: ToolDefinition[] = [
           properties: {
             ...cardManifestJsonSchema.properties,
             message: { type: "string", minLength: 1, maxLength: OWNER_MESSAGE_MAX },
+            brand: { type: "string", enum: [...BRAND_IDS], description: "A company's back (azulejo only). Left out: unchanged." },
             services: {
               type: "array",
               maxItems: SERVICE_GROUPS_MAX,

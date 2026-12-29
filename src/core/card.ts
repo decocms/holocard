@@ -14,6 +14,7 @@ import {
   photoRows,
   showsOccasion,
 } from "./azulejo";
+import { BRANDS } from "./brands";
 import { brCode } from "./brcode";
 import { caixinhaShareText } from "./caixinha";
 import { type CardLink, LINK_LABELS, linkDetail, linkHref, proShareText } from "./profissional";
@@ -770,7 +771,9 @@ function renderAzulejo(
   layers?: PhotoLayersOption,
 ): string {
   const back = layers?.layout.back;
-  const sealed = !paid && !back;
+  const brand = manifest.brand && BRANDS[manifest.brand];
+  // A card with its own back, or a company's, carries no holocard mark.
+  const sealed = !paid && !back && !brand;
   const { left, right } = azulejoStrips(manifest, sealed);
   const rows = photoRows(manifest);
   const colors = Object.entries(azulejoVars(manifest)).map(([name, value]) => `${name}:${value}`).join(";");
@@ -795,7 +798,7 @@ function renderAzulejo(
         </span>
       </span>
       <span class="holo-face holo-face--back">
-        <span class="azu azu-foil">${back ? `<img class="azu-back-art" src="${escapeHtml(`${layers.dir}${back}?v=${layers.layout.v}`)}" alt="" />` : `<span class="azu-cover"></span><span class="azu-back-mark${paid ? " is-paid" : ""}">${paid ? "✦" : "holocard ✦"}</span>`}</span>
+        <span class="azu azu-foil">${back ? `<img class="azu-back-art" src="${escapeHtml(`${layers.dir}${back}?v=${layers.layout.v}`)}" alt="" />` : brand ? `<span class="azu-brand" style="background:${brand.ground}">${brand.logo}</span>` : `<span class="azu-cover"></span><span class="azu-back-mark${paid ? " is-paid" : ""}">${paid ? "✦" : "holocard ✦"}</span>`}</span>
       </span>
     </span>
   </label>
@@ -904,7 +907,9 @@ export function renderCardDocument(
     ? `Caixinha: ${manifest.title}`
     : links
       ? `${manifest.title} · ${manifest.occasion}`
-      : azulejo && options.photoLayers?.layout.back ? manifest.title : `${manifest.title} · Holocard`;
+      : azulejo && manifest.brand
+        ? `${manifest.title} · ${BRANDS[manifest.brand].name}`
+        : azulejo && options.photoLayers?.layout.back ? manifest.title : `${manifest.title} · Holocard`;
   const shareText = pix
     ? caixinhaShareText(manifest.title, canonicalUrl)
     : links

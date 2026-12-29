@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BRAND_IDS } from "./brands";
 import { brText, storedPixKey } from "./brcode";
 import {
   LINK_KINDS,
@@ -99,6 +100,9 @@ export const CardManifestSchema = z.object({
     .max(SERVICE_GROUPS_MAX)
     .nullable()
     .optional(),
+  // A company's back (brands.ts), azulejo only. Not in cardManifestJsonSchema: only the owner sets it,
+  // and createCard, reviseCard and updateCardManifest keep anyone else from changing it.
+  brand: z.enum(BRAND_IDS).optional(),
 });
 
 export type CardManifest = z.infer<typeof CardManifestSchema>;
