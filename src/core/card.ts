@@ -645,19 +645,30 @@ const LINK_ICONS: Record<CardLinkIcon, string> = {
 };
 
 // On a card that is not a cartão profissional: the list comes right after the card (and its Pix),
-// hidden until the card opens, and beside it on a wide screen. The actions sit at the bottom, like
-// on a card without links; the card and its list are centered in the space above them. The empty
-// 1fr rows take that space, and fold to nothing when the list is long and the page scrolls.
-const CARD_LINKS_STYLES = `
+// and the actions sit at the bottom, like on a card without links; the card and its list are
+// centered in the space above them. The empty 1fr rows take that space, and fold to nothing when
+// the list is long and the page scrolls. The list waits for the opening to pass over it, then
+// fades in. On a wide screen the list goes beside the card only when it does not fit under a card
+// at least 500px tall: each link is 68px plus a 10px gap, and the padding, the four gaps and the
+// actions take 124px. A caixinha's Pix never fits, so with one the list is always beside the card.
+function cardLinksStyles(count: number, pix: boolean): string {
+  const list = count * 78 - 10;
+  const wide = "(min-width:860px) and (min-height:521px)";
+  return `
   .card-links{visibility:hidden}
-  .holo-published-card[data-revealed="true"] ~ .card-links{visibility:visible}
+  .holo-published-card[data-revealed="true"] ~ .card-links{visibility:visible;animation:card-links-in 450ms ease-out 700ms both}
+  @keyframes card-links-in{from{opacity:0;transform:translateY(12px)}}
+  @media (prefers-reduced-motion:reduce){.holo-published-card[data-revealed="true"] ~ .card-links{animation:none}}
   .page.page:has(.card-actions){grid-template-rows:1fr auto auto 1fr auto}
   .page.page:has(.pix-box){grid-template-rows:1fr auto auto auto 1fr auto}
   .holo-published-card,.holo-reveal{grid-row:2}
   .pix-box{grid-row:-5}
   .card-links{grid-row:-4}
-  .card-actions{grid-row:-2}
-  @media (min-width:860px) and (min-height:521px){
+  .card-actions{grid-row:-2}${pix ? "" : `
+  @media ${wide} and (min-height:${624 + list}px){
+    .page{--card-width:min(560px,(var(--app-height,100vh) - ${124 + list}px)*5/7)}
+  }`}
+  @media ${wide}${pix ? "" : ` and (max-height:${623 + list}px)`}{
     .page{--card-width:min(48vw,560px,max(300px,(var(--app-height,100vh) - 100px)*5/7))}
     .page.page:has(.card-actions){grid-template-columns:auto 400px;align-content:stretch;gap:16px 56px}
     .holo-published-card,.holo-reveal{grid-area:1/1/-2/2;align-self:center}
@@ -665,6 +676,7 @@ const CARD_LINKS_STYLES = `
     .card-actions{grid-column:1/-1;justify-self:center}
   }
 `;
+}
 
 /** Counts a click on a link by its icon only: never the URL. */
 const CARD_LINKS_SCRIPT = `
@@ -1094,7 +1106,7 @@ export function renderCardDocument(
       ? `${fontFaces(assetOrigin, fontUrl)}
   :root{${vars}}${AZULEJO_STYLES}${options.photoLayers ? AZULEJO_LAYER_STYLES : ""}${AZULEJO_PAGE_STYLES}${pix ? AZULEJO_CAIXINHA_STYLES : ""}`
       : ""
-  }${links ? PRO_STYLES : ""}${proMore ? PRO_MORE_STYLES : ""}${ownLinks ? `${pix ? "" : SCROLL_STYLES}${LINK_BUTTON_STYLES}${CARD_LINKS_STYLES}` : ""}</style>
+  }${links ? PRO_STYLES : ""}${proMore ? PRO_MORE_STYLES : ""}${ownLinks ? `${pix ? "" : SCROLL_STYLES}${LINK_BUTTON_STYLES}${cardLinksStyles(cardLinks?.length ?? 0, Boolean(pix))}` : ""}</style>
 </head>
 <body${azulejo ? ' data-template="azulejo"' : ""} data-accent="${manifest.accent}" style="--custom-color:${manifest.customColor}">
   <main class="page">
