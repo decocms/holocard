@@ -354,9 +354,8 @@ export const AZULEJO_STYLES = String.raw`
 .azu-back-mark{position:absolute;top:300px;left:0;display:grid;place-items:center;width:500px;height:100px;background:var(--dark);color:var(--pale);font-size:64px;font-weight:850;letter-spacing:-.05em;line-height:1}
 .azu-back-mark.is-paid{left:200px;width:100px}
 .azu-back-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.azu-brand{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:56px}
-.azu-brand-mark{width:200px;height:200px}
-.azu-brand-word{width:180px;height:auto}
+.azu-brand{position:absolute;inset:0;display:grid;place-items:center}
+.azu .azu-brand-word{position:static;width:300px;height:auto}
 @media (pointer:coarse){.azu-glare{mix-blend-mode:normal;opacity:calc(var(--active)*.35)}}
 @media (prefers-reduced-motion:no-preference){.holo-stage--azulejo .azu-foil{animation:azu-drift 8s ease-in-out 3 alternate forwards}}
 @keyframes azu-drift{from{--drift:-22%}to{--drift:26%}}
