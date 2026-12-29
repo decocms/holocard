@@ -48,6 +48,7 @@ describe("brand", () => {
     const html = String(objects.get(`cards/${made.id}/index.html`));
     expect(html).toContain('class="azu-brand"');
     expect(html).toContain('aria-label="deco"');
+    expect(html).toContain(".azu-brand::before");
     expect(html).not.toContain("holocard ✦");
     expect(html).toContain("<title>Feliz ano novo! · deco</title>");
     expect(JSON.parse(events(db, "card_created")[0]?.dims ?? "")).toMatchObject({ brand: "deco" });
