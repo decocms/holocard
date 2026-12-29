@@ -1,6 +1,8 @@
 // A brand (deco) goes on the back of a card only for the owner: the MCP token, over the API
 // or the admin MCP. Nobody else can pick it, add it with an edit token, or take it off.
 import { describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { BRANDS } from "../src/core/brands";
 import { createEnv, events, PHOTO } from "./harness";
 
 const { default: worker } = await import("../src/worker/index");
@@ -48,7 +50,11 @@ describe("brand", () => {
     const html = String(objects.get(`cards/${made.id}/index.html`));
     expect(html).toContain('class="azu-brand"');
     expect(html).toContain('aria-label="deco"');
-    expect(html).toContain(".azu-brand::before");
+    for (const { src } of BRANDS.deco.relief) {
+      expect(html).toContain(src);
+      expect(existsSync(`public${src}`)).toBe(true);
+    }
+    expect(html).toContain('class="azu-brand-foil"');
     expect(html).not.toContain("holocard ✦");
     expect(html).toContain("<title>Feliz ano novo! · deco</title>");
     expect(JSON.parse(events(db, "card_created")[0]?.dims ?? "")).toMatchObject({ brand: "deco" });
