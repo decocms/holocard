@@ -649,8 +649,10 @@ const LINK_ICONS: Record<CardLinkIcon, string> = {
 // and the actions sit at the bottom, like on a card without links; the card and its list are
 // centered in the space above them. The empty 1fr rows take that space, and fold to nothing when
 // the list is long and the page scrolls. The opening's lower half slides over the hidden list,
-// which turns on under it and is uncovered by its edge (CARD_LINKS_SCRIPT). It tilts as if it lay
-// on the card's plane: the card's angle and perspective, turned around the card's center.
+// which turns on under it and is uncovered by its edge (CARD_LINKS_SCRIPT). Each link tilts with
+// the card's perspective, turned around the card's center, but only by about half the card's angle
+// (--k, set per link by the script) and a little later the further down it is: the row follows
+// the card loosely instead of moving as one block. Link i sits i*78px below the list's top.
 // On a wide screen the list goes beside the card only when it does not fit under a card at least
 // 500px tall: each link is 68px plus a 10px gap, and the padding, the four gaps, the 14px more
 // above the list and the actions take 138px. A caixinha's Pix never fits, so with one the list is
@@ -659,7 +661,8 @@ function cardLinksStyles(count: number, pix: boolean): string {
   const list = count * 78 - 10;
   const wide = "(min-width:860px) and (min-height:521px)";
   return `
-  .card-links{visibility:hidden;margin-top:14px;transform-origin:50% calc(-28px - var(--card-width)*.7);transform:perspective(1100px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg))}
+  .card-links{visibility:hidden;margin-top:14px}
+  .card-links>.pro-link{transform-origin:50% calc(-28px - var(--card-width)*.7 - var(--i,0)*78px);transform:perspective(1100px) rotateX(calc(var(--rx,0deg)*var(--k,.5))) rotateY(calc(var(--ry,0deg)*var(--k,.5)));transition:transform calc(80ms + var(--i,0)*40ms) ease-out}
   .card-links.is-shown{visibility:visible}
   @media (prefers-reduced-motion:reduce){.holo-published-card[data-revealed="true"] ~ .card-links{visibility:visible}}
   .page.page:has(.card-actions){grid-template-rows:1fr auto auto 1fr auto}
@@ -676,7 +679,8 @@ function cardLinksStyles(count: number, pix: boolean): string {
     .page.page:has(.card-actions){grid-template-columns:auto 400px;align-content:stretch;gap:16px 56px}
     .holo-published-card,.holo-reveal{grid-area:1/1/-2/2;align-self:center}
     .pix-box,.card-links{grid-column:2;width:100%}
-    .card-links{margin-top:0;transform-origin:calc(-56px - var(--card-width)*.5) 50%}
+    .card-links{margin-top:0}
+    .card-links>.pro-link{transform-origin:calc(-56px - var(--card-width)*.5) calc(${list / 2}px - var(--i,0)*78px)}
     .card-actions{grid-column:1/-1;justify-self:center}
   }
 `;
@@ -686,6 +690,7 @@ function cardLinksStyles(count: number, pix: boolean): string {
  * Counts a click on a link by its icon only: never the URL. Shows the list under the opening's
  * lower half as it slides over it (or when the reveal is hidden, as with reduced motion), and
  * copies the card's tilt to it: no listener of its own, it follows what the card's script writes.
+ * Each link gets its index and its share of the card's angle (about half).
  */
 const CARD_LINKS_SCRIPT = `
 (() => {
@@ -699,6 +704,11 @@ const CARD_LINKS_SCRIPT = `
   });
   const show = () => links.classList.add("is-shown");
   if (!reveal) show();
+  // About half the card's angle, a little more or less per link, so they do not move as one block.
+  [...links.children].forEach((link, i) => {
+    link.style.setProperty("--i", i);
+    link.style.setProperty("--k", (0.5 + 0.08 * Math.sin(i * 2.1)).toFixed(3));
+  });
   // The list turns on under the opening's lower half, while it covers the whole list, so its edge
   // uncovers links already there. Beside the card it never covers them: then once it leaves the
   // card. A list taller than the half is never covered whole: also once it leaves the card. At the
