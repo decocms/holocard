@@ -38,7 +38,7 @@ Foil lives in the holes of the tiles, behind the drawing: a rainbow, a band of l
 
 ### Photo in layers
 
-The owner can draw the photo of one card as layers (admin MCP `set_photo_layers`, or `scripts/photo-layers.ts`): a scenery behind, the person cut out by a mask, ornaments in front. Only the photo changes; tiles, words and layout stay. Each layer slides with the tilt by its depth and has its own foil, masked to where it shines. If any file fails, the flat photo is the card again. The WhatsApp preview stays one flat picture (`set_social_image`).
+The owner can draw the photo of one card as layers (admin MCP `set_photo_layers`, or `scripts/photo-layers.ts`): a scenery behind, the person cut out by a mask, ornaments in front. Only the photo changes; tiles, words and layout stay. Each layer slides with the tilt by its depth and has its own foil, masked to where it shines. If any file fails, the flat photo is the card again. The layout may also carry a 5:7 back for the card; a layout can be that back alone with no layers, which is what a photo swap leaves. The WhatsApp preview stays one flat picture (`set_social_image`).
 
 ## Typography
 
